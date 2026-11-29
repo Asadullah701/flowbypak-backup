@@ -120,7 +120,25 @@ if ($action === 'slot') {
         'slotNumber' => $slotNum,
         'cookieCount' => count($pairs),
         'cookieHeader' => implode('; ', array_values($pairs)),
+        'sapisid' => isset($pairs['SAPISID']) ? substr($pairs['SAPISID'], strlen('SAPISID=')) : (isset($pairs['__Secure-3PAPISID']) ? substr($pairs['__Secure-3PAPISID'], strlen('__Secure-3PAPISID=')) : ''),
     ]);
+    exit(0);
+}
+
+if ($action === 'slots') {
+    $out = [];
+    foreach (\App\Db::readSlotsByRange(1, 10) as $s) {
+        $cnt = (int)($s['cookieCount'] ?? count($s['cookies'] ?? []));
+        if (($s['status'] ?? '') === 'ACTIVE' && $cnt > 0) {
+            $out[] = [
+                'slotNumber' => (int)$s['slotNumber'],
+                'name' => (string)($s['name'] ?? ('Slot ' . $s['slotNumber'])),
+                'cookieCount' => $cnt,
+            ];
+        }
+    }
+    usort($out, static fn($a, $b) => $a['slotNumber'] <=> $b['slotNumber']);
+    echo json_encode(['ok' => true, 'slots' => $out]);
     exit(0);
 }
 

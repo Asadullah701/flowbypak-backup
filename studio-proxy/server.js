@@ -19,6 +19,8 @@ const PROXY_PREFIX_MAP = {
   ogs: 'https://ogs.google.com',
   clients6: 'https://clients6.google.com',
   flow: 'https://flow.google.com',
+  lh3: 'https://lh3.googleusercontent.com',
+  storage: 'https://storage.googleapis.com',
 };
 
 const REVERSE_HOST_TO_PREFIX = {
@@ -27,9 +29,33 @@ const REVERSE_HOST_TO_PREFIX = {
   'ogs.google.com': '/__pf_proxy/ogs',
   'clients6.google.com': '/__pf_proxy/clients6',
   'flow.google.com': '',
+  'lh3.googleusercontent.com': '/__pf_proxy/lh3',
+  'storage.googleapis.com': '/__pf_proxy/storage',
 };
 
-const slotCache = new Map(); // slotNum -> { ts, cookieHeader, cookieCount, slotNumber }
+const slotCache = new Map(); // slotNum -> { ts, cookieHeader, cookieCount, slotNumber, sapisid }
+let activeSlotsListCache = { ts: 0, slots: [] };
+
+async function getActiveSlotsList() {
+  if (Date.now() - activeSlotsListCache.ts < 30000 && activeSlotsListCache.slots.length > 0) {
+    return activeSlotsListCache.slots;
+  }
+  try {
+    const res = await runBridge(['slots']);
+    if (res && res.ok && Array.isArray(res.slots)) {
+      activeSlotsListCache = { ts: Date.now(), slots: res.slots };
+      return res.slots;
+    }
+  } catch (_) {}
+  return activeSlotsListCache.slots;
+}
+
+function buildSapisidHash(sapisid, origin = 'https://flow.google.com') {
+  if (!sapisid) return '';
+  const ts = Math.floor(Date.now() / 1000);
+  const hash = crypto.createHash('sha1').update(`${ts} ${sapisid} ${origin}`).digest('hex');
+  return `SAPISIDHASH ${ts}_${hash}`;
+}
 
 function runBridge(args, stdinStr = '') {
   return new Promise((resolve, reject) => {
@@ -63,6 +89,7 @@ async function getSlotCookies(slotNum) {
     slotNumber: data.slotNumber || num,
     cookieCount: data.cookieCount || 0,
     cookieHeader: data.cookieHeader,
+    sapisid: data.sapisid || '',
   };
   slotCache.set(num, entry);
   return entry;
@@ -163,10 +190,13 @@ function renderLoginPage(errorMsg = '') {
 </html>`;
 }
 
-function buildClientShim(sessionUser) {
-  const safeEmail = String(sessionUser.email || '').replace(/[<>"'&]/g, '');
+function buildClientShim(sessionUser, activeSlots = []) {
   const safePlan = String(sessionUser.plan || 'pro').toUpperCase();
   const safeSlot = Number(sessionUser.slotNumber || 1);
+  const slotOptionsHtml = (activeSlots.length ? activeSlots : [{ slotNumber: safeSlot }]).map((s) => {
+    const n = Number(s.slotNumber || 1);
+    return `<option value="${n}"${n === safeSlot ? ' selected' : ''}>Slot ${n}</option>`;
+  }).join('');
   return `<script>
 (function(){
   var PUB_ORIGIN = ${JSON.stringify(PUBLIC_ORIGIN)};
@@ -182,6 +212,16 @@ function buildClientShim(sessionUser) {
       }
     } catch (_) {}
     return u;
+  }
+  function fixMediaEl(el) {
+    if (!el || el.nodeType !== 1) return;
+    if (el.tagName === 'IMG' || el.tagName === 'VIDEO' || el.tagName === 'SOURCE') {
+      var raw = el.getAttribute('src');
+      if (raw && raw.indexOf(PUB_ORIGIN) !== 0 && (raw.indexOf('googleusercontent.com') !== -1 || raw.indexOf('storage.googleapis.com') !== -1 || raw.indexOf('flow.google.com') !== -1 || raw.indexOf('labs.google') !== -1)) {
+        var next = rewriteUrl(raw);
+        if (next !== raw) el.setAttribute('src', next);
+      }
+    }
   }
   var origFetch = window.fetch;
   if (origFetch) {
@@ -235,17 +275,34 @@ function buildClientShim(sessionUser) {
     return origReplace.call(this, st, title, url !== undefined ? rewriteHistoryUrl(url) : undefined);
   };
   document.addEventListener('DOMContentLoaded', function() {
+    document.querySelectorAll('img,video,source').forEach(fixMediaEl);
+    var mo = new MutationObserver(function(muts) {
+      for (var i = 0; i < muts.length; i++) {
+        var m = muts[i];
+        if (m.type === 'attributes') fixMediaEl(m.target);
+        if (m.addedNodes) {
+          m.addedNodes.forEach(function(n) {
+            fixMediaEl(n);
+            if (n && n.querySelectorAll) n.querySelectorAll('img,video,source').forEach(fixMediaEl);
+          });
+        }
+      }
+    });
+    mo.observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['src'] });
+
     var bar = document.createElement('div');
-    bar.style.cssText = 'position:fixed;bottom:12px;left:12px;z-index:2147483647;display:flex;align-items:center;gap:8px;padding:6px 12px;border-radius:999px;background:rgba(12,13,24,0.92);border:1px solid rgba(16,185,129,0.45);color:#e2e8f0;font:600 11.5px/1 -apple-system,sans-serif;box-shadow:0 8px 24px rgba(0,0,0,0.45);backdrop-filter:blur(8px);';
-    bar.innerHTML = '<span style="width:7px;height:7px;border-radius:50%;background:#10b981;display:inline-block;"></span><span>PakFlow Studio Beta &middot; ${safePlan} (S${safeSlot})</span><a href="/pf-logout" style="color:#fda4af;text-decoration:none;margin-left:4px;font-weight:700;">Logout</a>';
+    bar.style.cssText = 'position:fixed;bottom:12px;left:12px;z-index:2147483647;display:flex;align-items:center;gap:8px;padding:6px 12px;border-radius:999px;background:rgba(12,13,24,0.94);border:1px solid rgba(16,185,129,0.45);color:#e2e8f0;font:600 11.5px/1 -apple-system,sans-serif;box-shadow:0 8px 24px rgba(0,0,0,0.45);backdrop-filter:blur(8px);';
+    bar.innerHTML = '<span style="width:7px;height:7px;border-radius:50%;background:#10b981;display:inline-block;"></span><span>PakFlow Beta &middot; ${safePlan}</span><select id="pfSlotSwitch" style="background:#181a2c;color:#34d399;border:1px solid rgba(52,211,153,0.35);border-radius:6px;padding:2px 6px;font-size:11px;font-weight:700;cursor:pointer;">${slotOptionsHtml}</select><a href="/pf-logout" style="color:#fda4af;text-decoration:none;margin-left:2px;font-weight:700;">Logout</a>';
     document.body.appendChild(bar);
+    var sel = document.getElementById('pfSlotSwitch');
+    if (sel) sel.addEventListener('change', function() { window.location.href = '/__pf_switch_slot?slot=' + encodeURIComponent(sel.value); });
   });
 })();
 </script>`;
 }
 
 function resolveUpstream(reqUrl) {
-  const match = reqUrl.match(/^\/__pf_proxy\/(aisandbox|labs|ogs|clients6|flow)(\/.*)?$/);
+  const match = reqUrl.match(/^\/__pf_proxy\/(aisandbox|labs|ogs|clients6|flow|lh3|storage)(\/.*)?$/);
   if (match) {
     const base = PROXY_PREFIX_MAP[match[1]];
     const rest = match[2] || '/';
@@ -286,7 +343,25 @@ const server = http.createServer(async (req, res) => {
         slotStatus = 'err: ' + e.message;
       }
       res.writeHead(200, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ ok: true, version: 'v3', service: 'pakflow-studio-proxy', publicHost: PUBLIC_HOST, slotStatus, uptimeSec: Math.round(process.uptime()) }));
+      res.end(JSON.stringify({ ok: true, version: 'v4', service: 'pakflow-studio-proxy', publicHost: PUBLIC_HOST, slotStatus, uptimeSec: Math.round(process.uptime()) }));
+      return;
+    }
+
+    if (pathname === '/__pf_switch_slot') {
+      const cookiesSw = parseCookies(req.headers.cookie || '');
+      const su = verifySession(cookiesSw.pf_studio_sid || '');
+      if (!su) {
+        res.writeHead(302, { Location: '/pf-login' });
+        res.end();
+        return;
+      }
+      const nextSlot = Math.max(1, Math.min(10, parseInt(urlObj.searchParams.get('slot') || '1', 10) || 1));
+      const newTok = signSession(Object.assign({}, su, { slotNumber: nextSlot }));
+      res.writeHead(302, {
+        'Set-Cookie': `pf_studio_sid=${encodeURIComponent(newTok)}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=43200`,
+        Location: '/',
+      });
+      res.end();
       return;
     }
 
@@ -359,6 +434,9 @@ const server = http.createServer(async (req, res) => {
     outHeaders['Origin'] = 'https://flow.google.com';
     outHeaders['Referer'] = 'https://flow.google.com/';
     outHeaders['Accept-Encoding'] = 'gzip, deflate';
+    if (slot.sapisid && !outHeaders['authorization'] && !outHeaders['Authorization'] && (targetHost.includes('googleapis.com') || targetHost.includes('google.com'))) {
+      outHeaders['Authorization'] = buildSapisidHash(slot.sapisid, 'https://flow.google.com');
+    }
     if (!outHeaders['user-agent'] && !outHeaders['User-Agent']) {
       outHeaders['User-Agent'] = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
     }
@@ -404,7 +482,7 @@ const server = http.createServer(async (req, res) => {
         // Buffer & rewrite HTML so Google API calls route through our server-side proxy
         const chunks = [];
         upRes.on('data', (c) => chunks.push(c));
-        upRes.on('end', () => {
+        upRes.on('end', async () => {
           let buf = Buffer.concat(chunks);
           const enc = String(upRes.headers['content-encoding'] || '').toLowerCase();
           try {
@@ -421,7 +499,8 @@ const server = http.createServer(async (req, res) => {
           html = html.replace(/https?:\\\/\\\/flow\.google\.com/gi, PUBLIC_ORIGIN.replace(/\//g, '\\/'));
           html = html.replace(/\\\/\\\/flow\.google\.com/gi, '\\/\\/' + PUBLIC_HOST);
           html = html.replace(/https?:\\u002f\\u002fflow\.google\.com/gi, PUBLIC_ORIGIN.replace(/\//g, '\\u002f'));
-          const shim = buildClientShim(sessionUser);
+          const activeSlots = await getActiveSlotsList();
+          const shim = buildClientShim(sessionUser, activeSlots);
           if (html.includes('<head>')) {
             html = html.replace('<head>', '<head>' + shim);
           } else if (/<head\b[^>]*>/i.test(html)) {
@@ -431,7 +510,7 @@ const server = http.createServer(async (req, res) => {
           }
           const outBuf = Buffer.from(html, 'utf8');
           respHeaders['Content-Length'] = String(outBuf.length);
-          respHeaders['X-PF-Proxy-Ver'] = '3';
+          respHeaders['X-PF-Proxy-Ver'] = '4';
           res.writeHead(upRes.statusCode || 200, respHeaders);
           res.end(outBuf);
         });
