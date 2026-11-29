@@ -973,34 +973,11 @@ final class AdminRoutes
         if (\App\Database::isEnabled()) {
             $existing = Db::findUserByLoginIdentifierMysql($cleanEmail);
             if ($existing && Db::sanitizeEmail($existing['email'] ?? '') === $cleanEmail) {
-                $existing['name'] = $name ? Db::sanitizeCredential($name) : ($existing['name'] ?: $localPart);
-                $existing['username'] = $existing['username'] ?: preg_replace('/[^a-zA-Z0-9_]/', '', $localPart);
-                $existing['email'] = $cleanEmail;
-                $existing['passwordHash'] = Db::hashPassword($cleanPass);
-                $existing['plainPasswordHint'] = $cleanPass;
-                $existing['plan'] = $selectedPlan;
-                $existing['isDemo'] = $isDemoPlan;
-                $existing['demoHours'] = $demoHours;
-                $existing['maxDevices'] = $maxDevices;
-                $existing['billedDevices'] = $maxDevices;
-                $existing['credits'] = $userCredits;
-                $existing['creditsTotal'] = $userCredits;
-                $existing['planExpiresAt'] = $planExpiresAt;
-                $existing['daysRemaining'] = $userDays;
-                $existing['status'] = ($status === 'suspended') ? 'suspended' : 'active';
-                $existing['isLocked'] = false;
-                $existing['lockReason'] = null;
-                $existing['lockedAt'] = null;
-                $existing['onboardingAccepted'] = true;
-                $existing['emailVerified'] = true;
-                $existing['addedBy'] = $addedBy;
-                $existing['updatedAt'] = $nowIso;
-
-                Db::unmarkUserDeleted($cleanEmail, $existing['id']);
-                Db::upsertSingleUser($existing);
-                $safe = $existing;
-                unset($safe['passwordHash']);
-                Http::json(['success' => true, 'message' => 'User updated and activated successfully', 'user' => $safe], 200);
+                Http::json([
+                    'success' => false,
+                    'error' => 'Conflict',
+                    'message' => "A user with email {$cleanEmail} already exists! Please use Edit to update their plan or extend days.",
+                ], 409);
             }
 
             $newUser = [
@@ -1038,35 +1015,11 @@ final class AdminRoutes
 
         foreach ($users as $idx => $existing) {
             if (Db::sanitizeEmail($existing['email'] ?? '') === $cleanEmail) {
-                $existing['name'] = $name ? Db::sanitizeCredential($name) : ($existing['name'] ?: $localPart);
-                $existing['username'] = $existing['username'] ?: preg_replace('/[^a-zA-Z0-9_]/', '', $localPart);
-                $existing['email'] = $cleanEmail;
-                $existing['passwordHash'] = Db::hashPassword($cleanPass);
-                $existing['plainPasswordHint'] = $cleanPass;
-                $existing['plan'] = $selectedPlan;
-                $existing['isDemo'] = $isDemoPlan;
-                $existing['demoHours'] = $demoHours;
-                $existing['maxDevices'] = $maxDevices;
-                $existing['billedDevices'] = $maxDevices;
-                $existing['credits'] = $userCredits;
-                $existing['creditsTotal'] = $userCredits;
-                $existing['planExpiresAt'] = $planExpiresAt;
-                $existing['daysRemaining'] = $userDays;
-                $existing['status'] = ($status === 'suspended') ? 'suspended' : 'active';
-                $existing['isLocked'] = false;
-                $existing['lockReason'] = null;
-                $existing['lockedAt'] = null;
-                $existing['onboardingAccepted'] = true;
-                $existing['emailVerified'] = true;
-                $existing['addedBy'] = $addedBy;
-                $existing['updatedAt'] = $nowIso;
-
-                Db::unmarkUserDeleted($cleanEmail, $existing['id']);
-                $users[$idx] = $existing;
-                Db::writeUsers($users, ['immediate' => true]);
-                $safe = $existing;
-                unset($safe['passwordHash']);
-                Http::json(['success' => true, 'message' => 'User updated and activated successfully', 'user' => $safe], 200);
+                Http::json([
+                    'success' => false,
+                    'error' => 'Conflict',
+                    'message' => "A user with email {$cleanEmail} already exists! Please use Edit to update their plan or extend days.",
+                ], 409);
             }
         }
 

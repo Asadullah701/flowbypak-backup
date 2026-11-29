@@ -673,19 +673,16 @@ final class ResellerRoutes
             }
 
             $existing = Db::findUserByLoginIdentifierMysql($cleanEmail);
-            if ($existing && Db::sanitizeEmail($existing['email'] ?? '') !== $cleanEmail) {
-                $existing = null;
-            }
-            if ($existing) {
-                $existingPlan = strtolower((string)($existing['plan'] ?? 'basic'));
-                $isFreeOrBasic = in_array($existingPlan, ['basic', 'free', 'trial', 'starter', 'vibe'], true);
-                if (!empty($existing['resellerId']) && (int)$existing['resellerId'] !== $resellerId && !$isFreeOrBasic) {
-                    Http::json(['error' => 'Conflict', 'message' => 'User with this email already exists'], 409);
-                }
+            if ($existing && Db::sanitizeEmail($existing['email'] ?? '') === $cleanEmail) {
+                Http::json([
+                    'success' => false,
+                    'error' => 'Conflict',
+                    'message' => "A user with email {$cleanEmail} already exists! Duplicate emails cannot be re-added.",
+                ], 409);
             }
 
             $myUsersCount = Db::countUsersByResellerMysql($resellerId);
-            if ($myUsersCount >= $allowed && (!$existing || (int)$existing['resellerId'] !== $resellerId)) {
+            if ($myUsersCount >= $allowed) {
                 Http::json([
                     'error' => 'QuotaExceeded',
                     'message' => "Your account creation quota ($allowed users) is full. Please contact Flow by Pak admin to increase your quota.",
@@ -693,47 +690,6 @@ final class ResellerRoutes
             }
 
             Db::unmarkUserDeleted($cleanEmail);
-            if ($existing) {
-                $wasSameReseller = (int)($existing['resellerId'] ?? 0) === $resellerId;
-                $existing['resellerId'] = $resellerId;
-                $existing['resellerName'] = $reqReseller['name'];
-                $existing['resellerEmail'] = $reqReseller['email'];
-                $existing['name'] = $name ? Db::sanitizeCredential($name) : ($existing['name'] ?: $cleanUsername);
-                $existing['username'] = $existing['username'] ?: $cleanUsername;
-                $existing['email'] = $cleanEmail;
-                $existing['passwordHash'] = Db::hashPassword($cleanPass);
-                $existing['plainPasswordHint'] = $cleanPass;
-                $existing['plan'] = $chosenPlan;
-                $existing['isDemo'] = $isDemoPlan;
-                $existing['demoHours'] = $demoHours;
-                $existing['maxDevices'] = $maxDevices;
-                $existing['billedDevices'] = $wasSameReseller ? max($billedDevices, (int)($existing['billedDevices'] ?? 1)) : $billedDevices;
-                $existing['credits'] = $assignedCredits;
-                $existing['creditsTotal'] = $assignedCredits;
-                $existing['planExpiresAt'] = $expiresAt;
-                $existing['requestedDays'] = $durationDays;
-                $existing['daysRemaining'] = $durationDays;
-                $existing['onboardingAccepted'] = true;
-                $existing['emailVerified'] = true;
-                $existing['isLocked'] = false;
-                $existing['lockReason'] = null;
-                $existing['lockedAt'] = null;
-                $existing['status'] = 'active';
-                $existing['updatedAt'] = $nowIso;
-
-                Db::unmarkUserDeleted($cleanEmail, $existing['id']);
-                Db::upsertSingleUser($existing);
-                if (!$wasSameReseller) {
-                    \App\Database::pdo()->prepare('UPDATE resellers SET users_created = users_created + 1 WHERE id = ?')->execute([$resellerId]);
-                }
-                $safe = $existing;
-                unset($safe['passwordHash']);
-                Http::json([
-                    'success' => true,
-                    'message' => $isDemoPlan ? "Demo account activated for {$demoHours}h (auto-closes on expiry)!" : 'User account updated and activated immediately! (3-day grace period for payment is active)',
-                    'user' => $safe,
-                ], 200);
-            }
 
             $newUser = [
                 'id' => Db::nextUserIdMysql(),
@@ -785,12 +741,11 @@ final class ResellerRoutes
             }
         }
         if ($existingIdx !== -1) {
-            $existingUser = $users[$existingIdx];
-            $existingPlan = strtolower((string)($existingUser['plan'] ?? 'basic'));
-            $isFreeOrBasic = in_array($existingPlan, ['basic', 'free', 'trial', 'starter', 'vibe'], true);
-            if (!empty($existingUser['resellerId']) && $existingUser['resellerId'] !== $reqReseller['id'] && !$isFreeOrBasic) {
-                Http::json(['error' => 'Conflict', 'message' => 'User with this email already exists'], 409);
-            }
+            Http::json([
+                'success' => false,
+                'error' => 'Conflict',
+                'message' => "A user with email {$cleanEmail} already exists! Duplicate emails cannot be re-added.",
+            ], 409);
         }
 
         $myUsersCount = count(array_filter($users, fn($u) => ($u['resellerId'] ?? null) === $reqReseller['id']));
