@@ -201,8 +201,33 @@ function buildClientShim(sessionUser) {
   var origOpen = XMLHttpRequest.prototype.open;
   XMLHttpRequest.prototype.open = function(method, url) {
     var args = Array.prototype.slice.call(arguments);
-    if (typeof args[1] === 'string') args[1] = rewriteUrl(args[1]);
+    if (typeof args[1] === 'string') {
+      if (args[1].indexOf('play.google.com/log') !== -1) {
+        args[1] = PUB_ORIGIN + '/__pf_noop';
+      } else {
+        args[1] = rewriteUrl(args[1]);
+      }
+    }
     return origOpen.apply(this, args);
+  };
+  function rewriteHistoryUrl(u) {
+    if (u == null) return u;
+    var s = String(u);
+    if (s.indexOf('https://flow.google.com') === 0) {
+      return PUB_ORIGIN + s.slice('https://flow.google.com'.length);
+    }
+    if (s.indexOf('http://flow.google.com') === 0) {
+      return PUB_ORIGIN + s.slice('http://flow.google.com'.length);
+    }
+    return s;
+  }
+  var origPush = history.pushState;
+  history.pushState = function(st, title, url) {
+    return origPush.call(this, st, title, url !== undefined ? rewriteHistoryUrl(url) : undefined);
+  };
+  var origReplace = history.replaceState;
+  history.replaceState = function(st, title, url) {
+    return origReplace.call(this, st, title, url !== undefined ? rewriteHistoryUrl(url) : undefined);
   };
   document.addEventListener('DOMContentLoaded', function() {
     var bar = document.createElement('div');
@@ -240,6 +265,12 @@ const server = http.createServer(async (req, res) => {
   try {
     const urlObj = new URL(req.url || '/', PUBLIC_ORIGIN);
     const pathname = urlObj.pathname;
+
+    if (pathname === '/__pf_noop') {
+      res.writeHead(200, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': PUBLIC_ORIGIN });
+      res.end('["-1",null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null]');
+      return;
+    }
 
     if (pathname === '/__pf_health') {
       let slotStatus = 'unknown';
@@ -378,6 +409,10 @@ const server = http.createServer(async (req, res) => {
           delete respHeaders['content-encoding'];
 
           let html = buf.toString('utf8');
+          // Rewrite <base href="https://flow.google.com..."> and flow.google.com asset/manifest URLs to PUBLIC_ORIGIN
+          html = html.replace(/<base\s+href=["']https?:\/\/flow\.google\.com(\/[^"']*)?["']\s*\/?>/gi, (m, p1) => `<base href="${PUBLIC_ORIGIN}${p1 || '/'}" />`);
+          html = html.replace(/https:\/\/flow\.google\.com\/_/g, PUBLIC_ORIGIN + '/_');
+          html = html.replace(/https:\\\/\\\/flow\.google\.com/g, PUBLIC_ORIGIN.replace(/\//g, '\\/'));
           const shim = buildClientShim(sessionUser);
           if (html.includes('<head>')) {
             html = html.replace('<head>', '<head>' + shim);
