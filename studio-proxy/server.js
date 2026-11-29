@@ -221,12 +221,12 @@ function buildClientShim(sessionUser) {
     }
     return s;
   }
-  var origPush = history.pushState;
-  history.pushState = function(st, title, url) {
+  var origPush = History.prototype.pushState;
+  History.prototype.pushState = function(st, title, url) {
     return origPush.call(this, st, title, url !== undefined ? rewriteHistoryUrl(url) : undefined);
   };
-  var origReplace = history.replaceState;
-  history.replaceState = function(st, title, url) {
+  var origReplace = History.prototype.replaceState;
+  History.prototype.replaceState = function(st, title, url) {
     return origReplace.call(this, st, title, url !== undefined ? rewriteHistoryUrl(url) : undefined);
   };
   document.addEventListener('DOMContentLoaded', function() {
@@ -409,20 +409,22 @@ const server = http.createServer(async (req, res) => {
           delete respHeaders['content-encoding'];
 
           let html = buf.toString('utf8');
-          // Rewrite <base href="https://flow.google.com..."> and flow.google.com asset/manifest URLs to PUBLIC_ORIGIN
-          html = html.replace(/<base\s+href=["']https?:\/\/flow\.google\.com(\/[^"']*)?["']\s*\/?>/gi, (m, p1) => `<base href="${PUBLIC_ORIGIN}${p1 || '/'}" />`);
-          html = html.replace(/https:\/\/flow\.google\.com\/_/g, PUBLIC_ORIGIN + '/_');
+          // Rewrite ANY <base ...> tag + flow.google.com origin references to PUBLIC_ORIGIN
+          html = html.replace(/<base\b[^>]*>/gi, `<base href="${PUBLIC_ORIGIN}/" />`);
+          html = html.replace(/https:\/\/flow\.google\.com/g, PUBLIC_ORIGIN);
           html = html.replace(/https:\\\/\\\/flow\.google\.com/g, PUBLIC_ORIGIN.replace(/\//g, '\\/'));
+          html = html.replace(/https:\\u002f\\u002fflow\.google\.com/gi, PUBLIC_ORIGIN.replace(/\//g, '\\u002f'));
           const shim = buildClientShim(sessionUser);
           if (html.includes('<head>')) {
             html = html.replace('<head>', '<head>' + shim);
-          } else if (html.includes('<head ')) {
-            html = html.replace(/<head[^>]*>/i, (m) => m + shim);
+          } else if (/<head\b[^>]*>/i.test(html)) {
+            html = html.replace(/<head\b[^>]*>/i, (m) => m + shim);
           } else {
             html = shim + html;
           }
           const outBuf = Buffer.from(html, 'utf8');
           respHeaders['Content-Length'] = String(outBuf.length);
+          respHeaders['X-PF-Proxy-Ver'] = '2';
           res.writeHead(upRes.statusCode || 200, respHeaders);
           res.end(outBuf);
         });
