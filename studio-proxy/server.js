@@ -173,6 +173,7 @@ function buildClientShim(sessionUser) {
   var HOST_MAP = ${JSON.stringify(REVERSE_HOST_TO_PREFIX)};
   function rewriteUrl(u) {
     if (!u || typeof u !== 'string') return u;
+    if (u.indexOf('play.google.com/log') !== -1) return PUB_ORIGIN + '/__pf_noop';
     try {
       var parsed = new URL(u, window.location.href);
       var pref = HOST_MAP[parsed.hostname];
@@ -213,13 +214,17 @@ function buildClientShim(sessionUser) {
   function rewriteHistoryUrl(u) {
     if (u == null) return u;
     var s = String(u);
-    if (s.indexOf('https://flow.google.com') === 0) {
-      return PUB_ORIGIN + s.slice('https://flow.google.com'.length);
-    }
-    if (s.indexOf('http://flow.google.com') === 0) {
-      return PUB_ORIGIN + s.slice('http://flow.google.com'.length);
-    }
+    if (s.indexOf('https://flow.google.com') === 0) return PUB_ORIGIN + s.slice('https://flow.google.com'.length);
+    if (s.indexOf('http://flow.google.com') === 0) return PUB_ORIGIN + s.slice('http://flow.google.com'.length);
+    if (s.indexOf('//flow.google.com') === 0) return PUB_ORIGIN + s.slice('//flow.google.com'.length);
     return s;
+  }
+  if (navigator.sendBeacon) {
+    var origBeacon = navigator.sendBeacon.bind(navigator);
+    navigator.sendBeacon = function(url, data) {
+      if (typeof url === 'string' && url.indexOf('play.google.com/log') !== -1) return true;
+      return origBeacon(rewriteUrl(url), data);
+    };
   }
   var origPush = History.prototype.pushState;
   History.prototype.pushState = function(st, title, url) {
@@ -281,7 +286,7 @@ const server = http.createServer(async (req, res) => {
         slotStatus = 'err: ' + e.message;
       }
       res.writeHead(200, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ ok: true, service: 'pakflow-studio-proxy', publicHost: PUBLIC_HOST, slotStatus, uptimeSec: Math.round(process.uptime()) }));
+      res.end(JSON.stringify({ ok: true, version: 'v3', service: 'pakflow-studio-proxy', publicHost: PUBLIC_HOST, slotStatus, uptimeSec: Math.round(process.uptime()) }));
       return;
     }
 
@@ -409,11 +414,13 @@ const server = http.createServer(async (req, res) => {
           delete respHeaders['content-encoding'];
 
           let html = buf.toString('utf8');
-          // Rewrite ANY <base ...> tag + flow.google.com origin references to PUBLIC_ORIGIN
+          // Rewrite ANY <base ...> tag + flow.google.com origin references (including protocol-relative //flow.google.com)
           html = html.replace(/<base\b[^>]*>/gi, `<base href="${PUBLIC_ORIGIN}/" />`);
-          html = html.replace(/https:\/\/flow\.google\.com/g, PUBLIC_ORIGIN);
-          html = html.replace(/https:\\\/\\\/flow\.google\.com/g, PUBLIC_ORIGIN.replace(/\//g, '\\/'));
-          html = html.replace(/https:\\u002f\\u002fflow\.google\.com/gi, PUBLIC_ORIGIN.replace(/\//g, '\\u002f'));
+          html = html.replace(/https?:\/\/flow\.google\.com/gi, PUBLIC_ORIGIN);
+          html = html.replace(/\/\/flow\.google\.com/gi, '//' + PUBLIC_HOST);
+          html = html.replace(/https?:\\\/\\\/flow\.google\.com/gi, PUBLIC_ORIGIN.replace(/\//g, '\\/'));
+          html = html.replace(/\\\/\\\/flow\.google\.com/gi, '\\/\\/' + PUBLIC_HOST);
+          html = html.replace(/https?:\\u002f\\u002fflow\.google\.com/gi, PUBLIC_ORIGIN.replace(/\//g, '\\u002f'));
           const shim = buildClientShim(sessionUser);
           if (html.includes('<head>')) {
             html = html.replace('<head>', '<head>' + shim);
@@ -424,7 +431,7 @@ const server = http.createServer(async (req, res) => {
           }
           const outBuf = Buffer.from(html, 'utf8');
           respHeaders['Content-Length'] = String(outBuf.length);
-          respHeaders['X-PF-Proxy-Ver'] = '2';
+          respHeaders['X-PF-Proxy-Ver'] = '3';
           res.writeHead(upRes.statusCode || 200, respHeaders);
           res.end(outBuf);
         });
