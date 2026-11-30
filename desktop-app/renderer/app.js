@@ -316,6 +316,18 @@ api.onToast((t) => showToast(t.text || '', t.type || 'info'));
 api.onFlowStatus((st) => {
   if (st.message) $('flowLoadingTitle').textContent = st.message;
   if (st.error) showToast('Flow load error: ' + st.error, 'error');
+  if (st.modUi && $('modUiPill')) {
+    const p = $('modUiPill');
+    p.style.display = 'inline-flex';
+    if (st.modUi.ok) {
+      p.textContent = 'Mod UI: ON (' + (st.modUi.loadedCount || 0) + ')';
+      p.title = st.modUi.errorCount ? ('Warnings: ' + (st.modUi.errors || []).join(' | ')) : 'All PakFlow Flow UI & Credit scripts active';
+    } else {
+      p.textContent = 'Mod UI: ERR';
+      p.style.background = 'rgba(239,68,68,0.25)';
+      p.style.color = '#fca5a5';
+    }
+  }
 });
 api.onForcedLogout((info) => {
   $('loginError').textContent = info?.reason || 'Session ended. Please sign in again.';

@@ -247,28 +247,67 @@ function getCurrentUserProjects() {
   return Array.isArray(arr) ? arr : [];
 }
 
-function buildFlowSyncPayload() {
-  return {
-    userId: runtime.user?.id || null,
-    email: runtime.user?.email || '',
-    name: runtime.user?.name || '',
-    plan: runtime.user?.plan || 'pro',
-    credits: runtime.user?.credits ?? 0,
-    creditsTotal: runtime.user?.creditsTotal ?? 0,
-    daysRemaining: runtime.user?.daysRemaining ?? 0,
-    activeSlot: runtime.activeSlot,
-    token: runtime.token || '',
-    sapisid: runtime.currentSapisid || '',
-    apiBase: API_BASE,
-    projects: getCurrentUserProjects(),
-    savedProjectsBlob: runtime.myProjectsByEmail['__blob_' + String(runtime.user?.email || '').toLowerCase()] || null,
+function buildExtStorageSnapshot() {
+  const u = runtime.user || {};
+  const email = String(u.email || '').trim();
+  const name = String(u.name || (email ? email.split('@')[0] : 'PakFlow')).trim();
+  const plan = String(u.plan || 'pro').toLowerCase();
+  const credits = Number(u.credits ?? 0);
+  const creditsTotal = Number(u.creditsTotal ?? credits);
+  const slotNum = Number(runtime.activeSlot || 1);
+  const slotStr = 'slot_' + slotNum;
+  const tok = String(runtime.token || '').trim();
+  const userObj = {
+    id: u.id || null,
+    email,
+    name,
+    plan,
+    credits,
+    creditsTotal,
+    daysRemaining: Number(u.daysRemaining ?? 30),
+    status: 'active',
   };
+  const emKey = '__extstore_' + email.toLowerCase();
+  const persisted = (runtime.myProjectsByEmail && typeof runtime.myProjectsByEmail[emKey] === 'object' && runtime.myProjectsByEmail[emKey])
+    ? runtime.myProjectsByEmail[emKey]
+    : {};
+
+  return Object.assign({}, persisted, {
+    isLoggedIn: Boolean(email && tok),
+    userEmail: email,
+    userName: name,
+    userPlan: plan,
+    plan,
+    credits,
+    fakeBalance: credits,
+    creditsTotal,
+    user: userObj,
+    pakflow_user: userObj,
+    token: tok,
+    authToken: tok,
+    userToken: tok,
+    pakflow_token: tok,
+    flow_token: tok,
+    activeSlot: slotStr,
+    lastInjectedSlot: slotStr,
+    sessionLoopIndex: Math.max(0, slotNum - 1),
+    launchMode: slotNum >= 11 ? 'nano_banana' : 'google_flow',
+    apiBase: API_BASE,
+    apiBaseUrl: API_BASE,
+    connectedFromSite: API_BASE,
+    pakflowWorkingOrigin: API_BASE,
+    portalUrl: API_BASE,
+    pf_projects_owner_email: email,
+    pf_flow_sapisid_str: runtime.currentSapisid || '',
+    flowSessionDetached: false,
+    pf_flow_lock_state: { locked: false },
+  });
 }
 
 function sendUserMaskToFlow() {
   try {
     if (flowView && flowView.webContents && !flowView.webContents.isDestroyed()) {
-      flowView.webContents.send('pakflow:user-meta', buildFlowSyncPayload());
+      flowView.webContents.send('pakflow:ext-storage-push', buildExtStorageSnapshot());
     }
   } catch (_) {}
 }
@@ -558,25 +597,6 @@ async function ensureFlowView(slotNum) {
   const cleanUa = `Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${chromeVer} Safari/537.36`;
   flowSes.setUserAgent(cleanUa);
 
-  // Load bundled PakFlow Flow UI & Credits Engine (exact web extension UI, 1x video, Lite/Priority routing, My Projects, black privacy cover)
-  try {
-    const extDir = app.isPackaged
-      ? path.join(process.resourcesPath, 'app.asar.unpacked', 'flow-mod-ext')
-      : path.join(__dirname, 'flow-mod-ext');
-    if (fs.existsSync(extDir)) {
-      const existingExts = (flowSes.extensions && typeof flowSes.extensions.getAllExtensions === 'function')
-        ? flowSes.extensions.getAllExtensions()
-        : (typeof flowSes.getAllExtensions === 'function' ? flowSes.getAllExtensions() : []);
-      if (!existingExts.some((e) => e && e.name === 'PakFlow Desktop Engine')) {
-        if (flowSes.extensions && typeof flowSes.extensions.loadExtension === 'function') {
-          await flowSes.extensions.loadExtension(extDir, { allowFileAccess: false });
-        } else if (typeof flowSes.loadExtension === 'function') {
-          await flowSes.loadExtension(extDir, { allowFileAccess: false });
-        }
-      }
-    }
-  } catch (_) {}
-
   // Native Downloads → ~/Downloads/PakFlow/
   flowSes.on('will-download', (_ev, item) => {
     try {
@@ -604,7 +624,7 @@ async function ensureFlowView(slotNum) {
       preload: path.join(__dirname, 'preload-flow.js'),
       contextIsolation: true,
       nodeIntegration: false,
-      sandbox: true,
+      sandbox: false,
       devTools: IS_DEV,
       spellcheck: true,
       backgroundThrottling: false,
@@ -612,6 +632,27 @@ async function ensureFlowView(slotNum) {
   });
 
   const wc = flowView.webContents;
+
+  // Also inject Flow privacy & My Projects CSS natively on every navigation commit/dom-ready
+  const extDirPath = path.join(__dirname, 'flow-mod-ext');
+  const cachedProjCss = fs.existsSync(path.join(extDirPath, 'projects-ui.css'))
+    ? fs.readFileSync(path.join(extDirPath, 'projects-ui.css'), 'utf8')
+    : '';
+  const cachedAppCss = fs.existsSync(path.join(extDirPath, 'flow-appearance.css'))
+    ? fs.readFileSync(path.join(extDirPath, 'flow-appearance.css'), 'utf8')
+    : '';
+  wc.on('dom-ready', () => {
+    try {
+      const u = wc.getURL() || '';
+      if (/^https?:\/\/(?:flow\.google\.com|labs\.google|[^/]+\.labs\.google)/i.test(u)) {
+        if (cachedProjCss) wc.insertCSS(cachedProjCss).catch(() => {});
+        if (/^https?:\/\/flow\.google\.com/i.test(u) && cachedAppCss) {
+          wc.insertCSS(cachedAppCss).catch(() => {});
+        }
+      }
+      sendUserMaskToFlow();
+    } catch (_) {}
+  });
 
   // Hard security: block DevTools shortcuts and Google Admin account/billing pages
   wc.on('before-input-event', (event, input) => {
@@ -1148,20 +1189,164 @@ ipcMain.handle('pakflow:proxy-select-admin', async (_e, proxyId) => {
   return { ok: true, state: getPublicUiState() };
 });
 
-ipcMain.handle('pakflow:get-flow-sync-payload', () => buildFlowSyncPayload());
-
-ipcMain.on('pakflow:flow-credits-updated', (_e, nextCredits) => {
-  if (runtime.user && typeof nextCredits === 'number' && Number.isFinite(nextCredits)) {
-    runtime.user.credits = Math.max(0, Math.round(nextCredits));
-    sendToUi('pakflow:state-sync', getPublicUiState());
+// ── Direct-Injection Flow Engine Storage & Runtime Message Handlers ──
+function getUserExtStoreBucket() {
+  const em = String(runtime.user?.email || '').toLowerCase();
+  if (!em) return null;
+  const key = '__extstore_' + em;
+  if (!runtime.myProjectsByEmail[key] || typeof runtime.myProjectsByEmail[key] !== 'object') {
+    runtime.myProjectsByEmail[key] = {};
   }
+  return runtime.myProjectsByEmail[key];
+}
+
+function saveProjectToExtStore(item) {
+  const bucket = getUserExtStoreBucket();
+  if (!bucket || !item || !item.id) return 0;
+  const email = String(runtime.user?.email || '').toLowerCase();
+  const slotStr = 'slot_' + Number(runtime.activeSlot || 1);
+  const id = String(item.id).trim();
+  const list = Array.isArray(bucket.myProjectsUnified) ? bucket.myProjectsUnified.slice() : [];
+  const idx = list.findIndex((p) => p && String(p.id).toLowerCase() === id.toLowerCase());
+  const nextEntry = Object.assign(idx >= 0 ? list[idx] : {}, {
+    id,
+    rawId: item.rawId ? String(item.rawId) : id,
+    url: item.url ? String(item.url) : (idx >= 0 ? list[idx].url : `https://flow.google.com/project/${id}`),
+    title: item.title ? String(item.title) : (idx >= 0 ? list[idx].title : ''),
+    prompt: item.prompt ? String(item.prompt) : (idx >= 0 ? list[idx].prompt : ''),
+    thumbnail: item.thumbnail ? String(item.thumbnail) : (idx >= 0 ? list[idx].thumbnail : ''),
+    slot: slotStr,
+    ownerEmail: email,
+    confirmed: true,
+    updatedAt: Date.now(),
+  });
+  if (idx >= 0) list.splice(idx, 1);
+  list.unshift(nextEntry);
+  bucket.myProjectsUnified = list.slice(0, 120);
+  bucket.myProjectsByIp = { default: bucket.myProjectsUnified };
+  saveVaultState();
+  sendUserMaskToFlow();
+  return bucket.myProjectsUnified.length;
+}
+
+ipcMain.on('pakflow:ext-storage-init', (event) => {
+  event.returnValue = buildExtStorageSnapshot();
 });
 
-ipcMain.on('pakflow:flow-projects-blob-save', (_e, blob) => {
-  const em = String(runtime.user?.email || '').toLowerCase();
-  if (!em || !blob || typeof blob !== 'object') return;
-  runtime.myProjectsByEmail['__blob_' + em] = blob;
-  saveVaultState();
+ipcMain.on('pakflow:ext-storage-set', (_e, items) => {
+  const bucket = getUserExtStoreBucket();
+  if (!bucket || !items || typeof items !== 'object') return;
+  const persistKeys = [
+    'myProjectsUnified', 'myProjectsByIp', 'myProjectServerOwnersByIp',
+    'pf_projects_owner_email', 'pf_active_account_hash',
+  ];
+  let dirty = false;
+  for (const k of persistKeys) {
+    if (Object.prototype.hasOwnProperty.call(items, k)) {
+      bucket[k] = items[k];
+      dirty = true;
+    }
+  }
+  if (dirty) saveVaultState();
+});
+
+ipcMain.on('pakflow:ext-storage-remove', (_e, keys) => {
+  const bucket = getUserExtStoreBucket();
+  if (!bucket || !Array.isArray(keys)) return;
+  let dirty = false;
+  for (const k of keys) {
+    if (Object.prototype.hasOwnProperty.call(bucket, k)) {
+      delete bucket[k];
+      dirty = true;
+    }
+  }
+  if (dirty) saveVaultState();
+});
+
+let lastCreditDeductTs = 0;
+ipcMain.handle('pakflow:ext-runtime-message', async (_e, msg) => {
+  if (!msg || typeof msg !== 'object') return { ok: false };
+  const t = String(msg.type || '');
+
+  if (t === 'PAKFLOW_DEDUCT_CREDITS') {
+    if (msg.projectId) {
+      saveProjectToExtStore({
+        id: msg.projectId,
+        rawId: msg.rawId || msg.projectId,
+        url: msg.url || '',
+        prompt: msg.prompt || '',
+      });
+    }
+    const now = Date.now();
+    if (now - lastCreditDeductTs < 2500) return { ok: true, deduped: true };
+    lastCreditDeductTs = now;
+    try {
+      let amt = Math.round(Number(msg.amount));
+      if (!Number.isFinite(amt) || amt < 1 || amt > 200) amt = 20;
+      const res = await apiFetch('/api/user/deduct-credits?ext_v=2.0', {
+        method: 'POST',
+        body: { amount: amt },
+      });
+      if (res.ok && typeof res.data?.credits === 'number') {
+        const nextCr = Math.max(0, Math.round(res.data.credits));
+        if (runtime.user) runtime.user.credits = nextCr;
+        sendUserMaskToFlow();
+        sendToUi('pakflow:state-sync', getPublicUiState());
+        return { ok: true, credits: nextCr };
+      }
+      return { ok: false, status: res.status };
+    } catch (err) {
+      return { ok: false, error: err?.message || 'Credit deduct failed' };
+    }
+  }
+
+  if (t === 'PAKFLOW_CONFIRM_ACTIVE_PROJECT' && msg.id) {
+    const cnt = saveProjectToExtStore(msg);
+    return { ok: true, count: cnt };
+  }
+
+  if (t === 'PAKFLOW_PATCH_PROJECT_META' && Array.isArray(msg.patches)) {
+    const bucket = getUserExtStoreBucket();
+    if (bucket && Array.isArray(bucket.myProjectsUnified)) {
+      for (const patch of msg.patches) {
+        if (!patch || !patch.id) continue;
+        const p = bucket.myProjectsUnified.find((x) => x && String(x.id).toLowerCase() === String(patch.id).toLowerCase());
+        if (p) {
+          if (patch.title) p.title = String(patch.title);
+          if (patch.thumbnail) p.thumbnail = String(patch.thumbnail);
+          if (patch.prompt) p.prompt = String(patch.prompt);
+        }
+      }
+      bucket.myProjectsByIp = { default: bucket.myProjectsUnified };
+      saveVaultState();
+      sendUserMaskToFlow();
+    }
+    return { ok: true };
+  }
+
+  if (t === 'PAKFLOW_PRUNE_DEAD_PROJECT' && msg.id) {
+    const bucket = getUserExtStoreBucket();
+    if (bucket && Array.isArray(bucket.myProjectsUnified)) {
+      bucket.myProjectsUnified = bucket.myProjectsUnified.filter((x) => x && String(x.id).toLowerCase() !== String(msg.id).toLowerCase());
+      bucket.myProjectsByIp = { default: bucket.myProjectsUnified };
+      saveVaultState();
+      sendUserMaskToFlow();
+    }
+    return { ok: true };
+  }
+
+  if (t === 'PAKFLOW_OPEN_SAVED_PROJECT' && msg.url) {
+    if (flowView && !flowView.webContents.isDestroyed()) {
+      flowView.webContents.loadURL(String(msg.url)).catch(() => {});
+    }
+    return { ok: true };
+  }
+
+  return { ok: true };
+});
+
+ipcMain.on('pakflow:mod-ui-status', (_e, status) => {
+  sendToUi('pakflow:flow-status', { modUi: status });
 });
 
 ipcMain.handle('pakflow:flow-projects-get', () => getCurrentUserProjects());
