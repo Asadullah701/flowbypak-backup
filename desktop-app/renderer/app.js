@@ -321,11 +321,16 @@ api.onFlowStatus((st) => {
     p.style.display = 'inline-flex';
     if (st.modUi.ok) {
       p.textContent = 'Mod UI: ON (' + (st.modUi.loadedCount || 0) + ')';
-      p.title = st.modUi.errorCount ? ('Warnings: ' + (st.modUi.errors || []).join(' | ')) : 'All PakFlow Flow UI & Credit scripts active';
+      p.style.background = 'rgba(16,185,129,0.22)';
+      p.style.color = '#6ee7b7';
+      p.style.borderColor = 'rgba(52,211,153,0.5)';
+      p.title = 'All PakFlow Flow UI & Credit scripts active';
     } else {
-      p.textContent = 'Mod UI: ERR';
+      p.textContent = 'Mod UI: ERR (' + (st.modUi.loadedCount || 0) + ')';
       p.style.background = 'rgba(239,68,68,0.25)';
       p.style.color = '#fca5a5';
+      p.style.borderColor = 'rgba(248,113,113,0.55)';
+      p.title = st.modUi.errorCount ? ('Warnings: ' + (st.modUi.errors || []).join(' | ')) : 'Mod UI issue';
     }
   }
 });

@@ -201,6 +201,17 @@ if (IS_FLOW_HOST) {
     isolatedFiles.push('credit-tracker-bridge.js');
   }
 
+  // Ensure TrustedHTML pass-through default policy if Trusted Types is active
+  try {
+    if (window.trustedTypes && typeof window.trustedTypes.createPolicy === 'function' && !window.trustedTypes.defaultPolicy) {
+      window.trustedTypes.createPolicy('default', {
+        createHTML: (s) => s,
+        createScript: (s) => s,
+        createScriptURL: (s) => s,
+      });
+    }
+  } catch (_) {}
+
   function runIsolatedBundle() {
     injectCssSafe();
     for (const f of isolatedFiles) {
@@ -219,13 +230,15 @@ if (IS_FLOW_HOST) {
         errors.push(`ISO:${f}:${err?.message || err}`);
       }
     }
-    ipcRenderer.send('pakflow:mod-ui-status', {
-      ok: loadedCount >= 10,
-      host: HOST,
-      loadedCount,
-      errorCount: errors.length,
-      errors: errors.slice(0, 5),
-    });
+    if (window === window.top) {
+      ipcRenderer.send('pakflow:mod-ui-status', {
+        ok: errors.length === 0 && loadedCount >= 10,
+        host: HOST,
+        loadedCount,
+        errorCount: errors.length,
+        errors: errors.slice(0, 5),
+      });
+    }
   }
 
   // Run immediately if documentElement already exists, otherwise on earliest DOM event

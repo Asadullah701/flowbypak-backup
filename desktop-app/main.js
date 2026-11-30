@@ -599,6 +599,25 @@ async function ensureFlowView(slotNum) {
   const cleanUa = `Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${chromeVer} Safari/537.36`;
   flowSes.setUserAgent(cleanUa);
 
+  // Exempt PakFlow's internal UI injection (projects-ui.js / content.js) from Trusted Types innerHTML restriction,
+  // matching Chrome Extension content-script behavior without touching any other security policy.
+  flowSes.webRequest.onHeadersReceived(
+    { urls: ['https://flow.google.com/*', 'https://labs.google/*', 'https://*.labs.google/*', 'https://ogs.google.com/*'] },
+    (details, callback) => {
+      const headers = details.responseHeaders || {};
+      for (const k of Object.keys(headers)) {
+        if (k.toLowerCase() === 'content-security-policy' || k.toLowerCase() === 'content-security-policy-report-only') {
+          headers[k] = (headers[k] || []).map((val) =>
+            String(val)
+              .replace(/require-trusted-types-for\s+[^;]+;?/gi, '')
+              .replace(/trusted-types\s+[^;]+;?/gi, '')
+          );
+        }
+      }
+      callback({ responseHeaders: headers });
+    }
+  );
+
   // Native Downloads → ~/Downloads/PakFlow/
   flowSes.on('will-download', (_ev, item) => {
     try {

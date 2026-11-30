@@ -1282,9 +1282,9 @@ final class Db
             'desktopApp' => [
                 'enabled' => false,
                 'title' => 'PakFlow Desktop App',
-                'version' => '1.0.5',
+                'version' => '1.0.6',
                 'minVersion' => '1.0.0',
-                'downloadUrl' => 'https://github.com/pakrizwan69/flow/releases/latest/download/PakFlow-Setup-1.0.5.exe',
+                'downloadUrl' => 'https://github.com/pakrizwan69/flow/releases/latest/download/PakFlow-Setup-1.0.6.exe',
                 'updateFeedUrl' => 'https://github.com/pakrizwan69/flow/releases/latest/download/',
                 'forceUpdate' => false,
                 'releaseNotes' => '',
