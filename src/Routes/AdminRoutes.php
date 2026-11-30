@@ -3464,12 +3464,28 @@ final class AdminRoutes
         foreach ($harvesterSuspects as $hi => $hs) {
             $firstIp = (string)($hs['ips'][0] ?? '');
             $harvesterSuspects[$hi]['country'] = ($firstIp !== '' && isset($ipCountryMap[$firstIp])) ? $ipCountryMap[$firstIp] : $defaultCountry;
+            $uForLo = $usersById[(int)($hs['userId'] ?? 0)] ?? null;
+            $fLoAt = $uForLo ? (int)($uForLo['forcedLogoutAt'] ?? 0) : 0;
+            $lLogTs = $uForLo ? ((int)($uForLo['lastLoginTs'] ?? 0) ?: (!empty($uForLo['lastLoginAt']) ? (strtotime((string)$uForLo['lastLoginAt']) ?: 0) : 0)) : 0;
+            $harvesterSuspects[$hi]['forcedLogoutAt'] = $fLoAt;
+            $harvesterSuspects[$hi]['forcedLogoutCount'] = $uForLo ? (int)($uForLo['forcedLogoutCount'] ?? 0) : 0;
+            $harvesterSuspects[$hi]['lastLoginTs'] = $lLogTs;
+            $harvesterSuspects[$hi]['reloggedAfterLogout'] = ($fLoAt > 0 && ($now - $fLoAt) <= 86400 && $lLogTs > $fLoAt);
+            $harvesterSuspects[$hi]['waitingAfterLogout'] = ($fLoAt > 0 && ($now - $fLoAt) <= 86400 && $lLogTs <= $fLoAt);
         }
 
-        // Enrich liveActiveTable & multiAccountIps with exact verdicts + suspensionSnapshot + credits + country
+        // Enrich liveActiveTable & multiAccountIps with exact verdicts + suspensionSnapshot + credits + country + force-logout tracking
         foreach ($liveActiveTable as $li => $lt) {
             $ltIp = (string)($lt['ip'] ?? '');
             $liveActiveTable[$li]['country'] = ($ltIp !== '' && isset($ipCountryMap[$ltIp])) ? $ipCountryMap[$ltIp] : $defaultCountry;
+            $uObjL = $usersById[(int)$lt['userId']] ?? null;
+            $fLoAt = $uObjL ? (int)($uObjL['forcedLogoutAt'] ?? 0) : 0;
+            $lLogTs = $uObjL ? ((int)($uObjL['lastLoginTs'] ?? 0) ?: (!empty($uObjL['lastLoginAt']) ? (strtotime((string)$uObjL['lastLoginAt']) ?: 0) : 0)) : 0;
+            $liveActiveTable[$li]['forcedLogoutAt'] = $fLoAt;
+            $liveActiveTable[$li]['forcedLogoutCount'] = $uObjL ? (int)($uObjL['forcedLogoutCount'] ?? 0) : 0;
+            $liveActiveTable[$li]['lastLoginTs'] = $lLogTs;
+            $liveActiveTable[$li]['reloggedAfterLogout'] = ($fLoAt > 0 && ($now - $fLoAt) <= 86400 && $lLogTs > $fLoAt);
+            $liveActiveTable[$li]['waitingAfterLogout'] = ($fLoAt > 0 && ($now - $fLoAt) <= 86400 && $lLogTs <= $fLoAt);
             $vInfo = $userVerdictMap[(int)$lt['userId']] ?? null;
             if (!isset($lt['verdict'])) {
                 $vUse = $vInfo ?? [
@@ -3487,7 +3503,6 @@ final class AdminRoutes
                 $liveActiveTable[$li]['creditsTotal'] = (int)($vUse['creditsTotal'] ?? 0);
                 $liveActiveTable[$li]['creditsSpentEver'] = (int)($vUse['creditsSpentEver'] ?? 0);
             } else {
-                $uObjL = $usersById[(int)$lt['userId']] ?? null;
                 $remL = $uObjL ? max(0, (int)($uObjL['credits'] ?? 0)) : 0;
                 $totL = $uObjL ? max($remL, (int)($uObjL['creditsTotal'] ?? 0)) : 0;
                 $liveActiveTable[$li]['isZeroCreditPuller'] = !empty($vInfo['isZeroCreditPuller']);
@@ -3766,8 +3781,14 @@ final class AdminRoutes
         if (!$user) {
             Http::json(['success' => false, 'error' => 'User not found.'], 404);
         }
-        $user['sessionVersion'] = ((int)($user['sessionVersion'] ?? 1)) + 1;
+        $nextVer = ((int)($user['sessionVersion'] ?? 1)) + 1;
+        $user['sessionVersion'] = $nextVer;
+        $user['resetSessionFloor'] = $nextVer;
+        $user['singleDeviceEnforced'] = true;
+        $user['sessionLoggedOut'] = true;
         $user['activeDeviceSessions'] = [];
+        $user['forcedLogoutAt'] = time();
+        $user['forcedLogoutCount'] = ((int)($user['forcedLogoutCount'] ?? 0)) + 1;
         $user['updatedAt'] = Db::isoNow();
         if ($useMysqlFast) {
             Db::upsertSingleUser($user);
@@ -3778,7 +3799,8 @@ final class AdminRoutes
         Helpers::purgeActiveClientSessionsForUser($user['id'], (string)($user['email'] ?? ''));
         Http::json([
             'success' => true,
-            'message' => "Forced logout completed for {$user['email']}.",
+            'message' => "Force logged out {$user['email']} from all devices (Chrome, Desktop & Portal). Watch Monitor to see when they log back in!",
+            'forcedLogoutAt' => $user['forcedLogoutAt'],
         ]);
     }
 

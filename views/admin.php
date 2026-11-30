@@ -1410,6 +1410,7 @@
                 <button type="button" class="btn btn-ghost btn-xs" data-live-filter="zero_credit" style="border-color:rgba(244,63,94,0.65);color:#fda4af;font-weight:800;">0-Credit Pullers (0)</button>
                 <button type="button" class="btn btn-ghost btn-xs" data-live-filter="threats" style="border-color:rgba(239,68,68,0.5);color:#fca5a5;">Thieves &amp; Burst (0)</button>
                 <button type="button" class="btn btn-ghost btn-xs" data-live-filter="suspended" style="border-color:rgba(244,63,94,0.5);color:#fecdd3;">Suspended (0)</button>
+                <button type="button" class="btn btn-ghost btn-xs" data-live-filter="logged_out" style="border-color:rgba(251,191,36,0.55);color:#fde68a;">Logged Out / Returned (0)</button>
                 <button type="button" class="btn btn-ghost btn-xs" data-live-filter="desktop" style="border-color:rgba(168,85,247,0.5);color:#d8b4fe;">Desktop App (0)</button>
                 <button type="button" class="btn btn-ghost btn-xs" data-live-filter="extension" style="border-color:rgba(56,189,248,0.45);color:#7dd3fc;">Chrome Ext (0)</button>
                 <button type="button" class="btn btn-ghost btn-xs" data-live-filter="normal" style="border-color:rgba(16,185,129,0.45);color:#6ee7b7;">Normal (0)</button>
@@ -3048,6 +3049,7 @@
               (isSusp
                 ? '<button type="button" class="btn btn-primary btn-xs" data-act="unsuspend-user" data-id="' + u.id + '" title="Re-activate this suspended user immediately">Unsuspend</button>'
                 : '<button type="button" class="btn btn-amber btn-xs" data-act="suspend-user" data-id="' + u.id + '" title="Suspend &amp; kick this user">Suspend</button>') +
+              '<button type="button" class="btn btn-ghost btn-xs" data-act="force-logout-user" data-id="' + u.id + '" title="Force logout from Chrome, Desktop &amp; Portal (watch Monitor when they log back in)" style="border-color:rgba(251,191,36,0.45);color:#fde68a;">Logout</button>' +
               '<button type="button" class="btn btn-ghost btn-xs" data-act="share-user" data-id="' + u.id + '" title="Copy / Share Login">Share</button>' +
               '<button type="button" class="btn btn-ghost btn-xs" data-act="edit-user" data-id="' + u.id + '">Edit</button>' +
               '<button type="button" class="btn btn-ghost btn-xs" data-act="reset-limit" data-id="' + u.id + '" title="Restore credits, quota &amp; unlock">Reset</button>' +
@@ -3096,6 +3098,17 @@
           });
           showToast(res.message || (isUnsusp ? 'User unsuspended' : 'User suspended'));
           await loadUsersPage(state.usersPage);
+        } catch (err) { showToast(err.message, true); }
+        finally { btn.disabled = false; }
+      } else if (act === 'force-logout-user') {
+        if (!confirm('Force logout ' + user.email + ' from ALL devices (Chrome Extension, Desktop App & Portal)? You can watch Live Monitor to see when they log back in.')) return;
+        btn.disabled = true;
+        try {
+          const res = await api('/api/admin/reports/force-logout', {
+            method: 'POST',
+            body: JSON.stringify({ userId: id })
+          });
+          showToast(res.message || 'User force logged out');
         } catch (err) { showToast(err.message, true); }
         finally { btn.disabled = false; }
       } else if (act === 'share-user') {
@@ -5149,7 +5162,7 @@
                     (isSusp
                       ? '<button type="button" class="btn btn-ghost btn-xs" data-rep-act="unsuspend" data-uid="' + a.userId + '" data-email="' + esc(a.email) + '">Unsuspend</button>'
                       : '<button type="button" class="btn btn-danger btn-xs" data-rep-act="suspend" data-uid="' + a.userId + '" data-email="' + esc(a.email) + '">Suspend</button>') +
-                    '<button type="button" class="btn btn-ghost btn-xs" data-rep-act="logout" data-uid="' + a.userId + '" data-email="' + esc(a.email) + '">Kick</button>' +
+                    '<button type="button" class="btn btn-ghost btn-xs" data-rep-act="logout" data-uid="' + a.userId + '" data-email="' + esc(a.email) + '" style="border-color:rgba(251,191,36,0.45);color:#fde68a;" title="Force logout from all devices &amp; watch re-login">Force Logout</button>' +
                   '</div></td>' +
                 '</tr>'
               );
@@ -5286,6 +5299,23 @@
           (when ? ('<div style="font-size:10px;color:#fda4af;opacity:0.85;">' + esc(when) + (snap.reason ? (' — ' + esc(snap.reason)) : '') + '</div>') : '') +
         '</div>'
       );
+    }
+
+    function formatForceLogoutTagHtml(row) {
+      const fAt = Number(row.forcedLogoutAt || 0);
+      if (!fAt) return '';
+      const nowSec = Math.floor(Date.now() / 1000);
+      if ((nowSec - fAt) > 86400) return '';
+      if (row.reloggedAfterLogout) {
+        const diffSec = Math.max(1, Number(row.lastLoginTs || nowSec) - fAt);
+        const diffStr = diffSec < 60 ? (diffSec + 's') : (diffSec < 3600 ? (Math.round(diffSec / 60) + 'm') : (Math.round(diffSec / 3600) + 'h'));
+        return '<div style="margin-top:4px;"><span class="badge" style="background:rgba(168,85,247,0.22);border:1px solid rgba(192,132,252,0.55);color:#e9d5ff;font-size:10px;font-weight:800;">RE-LOGGED IN (+' + diffStr + ' after logout)</span></div>';
+      }
+      if (row.waitingAfterLogout) {
+        const agoSec = Math.max(1, nowSec - fAt);
+        return '<div style="margin-top:4px;"><span class="badge badge-amber" style="font-size:10px;font-weight:700;">Force Logged Out (' + formatAgoSec(agoSec) + ') · Waiting</span></div>';
+      }
+      return '';
     }
 
     function formatCountryBadgeHtml(country) {
@@ -5440,7 +5470,7 @@
         return (
           '<tr style="' + rowBg + '">' +
             '<td><div class="user-cell-name">' + esc(s.email || ('User #' + s.userId)) + '</div><div class="user-cell-email">' + esc(s.resellerName || 'Direct / Admin') + ' · ' + esc(String(s.plan || '').toUpperCase()) + '</div></td>' +
-            '<td>' + (isSusp ? '<span class="badge badge-rose" style="font-weight:800;margin-right:4px;">SUSPENDED</span>' : '') + '<span class="badge ' + vCls + '" style="font-weight:800;">' + esc(s.verdictLabel || s.riskLevel) + '</span><div style="font-size:11px;color:var(--text-muted);margin-top:3px;max-width:250px;line-height:1.35;">' + esc(s.verdictReason || '') + '</div>' + snapHtml + '</td>' +
+            '<td>' + (isSusp ? '<span class="badge badge-rose" style="font-weight:800;margin-right:4px;">SUSPENDED</span>' : '') + '<span class="badge ' + vCls + '" style="font-weight:800;">' + esc(s.verdictLabel || s.riskLevel) + '</span>' + formatForceLogoutTagHtml(s) + '<div style="font-size:11px;color:var(--text-muted);margin-top:3px;max-width:250px;line-height:1.35;">' + esc(s.verdictReason || '') + '</div>' + snapHtml + '</td>' +
             '<td style="font-family:var(--font-mono);font-size:11.5px;"><div>' + formatCountryBadgeHtml(s.country) + esc((s.ips || [])[0] || '—') + (s.ipCount > 1 ? (' <span style="color:#fbbf24;">+' + (s.ipCount - 1) + ' IP</span>') : '') + '</div>' + formatClientBadgeHtml(s) + '</td>' +
             '<td>' + formatCreditsCellHtml(s) + '</td>' +
             '<td style="font-family:var(--font-mono);font-size:12px;">' + (c5m >= 6 || rBurst >= 2 ? ('<span class="badge badge-rose" style="font-size:10px;margin-right:4px;">' + c5m + '/5m</span>') : '') + '<strong style="color:' + (dispPulls >= 40 ? '#f87171' : '#fff') + ';">' + dispPulls.toLocaleString() + '/1h</strong> · <span style="color:' + (dispPulls24 >= 100 ? '#fbbf24' : 'var(--text-muted)') + ';">' + dispPulls24.toLocaleString() + '/24h</span><div style="font-size:10.5px;color:var(--text-muted);margin-top:2px;">' + slotsArr.length + ' srv (' + esc(slotsStr) + ')</div></td>' +
@@ -5448,7 +5478,7 @@
               (isSusp
                 ? '<button type="button" class="btn btn-primary btn-xs" data-rep-act="unsuspend" data-uid="' + s.userId + '" data-email="' + esc(s.email) + '">Unsuspend</button>'
                 : '<button type="button" class="btn btn-danger btn-xs" data-rep-act="suspend" data-uid="' + s.userId + '" data-email="' + esc(s.email) + '">Suspend</button>') +
-              '<button type="button" class="btn btn-ghost btn-xs" data-rep-act="logout" data-uid="' + s.userId + '" data-email="' + esc(s.email) + '">Kick</button>' +
+              '<button type="button" class="btn btn-ghost btn-xs" data-rep-act="logout" data-uid="' + s.userId + '" data-email="' + esc(s.email) + '" style="border-color:rgba(251,191,36,0.5);color:#fde68a;" title="Force logout from all devices &amp; watch when they log back in">Force Logout</button>' +
             '</div></td>' +
           '</tr>'
         );
@@ -5461,13 +5491,14 @@
       if (!data || !body) return;
       const allLive = Array.isArray(data.liveActiveUsers) ? data.liveActiveUsers : [];
 
-      let cZero = 0, cSuspended = 0, cThreats = 0, cNorm = 0, cDesktop = 0, cExt = 0;
+      let cZero = 0, cSuspended = 0, cLoggedOut = 0, cThreats = 0, cNorm = 0, cDesktop = 0, cExt = 0;
       allLive.forEach((u) => {
         const isS = Boolean(u.isSuspended) || String(u.status || '').toLowerCase() === 'suspended';
         const isDesk = String(u.clientType || '') === 'desktop' || (u.extVersion && parseFloat(u.extVersion) >= 2.0);
         const isExtension = !isDesk && (String(u.clientType || '') === 'extension' || Boolean(u.extVersion));
         if (u.isZeroCreditPuller) cZero++;
         if (isS) cSuspended++;
+        if (u.reloggedAfterLogout || u.waitingAfterLogout) cLoggedOut++;
         if (isDesk) cDesktop++;
         if (isExtension) cExt++;
         if (u.verdict === 'THIEF' || u.verdict === 'BOT' || Number(u.cookieFetches5m || 0) >= 8 || Number(u.rapidBurstHits || 0) >= 2) cThreats++;
@@ -5484,6 +5515,7 @@
           else if (f === 'zero_credit') b.textContent = '0-Credit Pullers (' + cZero + ')';
           else if (f === 'threats') b.textContent = 'Thieves & Burst (' + cThreats + ')';
           else if (f === 'suspended') b.textContent = 'Suspended (' + cSuspended + ')';
+          else if (f === 'logged_out') b.textContent = 'Logged Out / Returned (' + cLoggedOut + ')';
           else if (f === 'desktop') b.textContent = 'Desktop App (' + cDesktop + ')';
           else if (f === 'extension') b.textContent = 'Chrome Ext (' + cExt + ')';
           else if (f === 'normal') b.textContent = 'Normal (' + cNorm + ')';
@@ -5501,6 +5533,7 @@
         if (repLiveFilterMode === 'desktop' && !isDesk) return false;
         if (repLiveFilterMode === 'extension' && !isExtension) return false;
         if (repLiveFilterMode === 'suspended' && !isS) return false;
+        if (repLiveFilterMode === 'logged_out' && !(u.reloggedAfterLogout || u.waitingAfterLogout)) return false;
         if (repLiveFilterMode === 'threats' && !(u.verdict === 'THIEF' || u.verdict === 'BOT' || Number(u.cookieFetches5m || 0) >= 8 || Number(u.rapidBurstHits || 0) >= 2)) return false;
         if (repLiveFilterMode === 'normal' && (u.verdict !== 'NORMAL' || isS)) return false;
         if (srcFilter === 'direct' && u.resellerId !== null && u.resellerId !== undefined) return false;
@@ -5573,7 +5606,7 @@
           : '';
         return (
           '<tr style="' + rowStyle + '">' +
-            '<td><span class="badge ' + vCls + '" style="font-weight:800;">' + esc(isSusp ? 'SUSPENDED' : (u.verdictLabel || 'NORMAL USER')) + '</span><div style="font-size:11px;color:var(--text-muted);margin-top:3px;max-width:220px;line-height:1.3;">' + esc(u.verdictReason || '') + '</div>' + snapMini + '</td>' +
+            '<td><span class="badge ' + vCls + '" style="font-weight:800;">' + esc(isSusp ? 'SUSPENDED' : (u.verdictLabel || 'NORMAL USER')) + '</span>' + formatForceLogoutTagHtml(u) + '<div style="font-size:11px;color:var(--text-muted);margin-top:3px;max-width:220px;line-height:1.3;">' + esc(u.verdictReason || '') + '</div>' + snapMini + '</td>' +
             '<td><div class="user-cell-name">' + esc(u.email || ('User #' + u.userId)) + '</div><div class="user-cell-email">' + esc(u.resellerName || 'Direct / Admin') + ' · ' + esc(String(u.plan || '').toUpperCase()) + (u.maxDevices > 1 ? (' · ' + u.maxDevices + ' Dev') : '') + '</div></td>' +
             '<td style="font-family:var(--font-mono);font-size:12px;"><div style="display:flex;align-items:center;flex-wrap:wrap;gap:2px;">' + formatCountryBadgeHtml(u.country) + '<span>' + esc(u.ip) + '</span></div>' + formatClientBadgeHtml(u) + '</td>' +
             '<td>' + formatCreditsCellHtml(u) + '</td>' +
@@ -5583,7 +5616,7 @@
               (isSusp
                 ? '<button type="button" class="btn btn-primary btn-xs" data-rep-act="unsuspend" data-uid="' + u.userId + '" data-email="' + esc(u.email) + '">Unsuspend</button>'
                 : '<button type="button" class="btn ' + (isThreat ? 'btn-danger' : 'btn-ghost') + ' btn-xs" data-rep-act="suspend" data-uid="' + u.userId + '" data-email="' + esc(u.email) + '">Suspend</button>') +
-              '<button type="button" class="btn btn-ghost btn-xs" data-rep-act="logout" data-uid="' + u.userId + '" data-email="' + esc(u.email) + '">Kick</button>' +
+              '<button type="button" class="btn btn-ghost btn-xs" data-rep-act="logout" data-uid="' + u.userId + '" data-email="' + esc(u.email) + '" style="border-color:rgba(251,191,36,0.5);color:#fde68a;" title="Force logout from Chrome, Desktop &amp; Portal (watch when they log back in)">Force Logout</button>' +
             '</div></td>' +
           '</tr>'
         );

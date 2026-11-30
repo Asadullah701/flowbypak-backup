@@ -590,6 +590,7 @@ final class AuthRoutes
         $user['singleDeviceEnforced'] = true;
         $user['sessionLoggedOut'] = false;
         $user['lastLoginAt'] = Db::isoNow();
+        $user['lastLoginTs'] = time();
         $user['lastLoginIp'] = $currentIp;
 
         if ($useMysqlFast) {
@@ -599,6 +600,11 @@ final class AuthRoutes
             Db::writeUsers($users, ['immediate' => true]);
         }
         Helpers::recordActiveClientSession($user);
+        Helpers::recordLiveActivity($user, [
+            'endpoint' => '/auth/login',
+            'isCookieFetch' => false,
+            'deviceId' => $currentDeviceId,
+        ]);
 
         $safeUser = Helpers::formatSafeUser($user);
         $supportWa = Helpers::resolveUserSupportWhatsapp($user, $settings);
