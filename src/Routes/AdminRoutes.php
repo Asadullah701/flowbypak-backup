@@ -43,6 +43,11 @@ final class AdminRoutes
             self::adminReportsForceLogout();
             return true;
         }
+        if ($method === 'GET' && preg_match('#^/admin/reports/user-inspector/(\d+)$#', $path, $m)) {
+            Helpers::requireAdmin();
+            self::adminReportsUserInspector((int)$m[1]);
+            return true;
+        }
         if ($method === 'GET' && $path === '/admin/users') {
             Helpers::requireAdmin();
             self::adminUsersList();
@@ -2869,6 +2874,26 @@ final class AdminRoutes
             $creditsUsedToday = ((string)($row['active_day'] ?? '') === $todayPkt)
                 ? (int)($row['credits_used_today'] ?? 0)
                 : 0;
+            $etag304Today = ((string)($row['active_day'] ?? '') === $todayPkt)
+                ? (int)($row['etag_304_hits'] ?? 0)
+                : 0;
+            $projectsToday = ((string)($row['active_day'] ?? '') === $todayPkt)
+                ? (int)($row['projects_hits'] ?? 0)
+                : 0;
+            $shadowSlots = [];
+            if (((string)($row['active_day'] ?? '') === $todayPkt) && !empty($row['shadow_regrab_json'])) {
+                $decSh = json_decode((string)$row['shadow_regrab_json'], true);
+                if (is_array($decSh)) {
+                    $shadowSlots = array_values(array_unique(array_map('intval', $decSh)));
+                }
+            }
+            $cookieDays = [];
+            if (!empty($row['cookie_days_json'])) {
+                $decCd = json_decode((string)$row['cookie_days_json'], true);
+                if (is_array($decCd)) {
+                    $cookieDays = array_values(array_unique(array_map('strval', $decCd)));
+                }
+            }
             $devId = (string)($row['device_id'] ?? '');
             $extVer = trim((string)($row['ext_version'] ?? ''));
             $clientType = trim((string)($row['client_type'] ?? ''));
@@ -2956,6 +2981,10 @@ final class AdminRoutes
                     'cookieFetches1h' => $cookie1h,
                     'cookieFetches24h' => $cookie24h,
                     'creditsUsedToday' => $creditsUsedToday,
+                    'etag304Hits' => $etag304Today,
+                    'projectsHits' => $projectsToday,
+                    'shadowRegrabSlots' => $shadowSlots,
+                    'cookieDaysCount' => count($cookieDays),
                     'slotsHit' => $slotsHit,
                     'slotsHit1h' => $slotsHit1h,
                     'endpointLast' => $endpointLast,
@@ -2986,12 +3015,16 @@ final class AdminRoutes
                     'devices' => [],
                     'slotsHit' => [],
                     'slotsHit1h' => [],
+                    'shadowRegrab' => [],
+                    'cookieDays' => [],
                     'activeMinutesToday' => 0,
                     'cookieFetches5m' => 0,
                     'rapidBurstHits' => 0,
                     'cookieFetches1h' => 0,
                     'cookieFetches24h' => 0,
                     'creditsUsedToday' => 0,
+                    'etag304Hits' => 0,
+                    'projectsHits' => 0,
                     'lastSeenAt' => 0,
                     'extVersion' => $extVer,
                     'clientType' => $clientType,
@@ -3008,12 +3041,20 @@ final class AdminRoutes
             foreach ($slotsHit1h as $sn1) {
                 $byUser24h[$uid]['slotsHit1h'][$sn1] = true;
             }
+            foreach ($shadowSlots as $shn) {
+                $byUser24h[$uid]['shadowRegrab'][$shn] = true;
+            }
+            foreach ($cookieDays as $cdStr) {
+                $byUser24h[$uid]['cookieDays'][$cdStr] = true;
+            }
             $byUser24h[$uid]['activeMinutesToday'] += $activeMinToday;
             $byUser24h[$uid]['cookieFetches5m'] += $cookie5m;
             $byUser24h[$uid]['rapidBurstHits'] += $rapidBurst;
             $byUser24h[$uid]['cookieFetches1h'] += $cookie1h;
             $byUser24h[$uid]['cookieFetches24h'] += $cookie24h;
             $byUser24h[$uid]['creditsUsedToday'] += $creditsUsedToday;
+            $byUser24h[$uid]['etag304Hits'] += $etag304Today;
+            $byUser24h[$uid]['projectsHits'] += $projectsToday;
             if ($lastSeen > $byUser24h[$uid]['lastSeenAt']) {
                 $byUser24h[$uid]['lastSeenAt'] = $lastSeen;
                 if ($extVer !== '') {
@@ -3086,12 +3127,28 @@ final class AdminRoutes
             return $b['totalCookieFetches24h'] <=> $a['totalCookieFetches24h'];
         });
 
-        // Calibrated Verdict & Culprit Classifier (Zero-Credit Cookie Puller + Fast Burst + Multi-IP)
+        // Pre-resolve IP Country + ISP + VPS/Proxy flags BEFORE verdict engine so VPS/Proxy feeds directly into stealth scoring!
+        $preGeoIps = [];
+        foreach ($byUser24h as $aggGeo) {
+            foreach (array_keys($aggGeo['ips']) as $gIp) {
+                $preGeoIps[] = (string)$gIp;
+            }
+        }
+        foreach ($multiAccountIps as $clGeo) {
+            if (!empty($clGeo['ip'])) {
+                $preGeoIps[] = (string)$clGeo['ip'];
+            }
+        }
+        $ipCountryMap = Helpers::resolveIpCountries($preGeoIps);
+        $defaultCountry = Helpers::formatCountryMeta('');
+
+        // 4-Algorithm Bulletproof Stealth Catcher Engine (Catches even 10-20/hr slow thieves; NEVER flags idle real users!)
         $userVerdictMap = [];
         $harvesterSuspects = [];
         $confirmedThievesIds = [];
         $suspiciousIds = [];
         $zeroCreditPullersIds = [];
+        $stealthThievesIds = [];
 
         foreach ($byUser24h as $uid => $agg) {
             $ipsList = array_keys($agg['ips']);
@@ -3099,17 +3156,24 @@ final class AdminRoutes
             sort($slotsList);
             $slots1hList = array_map('intval', array_keys($agg['slotsHit1h'] ?? []));
             sort($slots1hList);
+            $shadowList = array_map('intval', array_keys($agg['shadowRegrab'] ?? []));
+            sort($shadowList);
+            $cookieDaysList = array_keys($agg['cookieDays'] ?? []);
+            $cookieDaysCnt = count($cookieDaysList);
             $flowSlots1h = array_values(array_filter($slots1hList, static fn(int $n): bool => $n >= 1 && $n <= 10));
             $flowSlots24h = array_values(array_filter($slotsList, static fn(int $n): bool => $n >= 1 && $n <= 10));
             $slotsCnt = count($slotsList);
             $flow1hCnt = count($flowSlots1h);
             $flow24hCnt = count($flowSlots24h);
+            $shadowCnt = count($shadowList);
             $minToday = (int)$agg['activeMinutesToday'];
             $c5m = (int)($agg['cookieFetches5m'] ?? 0);
             $rapidBurst = (int)($agg['rapidBurstHits'] ?? 0);
             $c1h = (int)$agg['cookieFetches1h'];
             $c24h = (int)$agg['cookieFetches24h'];
             $creditsUsed = (int)($agg['creditsUsedToday'] ?? 0);
+            $etag304Hits = (int)($agg['etag304Hits'] ?? 0);
+            $projectsHits = (int)($agg['projectsHits'] ?? 0);
             $uObjFull = $usersById[$uid] ?? null;
             $uCredRem = $uObjFull ? max(0, (int)($uObjFull['credits'] ?? 0)) : 0;
             $uCredTot = $uObjFull ? max($uCredRem, (int)($uObjFull['creditsTotal'] ?? 0)) : 0;
@@ -3124,41 +3188,91 @@ final class AdminRoutes
             $isModdedExt = (!$isDesktop && !$isBlankExt && preg_match('/^\d+\.\d+\.\d+/', $extVer));
             $ipCnt = count($ipsList);
 
+            // Network / VPS / Proxy detection from GeoIP
+            $isVpsIp = false;
+            $isProxyIp = false;
+            foreach ($ipsList as $uIp) {
+                $g = $ipCountryMap[$uIp] ?? null;
+                if (is_array($g)) {
+                    if (!empty($g['isHosting'])) $isVpsIp = true;
+                    if (!empty($g['isProxy'])) $isProxyIp = true;
+                }
+            }
+            $isVpsOrProxy = $isVpsIp || $isProxyIp;
+
             $score = 0;
             $reasons = [];
             $verdict = 'NORMAL';
             $verdictLabel = 'NORMAL USER';
 
-            // STRONGEST CATCH LOGIC:
-            // 1) Zero-Credit Cookie Pullers: Pulling cookies repeatedly while spending 0 credits today (especially 0 spent ever!)
-            // 2) Seconds-Level Fast Burst: Hitting different servers within <=8s repeatedly or >=15 pulls in 5m across 4+ servers
-            // 3) No-Ext API Scripts: Blank ext_v pulling cookies
-            // 4) Normal users who generate videos (creditsUsed > 0) and calmly switch servers are NEVER called COOKIE THIEF!
+            // IDLE REAL USER PROTECTION:
+            // User logged in & left browser open (1 server, <=3 pulls all day, no rapid burst, no shadow regrab, residential IP)
+            // -> NEVER flagged as thief even when creditsUsed = 0!
+            $isIdleSafeUser = ($flow24hCnt <= 1 && $c1h <= 2 && $c24h <= 3 && $rapidBurst === 0 && $shadowCnt === 0 && !$isBlankExt && $sharedCnt <= 1 && $ipCnt <= 1 && $cookieDaysCnt <= 1);
+
             $isSingleServerPolling = ($flow24hCnt <= 2 && $ipCnt <= 1 && $sharedCnt <= 1);
             $noCreditsToday = ($creditsUsed <= 0);
             $neverSpentCredits = ($creditsSpentEver <= 0 && $uCredTot > 0);
-            $isZeroCreditThief = $noCreditsToday && (
+
+            // ALGO 1: Slow Stealth Scraper (10-20/hr!) — fresh 200 OK pulls across 3+ servers with 0 ETag 304 cache & 0 /user/projects & 0 credits
+            $isStealthSlowThief = !$isIdleSafeUser && $noCreditsToday && $etag304Hits === 0 && $projectsHits === 0 && (
+                ($c1h >= 8 && $flow1hCnt >= 3)
+                || ($c24h >= 12 && $flow24hCnt >= 3 && $neverSpentCredits)
+                || ($c1h >= 15 && $flow1hCnt >= 2 && $neverSpentCredits)
+            );
+
+            // ALGO 2: Multi-Day 0-Credit Repeat Puller (returns 2+ separate days pulling cookies, NEVER generated once!)
+            $isMultiDayZeroThief = !$isIdleSafeUser && $cookieDaysCnt >= 2 && $neverSpentCredits && $c24h >= 4;
+
+            // ALGO 3: Admin Cookie-Upload Shadow Grabber (re-grabs 3+ newly uploaded servers within 15m of admin upload!)
+            $isShadowGrabber = ($shadowCnt >= 3 && $noCreditsToday);
+
+            // ALGO 4: VPS / RDP / Proxy Cookie Harvester (datacenter/proxy IP pulling cookies with 0 credits — even slow 8-20/hr!)
+            $isVpsThief = !$isIdleSafeUser && $isVpsOrProxy && $noCreditsToday && ($c1h >= 8 || $flow1hCnt >= 3 || $c24h >= 15);
+
+            // Classic Zero-Credit / Fast Burst / No-Ext / Bot rules
+            $isZeroCreditThief = !$isIdleSafeUser && $noCreditsToday && (
                 ($flow1hCnt >= 3 && $c1h >= 15)
                 || ($flow1hCnt >= 4 && $c24h >= 15)
                 || ($c1h >= 40 && ($flow1hCnt >= 2 || $neverSpentCredits))
                 || ($c24h >= 80 && $neverSpentCredits)
             );
-            $isZeroCreditWatch = !$isZeroCreditThief && $noCreditsToday && (
-                ($c1h >= 10 && $flow1hCnt >= 2)
-                || ($c24h >= 25 && $neverSpentCredits)
+            $isZeroCreditWatch = !$isIdleSafeUser && !$isZeroCreditThief && !$isStealthSlowThief && !$isMultiDayZeroThief && !$isShadowGrabber && !$isVpsThief && $noCreditsToday && (
+                ($c1h >= 8 && $flow1hCnt >= 2)
+                || ($c24h >= 18 && $neverSpentCredits && $flow24hCnt >= 2)
                 || ($c5m >= 5 && $flow1hCnt >= 2)
             );
-            $isZeroCreditPuller = $isZeroCreditThief || $isZeroCreditWatch;
+            $isZeroCreditPuller = $isZeroCreditThief || $isZeroCreditWatch || $isStealthSlowThief || $isMultiDayZeroThief || $isShadowGrabber || $isVpsThief;
             if ($isZeroCreditPuller) {
                 $zeroCreditPullersIds[$uid] = true;
             }
 
             $isFastBurstScraper = ($rapidBurst >= 4) || ($c5m >= 15 && $flow1hCnt >= 4);
-            $isNoExtScraper = ($isBlankExt && ($c1h >= 15 || $flow1hCnt >= 3 || $c5m >= 6));
+            $isNoExtScraper = ($isBlankExt && ($c1h >= 10 || $flow1hCnt >= 3 || $c5m >= 5));
             $isBot = ($c1h >= 200 && ($flow1hCnt >= 3 || $isBlankExt || $ipCnt >= 2));
 
-            if ($isZeroCreditThief) {
+            if ($isShadowGrabber) {
                 $score += 95;
+                $reasons[] = "Shadow Grabber: re-pulled {$shadowCnt} servers within 15m of admin cookie upload (#" . implode(', #', $shadowList) . ')';
+            }
+            if ($isStealthSlowThief) {
+                $score += 90;
+                $reasons[] = "Stealth scraper ({$c1h}/1h · {$c24h}/24h): 0 ETag cache, 0 Flow projects, 0 credits across " . max($flow1hCnt, $flow24hCnt) . " servers";
+            }
+            if ($isMultiDayZeroThief) {
+                $score += 90;
+                $reasons[] = "Multi-day 0-credit puller ({$cookieDaysCnt} days pulling cookies, 0 credits spent ever)";
+            }
+            if ($isVpsThief) {
+                $score += 85;
+                $reasons[] = ($isVpsIp ? 'VPS/RDP Datacenter IP' : 'Proxy/VPN IP') . " pulling cookies with 0 credits ({$c1h}/1h · {$c24h}/24h)";
+            } elseif ($isVpsOrProxy && $c24h >= 4) {
+                $score += 20;
+                $reasons[] = ($isVpsIp ? 'VPS/RDP IP' : 'Proxy/VPN IP');
+            }
+
+            if ($isZeroCreditThief && !$isStealthSlowThief && !$isMultiDayZeroThief) {
+                $score += 90;
                 $reasons[] = "0 credits used" . ($neverSpentCredits ? ' (never generated!)' : ' today') . " · pulled {$c1h}/1h ({$c24h}/24h) across " . max($flow1hCnt, $flow24hCnt) . " server(s)";
             } elseif ($isZeroCreditWatch) {
                 $score += 45;
@@ -3206,13 +3320,25 @@ final class AdminRoutes
                 $reasons[] = "Switched {$ipCnt} IPs today";
             }
 
-            $isThief = $isZeroCreditThief || $isFastBurstScraper || $isNoExtScraper;
+            $score = min(100, $score);
+            $isThief = $isShadowGrabber || $isStealthSlowThief || $isMultiDayZeroThief || $isVpsThief || $isZeroCreditThief || $isFastBurstScraper || $isNoExtScraper;
+            if ($isShadowGrabber || $isStealthSlowThief || $isMultiDayZeroThief || $isVpsThief) {
+                $stealthThievesIds[$uid] = true;
+            }
 
             if ($isThief) {
                 $verdict = 'THIEF';
-                $verdictLabel = $isZeroCreditThief
-                    ? '0-CREDIT THIEF'
-                    : ($isFastBurstScraper ? 'FAST BURST THIEF' : 'API SCRIPT THIEF');
+                $verdictLabel = $isShadowGrabber
+                    ? 'SHADOW GRABBER'
+                    : ($isStealthSlowThief
+                        ? 'STEALTH THIEF'
+                        : ($isMultiDayZeroThief
+                            ? 'MULTI-DAY 0-CR'
+                            : ($isVpsThief
+                                ? 'VPS COOKIE THIEF'
+                                : ($isZeroCreditThief
+                                    ? '0-CREDIT THIEF'
+                                    : ($isFastBurstScraper ? 'FAST BURST THIEF' : 'API SCRIPT THIEF')))));
                 $confirmedThievesIds[$uid] = true;
             } elseif ($isBot) {
                 $verdict = 'BOT';
@@ -3242,17 +3368,21 @@ final class AdminRoutes
                 $suspiciousIds[$uid] = true;
             } else {
                 $verdict = 'NORMAL';
-                $verdictLabel = $isDesktop
-                    ? 'DESKTOP USER'
-                    : ($slotsCnt >= 3 ? 'NORMAL (SWITCHED)' : ($isOldUncachedExt ? ('NORMAL (OLD v' . $extVer . ')') : 'NORMAL USER'));
+                $verdictLabel = $isIdleSafeUser && $noCreditsToday
+                    ? ($isDesktop ? 'DESKTOP (IDLE)' : 'IDLE (SAFE)')
+                    : ($isDesktop
+                        ? 'DESKTOP USER'
+                        : ($slotsCnt >= 3 ? 'NORMAL (SWITCHED)' : ($isOldUncachedExt ? ('NORMAL (OLD v' . $extVer . ')') : 'NORMAL USER')));
             }
 
             $platDesc = $isDesktop ? ('Desktop v' . ($desktopVer ?: '1.0')) : ($extVer !== '' ? "ext v{$extVer}" : 'no ext');
             $primaryReason = !empty($reasons)
                 ? implode(' · ', array_slice($reasons, 0, 2))
-                : ($slotsCnt <= 1
-                    ? "1 server · {$platDesc}"
-                    : "Normal server switch ({$slotsCnt} today) · {$platDesc}");
+                : ($isIdleSafeUser && $noCreditsToday
+                    ? "Logged in & idle (1 server · {$platDesc})"
+                    : ($slotsCnt <= 1
+                        ? "Active on 1 server · {$platDesc}"
+                        : "Normal server switch ({$slotsCnt} today) · {$platDesc}"));
 
             $uSnap = ($uObjFull && is_array($uObjFull['suspensionSnapshot'] ?? null)) ? $uObjFull['suspensionSnapshot'] : null;
             $isSuspRow = ($agg['status'] === 'suspended');
@@ -3265,6 +3395,12 @@ final class AdminRoutes
                 'reasons' => $reasons,
                 'suspensionSnapshot' => $uSnap,
                 'isZeroCreditPuller' => $isZeroCreditPuller,
+                'isIdleSafe' => $isIdleSafeUser,
+                'isVpsOrProxy' => $isVpsOrProxy,
+                'etag304Hits' => $etag304Hits,
+                'projectsHits' => $projectsHits,
+                'shadowRegrabCount' => $shadowCnt,
+                'cookieDaysCount' => $cookieDaysCnt,
                 'creditsRemaining' => $uCredRem,
                 'creditsTotal' => $uCredTot,
                 'creditsSpentEver' => $creditsSpentEver,
@@ -3278,6 +3414,12 @@ final class AdminRoutes
                     'status' => $agg['status'],
                     'isSuspended' => $isSuspRow,
                     'isZeroCreditPuller' => $isZeroCreditPuller,
+                    'isIdleSafe' => $isIdleSafeUser,
+                    'isVpsOrProxy' => $isVpsOrProxy,
+                    'etag304Hits' => $etag304Hits,
+                    'projectsHits' => $projectsHits,
+                    'shadowRegrabCount' => $shadowCnt,
+                    'cookieDaysCount' => $cookieDaysCnt,
                     'maxDevices' => $agg['maxDevices'],
                     'resellerId' => $agg['resellerId'],
                     'resellerName' => $agg['resellerName'],
@@ -3441,25 +3583,23 @@ final class AdminRoutes
         });
         $harvesterSuspects = array_slice($harvesterSuspects, 0, 150);
 
-        // Batch-resolve IP Country Flags + 3-letter codes (cached 30 days on disk — instant after first lookup!)
-        $allIpsToGeo = [];
+        // Resolve any extra suspended-snapshot IPs not already in $ipCountryMap
+        $extraGeoIps = [];
         foreach ($liveActiveTable as $lt) {
-            if (!empty($lt['ip']) && $lt['ip'] !== '—') {
-                $allIpsToGeo[] = (string)$lt['ip'];
+            $ipx = (string)($lt['ip'] ?? '');
+            if ($ipx !== '' && $ipx !== '—' && !isset($ipCountryMap[$ipx])) {
+                $extraGeoIps[] = $ipx;
             }
         }
         foreach ($harvesterSuspects as $hs) {
-            if (!empty($hs['ips'][0])) {
-                $allIpsToGeo[] = (string)$hs['ips'][0];
+            $ipx = (string)($hs['ips'][0] ?? '');
+            if ($ipx !== '' && $ipx !== '—' && !isset($ipCountryMap[$ipx])) {
+                $extraGeoIps[] = $ipx;
             }
         }
-        foreach ($multiAccountIps as $cl) {
-            if (!empty($cl['ip'])) {
-                $allIpsToGeo[] = (string)$cl['ip'];
-            }
+        if (!empty($extraGeoIps)) {
+            $ipCountryMap = array_merge($ipCountryMap, Helpers::resolveIpCountries($extraGeoIps));
         }
-        $ipCountryMap = Helpers::resolveIpCountries($allIpsToGeo);
-        $defaultCountry = Helpers::formatCountryMeta('');
 
         foreach ($harvesterSuspects as $hi => $hs) {
             $firstIp = (string)($hs['ips'][0] ?? '');
@@ -3549,6 +3689,41 @@ final class AdminRoutes
         }
         arsort($extVerCounts);
 
+        // Build 3 CLEAN, SEPARATED lists so Suspended, Active Suspects, and Live Online Users NEVER mix up!
+        $activeSuspects = [];
+        $suspendedHistory = [];
+        $suspSeenIds = [];
+        foreach ($harvesterSuspects as $hs) {
+            $isS = !empty($hs['isSuspended']) || strtolower((string)($hs['status'] ?? '')) === 'suspended';
+            if ($isS) {
+                $uidS = (int)($hs['userId'] ?? 0);
+                if (!isset($suspSeenIds[$uidS])) {
+                    $suspSeenIds[$uidS] = true;
+                    $suspendedHistory[] = $hs;
+                }
+            } else {
+                $activeSuspects[] = $hs;
+            }
+        }
+        $liveOnlineOnly = [];
+        foreach ($liveActiveTable as $lt) {
+            $isS = !empty($lt['isSuspended']) || strtolower((string)($lt['status'] ?? '')) === 'suspended';
+            if (!$isS) {
+                $liveOnlineOnly[] = $lt;
+            }
+        }
+        usort($activeSuspects, static function (array $a, array $b): int {
+            if ((int)($b['riskScore'] ?? 0) !== (int)($a['riskScore'] ?? 0)) {
+                return (int)($b['riskScore'] ?? 0) <=> (int)($a['riskScore'] ?? 0);
+            }
+            return (int)($b['cookieFetches24h'] ?? 0) <=> (int)($a['cookieFetches24h'] ?? 0);
+        });
+        usort($suspendedHistory, static function (array $a, array $b): int {
+            $ta = (int)($a['suspensionSnapshot']['suspendedAtTs'] ?? ($a['lastSeenAt'] ?? 0));
+            $tb = (int)($b['suspensionSnapshot']['suspendedAtTs'] ?? ($b['lastSeenAt'] ?? 0));
+            return $tb <=> $ta;
+        });
+
         Http::json([
             'success' => true,
             'generatedAt' => $now,
@@ -3563,7 +3738,11 @@ final class AdminRoutes
                 'breakdown15m' => $liveBreakdown15m,
                 'sameIpClusterCount' => count($multiAccountIps),
                 'harvesterSuspectCount' => count($harvesterSuspects),
+                'activeSuspectsCount' => count($activeSuspects),
+                'suspendedCount' => count($suspendedHistory),
+                'liveOnlineOnlyCount' => count($liveOnlineOnly),
                 'confirmedThievesCount' => count($confirmedThievesIds),
+                'stealthThievesCount' => count($stealthThievesIds),
                 'zeroCreditPullersCount' => count($zeroCreditPullersIds),
                 'suspiciousCount' => count($suspiciousIds),
                 'fastBurstUsers5m' => count($fastBurstUsers5m),
@@ -3583,6 +3762,9 @@ final class AdminRoutes
             ],
             'today' => $todayStats,
             'dailyTrend' => $dailyTrend,
+            'activeSuspects' => $activeSuspects,
+            'liveOnlineUsers' => $liveOnlineOnly,
+            'suspendedHistory' => $suspendedHistory,
             'liveActiveUsers' => $liveActiveTable,
             'multiAccountIps' => $multiAccountIps,
             'harvesterSuspects' => $harvesterSuspects,
@@ -3744,6 +3926,19 @@ final class AdminRoutes
         }
         if ($action !== 'unsuspend') {
             Helpers::purgeActiveClientSessionsForUser($user['id'], (string)($user['email'] ?? ''));
+            Helpers::recordUserActivityEvent(
+                $userId,
+                'SUSPENDED',
+                'Suspended by Admin: ' . ($user['suspensionSnapshot']['reason'] ?? 'Security policy'),
+                ['ip' => (string)($user['suspensionSnapshot']['lastIp'] ?? ''), 'clientType' => 'admin']
+            );
+        } else {
+            Helpers::recordUserActivityEvent(
+                $userId,
+                'UNSUSPENDED',
+                'Re-activated (unsuspended) by Admin',
+                ['ip' => '', 'clientType' => 'admin']
+            );
         }
         Http::json([
             'success' => true,
@@ -3797,10 +3992,237 @@ final class AdminRoutes
             Db::writeUsers($users, ['immediate' => true]);
         }
         Helpers::purgeActiveClientSessionsForUser($user['id'], (string)($user['email'] ?? ''));
+        Helpers::recordUserActivityEvent(
+            $userId,
+            'FORCE_LOGOUT',
+            'Force logged out by Admin from all devices (Chrome, Desktop & Portal)',
+            ['ip' => '', 'clientType' => 'admin']
+        );
         Http::json([
             'success' => true,
             'message' => "Force logged out {$user['email']} from all devices (Chrome, Desktop & Portal). Watch Monitor to see when they log back in!",
             'forcedLogoutAt' => $user['forcedLogoutAt'],
+        ]);
+    }
+
+    /**
+     * Ghost Admin User Panel Inspector:
+     * 100% read-only under Admin JWT. NEVER logs the user out, NEVER updates sessionVersion/devices,
+     * and NEVER records Admin's IP into live_activity or Same-IP/Dual-IP radar!
+     */
+    private static function adminReportsUserInspector(int $userId): void
+    {
+        if ($userId <= 0) {
+            Http::json(['success' => false, 'error' => 'Valid userId is required.'], 400);
+        }
+        $useMysqlFast = \App\Database::isEnabled();
+        $user = null;
+        if ($useMysqlFast) {
+            $user = Db::findUserByIdMysql($userId);
+        } else {
+            foreach (Db::readUsers() as $u) {
+                if ((int)($u['id'] ?? 0) === $userId) {
+                    $user = $u;
+                    break;
+                }
+            }
+        }
+        if (!$user) {
+            Http::json(['success' => false, 'error' => 'User not found.'], 404);
+        }
+
+        $now = time();
+        $todayPkt = gmdate('Y-m-d', $now + 5 * 3600);
+        $rows = Helpers::readLiveActivityRows($now - 48 * 3600);
+        $userRows = [];
+        $ipsToGeo = [];
+        foreach ($rows as $r) {
+            if ((int)($r['user_id'] ?? 0) !== $userId) {
+                continue;
+            }
+            $userRows[] = $r;
+            $rIp = trim((string)($r['ip'] ?? ''));
+            if ($rIp !== '') {
+                $ipsToGeo[] = $rIp;
+            }
+        }
+        if (!empty($user['lastLoginIp'])) {
+            $ipsToGeo[] = (string)$user['lastLoginIp'];
+        }
+        $events = Helpers::readUserActivityEvents($userId, 60);
+        foreach ($events as $ev) {
+            $eIp = trim((string)($ev['ip'] ?? ''));
+            if ($eIp !== '') {
+                $ipsToGeo[] = $eIp;
+            }
+        }
+        $geoMap = Helpers::resolveIpCountries($ipsToGeo);
+        $defGeo = Helpers::formatCountryMeta('');
+
+        $ipSummary = [];
+        $slots24 = [];
+        $slots1h = [];
+        $shadowSlots = [];
+        $cookieDays = [];
+        $c5m = 0;
+        $c1h = 0;
+        $c24h = 0;
+        $crToday = 0;
+        $etag304 = 0;
+        $projHits = 0;
+        $rapidBurst = 0;
+        $minToday = 0;
+        foreach ($userRows as $r) {
+            $ip = trim((string)($r['ip'] ?? ''));
+            $isToday = ((string)($r['active_day'] ?? '') === $todayPkt);
+            $cWin = (int)($r['cookie_window_start'] ?? 0);
+            $in1h = ($cWin > 0 && ($now - $cWin) < 3600);
+            $c5Win = (int)($r['cookie_5m_window_start'] ?? 0);
+            $in5m = ($c5Win > 0 && ($now - $c5Win) < 300);
+
+            $rowC1h = $in1h ? (int)($r['cookie_fetches_1h'] ?? 0) : 0;
+            $rowC24h = $isToday ? (int)($r['cookie_fetches_24h'] ?? 0) : 0;
+            $rowC5m = $in5m ? (int)($r['cookie_fetches_5m'] ?? 0) : 0;
+            $c5m += $rowC5m;
+            $c1h += $rowC1h;
+            $c24h += $rowC24h;
+            if ($in1h) {
+                $rapidBurst += (int)($r['rapid_burst_hits'] ?? 0);
+            }
+            if ($isToday) {
+                $crToday += (int)($r['credits_used_today'] ?? 0);
+                $etag304 += (int)($r['etag_304_hits'] ?? 0);
+                $projHits += (int)($r['projects_hits'] ?? 0);
+                $minToday += (int)($r['active_minutes_today'] ?? 0);
+            }
+            $s24 = !empty($r['slots_hit_json']) ? (json_decode((string)$r['slots_hit_json'], true) ?: []) : [];
+            foreach ($s24 as $sn) {
+                if ((int)$sn > 0) $slots24[(int)$sn] = true;
+            }
+            if ($in1h) {
+                $s1h = !empty($r['slots_hit_1h_json']) ? (json_decode((string)$r['slots_hit_1h_json'], true) ?: []) : [];
+                foreach ($s1h as $sn1) {
+                    if ((int)$sn1 > 0) $slots1h[(int)$sn1] = true;
+                }
+            }
+            if ($isToday && !empty($r['shadow_regrab_json'])) {
+                $sh = json_decode((string)$r['shadow_regrab_json'], true) ?: [];
+                foreach ($sh as $shn) {
+                    if ((int)$shn > 0) $shadowSlots[(int)$shn] = true;
+                }
+            }
+            if (!empty($r['cookie_days_json'])) {
+                $cd = json_decode((string)$r['cookie_days_json'], true) ?: [];
+                foreach ($cd as $dStr) {
+                    if ($dStr !== '') $cookieDays[(string)$dStr] = true;
+                }
+            }
+            $ipSummary[] = [
+                'ip' => $ip,
+                'country' => $geoMap[$ip] ?? $defGeo,
+                'clientType' => (string)($r['client_type'] ?? ''),
+                'desktopVersion' => (string)($r['desktop_version'] ?? ''),
+                'extVersion' => (string)($r['ext_version'] ?? ''),
+                'cookieFetches5m' => $rowC5m,
+                'cookieFetches1h' => $rowC1h,
+                'cookieFetches24h' => $rowC24h,
+                'lastSeenAt' => (int)($r['last_seen_at'] ?? 0),
+                'lastSeenAgoSec' => max(0, $now - (int)($r['last_seen_at'] ?? 0)),
+                'endpointLast' => (string)($r['endpoint_last'] ?? ''),
+            ];
+        }
+        usort($ipSummary, static fn(array $a, array $b): int => ((int)$b['lastSeenAt']) <=> ((int)$a['lastSeenAt']));
+
+        $formattedEvents = [];
+        foreach ($events as $ev) {
+            $eIp = trim((string)($ev['ip'] ?? ''));
+            $ts = (int)($ev['created_at'] ?? 0);
+            $formattedEvents[] = [
+                'type' => (string)($ev['event_type'] ?? ''),
+                'detail' => (string)($ev['detail'] ?? ''),
+                'ip' => $eIp,
+                'country' => ($eIp !== '' && isset($geoMap[$eIp])) ? $geoMap[$eIp] : $defGeo,
+                'extVersion' => (string)($ev['ext_version'] ?? ''),
+                'clientType' => (string)($ev['client_type'] ?? ''),
+                'slotNumber' => (int)($ev['slot_number'] ?? 0),
+                'createdAt' => $ts,
+                'agoSec' => $ts > 0 ? max(0, $now - $ts) : 0,
+            ];
+        }
+
+        $projects = Db::readUserProjectVault($userId, $user);
+        $projectPreviews = [];
+        foreach (array_slice($projects, 0, 12) as $p) {
+            if (!is_array($p)) continue;
+            $projectPreviews[] = [
+                'id' => (string)($p['id'] ?? ''),
+                'title' => (string)($p['title'] ?? ($p['name'] ?? 'Untitled Project')),
+                'url' => (string)($p['url'] ?? ''),
+                'updatedAt' => (string)($p['updatedAt'] ?? ($p['createdAt'] ?? '')),
+            ];
+        }
+
+        $activeSessions = Helpers::normalizeActiveDeviceSessions($user);
+        $credRem = max(0, (int)($user['credits'] ?? 0));
+        $credTot = max($credRem, (int)($user['creditsTotal'] ?? 0));
+        $slots24List = array_map('intval', array_keys($slots24));
+        sort($slots24List);
+        $slots1hList = array_map('intval', array_keys($slots1h));
+        sort($slots1hList);
+        $shadowList = array_map('intval', array_keys($shadowSlots));
+        sort($shadowList);
+
+        Http::json([
+            'success' => true,
+            'ghostMode' => true,
+            'ghostNotice' => 'Read-Only Ghost View: User stays logged in, and Admin IP is NEVER mixed or recorded.',
+            'user' => [
+                'id' => (int)$user['id'],
+                'name' => (string)($user['name'] ?? ''),
+                'email' => (string)($user['email'] ?? ''),
+                'plan' => (string)($user['plan'] ?? 'pro'),
+                'status' => (string)($user['status'] ?? 'active'),
+                'isSuspended' => strtolower((string)($user['status'] ?? 'active')) === 'suspended' || !empty($user['isLocked']),
+                'suspendedBy' => $user['suspendedBy'] ?? null,
+                'resellerName' => !empty($user['resellerName']) ? (string)$user['resellerName'] : 'Direct / Admin',
+                'addedBy' => (string)($user['addedBy'] ?? 'Admin'),
+                'daysRemaining' => Db::calculateDaysRemaining($user['planExpiresAt'] ?? null),
+                'planExpiresAt' => $user['planExpiresAt'] ?? null,
+                'createdAt' => $user['createdAt'] ?? null,
+                'lastLoginAt' => $user['lastLoginAt'] ?? null,
+                'lastLoginIp' => (string)($user['lastLoginIp'] ?? ''),
+                'lastLoginCountry' => !empty($user['lastLoginIp']) ? ($geoMap[(string)$user['lastLoginIp']] ?? $defGeo) : $defGeo,
+                'maxDevices' => Helpers::getUserMaxDevices($user),
+                'deviceSwitchCount' => (int)($user['deviceSwitchCount'] ?? 0),
+                'activeDevices' => $activeSessions,
+                'credits' => $credRem,
+                'creditsTotal' => $credTot,
+                'creditsSpentEver' => max(0, $credTot - $credRem),
+                'plainPasswordHint' => $user['plainPasswordHint'] ?? null,
+                'forcedLogoutAt' => (int)($user['forcedLogoutAt'] ?? 0),
+                'forcedLogoutCount' => (int)($user['forcedLogoutCount'] ?? 0),
+                'suspensionSnapshot' => $user['suspensionSnapshot'] ?? null,
+                'suspensionHistory' => is_array($user['suspensionHistory'] ?? null) ? $user['suspensionHistory'] : [],
+            ],
+            'telemetry' => [
+                'cookieFetches5m' => $c5m,
+                'cookieFetches1h' => $c1h,
+                'cookieFetches24h' => $c24h,
+                'rapidBurstHits' => $rapidBurst,
+                'creditsUsedToday' => $crToday,
+                'etag304Hits' => $etag304,
+                'projectsHits' => $projHits,
+                'activeMinutesToday' => $minToday,
+                'slotsHit1h' => $slots1hList,
+                'slotsHit24h' => $slots24List,
+                'shadowRegrabSlots' => $shadowList,
+                'cookieDaysCount' => count($cookieDays),
+                'cookieDays' => array_keys($cookieDays),
+            ],
+            'ips' => $ipSummary,
+            'projectsCount' => count($projects),
+            'projects' => $projectPreviews,
+            'events' => $formattedEvents,
         ]);
     }
 

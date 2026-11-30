@@ -496,7 +496,7 @@ final class CookieSlotRoutes
         ]);
     }
 
-    private static function enforceCookieScrapeGuard(?array $user, int $slotNumber, string $endpoint): void
+    private static function enforceCookieScrapeGuard(?array $user, int $slotNumber, string $endpoint, int $slotVersionTs = 0): void
     {
         if (!is_array($user) || empty($user['id'])) {
             return;
@@ -505,6 +505,7 @@ final class CookieSlotRoutes
             'endpoint' => $endpoint,
             'isCookieFetch' => true,
             'slotNumber' => $slotNumber > 0 ? $slotNumber : null,
+            'slotVersionTs' => $slotVersionTs,
         ]);
         $settings = Db::readSettings();
         $policy = array_merge(
@@ -782,13 +783,17 @@ final class CookieSlotRoutes
                 header('ETag: ' . $etag);
                 if (Http::header('if-none-match') === $etag) {
                     if (!empty($access['user']) && is_array($access['user'])) {
-                        Helpers::recordLiveActivity($access['user'], ['endpoint' => '/cookies/' . $id . ':304']);
+                        Helpers::recordLiveActivity($access['user'], [
+                            'endpoint' => '/cookies/' . $id . ':304',
+                            'isEtag304' => true,
+                            'slotNumber' => (int)$resolvedSlot['slotNumber'],
+                        ]);
                     }
                     http_response_code(304);
                     exit;
                 }
             }
-            self::enforceCookieScrapeGuard($access['user'] ?? null, (int)($resolvedSlot['slotNumber'] ?? 0), '/cookies/' . $id);
+            self::enforceCookieScrapeGuard($access['user'] ?? null, (int)($resolvedSlot['slotNumber'] ?? 0), '/cookies/' . $id, $vts);
             $cnt = (int)($resolvedSlot['cookieCount'] ?? count($resolvedSlot['cookies'] ?? []));
             Http::json([
                 'success' => true,

@@ -869,6 +869,12 @@ final class AuthRoutes
             }
         }
         $uid = (int)($user['id'] ?? ($reqUser['id'] ?? 0));
+        if (is_array($user) && $uid > 0) {
+            Helpers::recordLiveActivity($user, [
+                'endpoint' => '/user/projects',
+                'isProjectsHit' => true,
+            ]);
+        }
         $projects = Db::readUserProjectVault($uid, $user);
         Http::json(['success' => true, 'projects' => $projects, 'count' => count($projects)]);
     }
@@ -891,6 +897,10 @@ final class AuthRoutes
             Db::writeUserProjectVault($uid, $merged);
             $user['savedProjects'] = self::sanitizeSavedProjects($merged, false);
             Db::upsertSingleUser($user);
+            Helpers::recordLiveActivity($user, [
+                'endpoint' => '/user/projects',
+                'isProjectsHit' => true,
+            ]);
             Http::json(['success' => true, 'projects' => $merged, 'count' => count($merged)]);
         }
 

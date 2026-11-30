@@ -34,7 +34,7 @@ public const ADMIN_PASSWORD = 'admin@123';
         return mb_chr($a, 'UTF-8') . mb_chr($b, 'UTF-8');
     }
 
-    public static function formatCountryMeta(string $iso2, string $countryName = ''): array
+    public static function formatCountryMeta(string $iso2, string $countryName = '', string $isp = '', bool $isProxy = false, bool $isHosting = false): array
     {
         static $shortMap = [
             'PK' => 'PAK', 'US' => 'USA', 'GB' => 'UK', 'AE' => 'UAE', 'SA' => 'KSA',
@@ -49,14 +49,15 @@ public const ADMIN_PASSWORD = 'admin@123';
             'IE' => 'IRL', 'NO' => 'NOR', 'DK' => 'DNK', 'FI' => 'FIN', 'BE' => 'BEL',
             'AT' => 'AUT', 'PT' => 'PRT', 'RO' => 'ROU', 'CZ' => 'CZE', 'GR' => 'GRC',
             'MX' => 'MEX', 'AR' => 'ARG', 'CO' => 'COL', 'CL' => 'CHL', 'NZ' => 'NZL',
-            'IL' => 'ISR', 'TW' => 'TWN', 'LK' => 'LKA', 'NP' => 'NPL',
+            'IL' => 'ISR', 'TW' => 'TWN', 'LK' => 'LKA', 'NP' => 'NPL', 'CY' => 'CYP',
         ];
         $code = strtoupper(trim($iso2));
+        $cleanIsp = mb_substr(trim($isp), 0, 42);
         if ($code === 'LOCAL' || $code === 'LC') {
-            return ['code' => 'LC', 'short' => 'LOC', 'name' => 'Local', 'flag' => '🏠'];
+            return ['code' => 'LC', 'short' => 'LOC', 'name' => 'Local', 'flag' => '🏠', 'isp' => 'Localhost', 'isProxy' => false, 'isHosting' => false];
         }
         if (strlen($code) !== 2 || !ctype_alpha($code) || $code === 'XX' || $code === 'T1') {
-            return ['code' => '', 'short' => '—', 'name' => 'Unknown', 'flag' => '🌐'];
+            return ['code' => '', 'short' => '—', 'name' => 'Unknown', 'flag' => '🌐', 'isp' => $cleanIsp, 'isProxy' => $isProxy, 'isHosting' => $isHosting];
         }
         $short = $shortMap[$code] ?? $code;
         return [
@@ -64,6 +65,9 @@ public const ADMIN_PASSWORD = 'admin@123';
             'short' => $short,
             'name' => $countryName !== '' ? $countryName : $short,
             'flag' => self::iso2ToFlagEmoji($code),
+            'isp' => $cleanIsp,
+            'isProxy' => $isProxy,
+            'isHosting' => $isHosting,
         ];
     }
 
@@ -100,22 +104,29 @@ public const ADMIN_PASSWORD = 'admin@123';
                 continue;
             }
             $cached = $cache[$ip] ?? null;
-            if (is_array($cached) && !empty($cached['code']) && (($now - (int)($cached['ts'] ?? 0)) < $ttl)) {
-                $out[$ip] = self::formatCountryMeta((string)$cached['code'], (string)($cached['name'] ?? ''));
+            if (is_array($cached) && !empty($cached['code']) && array_key_exists('hosting', $cached) && (($now - (int)($cached['ts'] ?? 0)) < $ttl)) {
+                $out[$ip] = self::formatCountryMeta(
+                    (string)$cached['code'],
+                    (string)($cached['name'] ?? ''),
+                    (string)($cached['isp'] ?? ''),
+                    !empty($cached['proxy']),
+                    !empty($cached['hosting'])
+                );
             } else {
                 $missing[] = $ip;
             }
         }
 
-        // Fast batch resolve up to 80 uncached public IPs in ONE single HTTP POST (1.6s timeout, cached 30 days)
+        // Fast batch resolve up to 80 uncached public IPs in ONE single HTTP POST (includes ISP, VPS/hosting & Proxy flags!)
         if (!empty($missing)) {
             $batch = array_slice($missing, 0, 80);
             $payload = json_encode(array_map(static fn(string $ip): array => ['query' => $ip], $batch), JSON_UNESCAPED_SLASHES);
+            $geoUrl = 'http://ip-api.com/batch?fields=query,status,countryCode,country,isp,org,proxy,hosting';
             $rawResp = null;
             if ($payload !== false) {
                 if (function_exists('curl_init')) {
                     try {
-                        $ch = curl_init('http://ip-api.com/batch?fields=query,status,countryCode,country');
+                        $ch = curl_init($geoUrl);
                         curl_setopt_array($ch, [
                             CURLOPT_POST => true,
                             CURLOPT_POSTFIELDS => $payload,
@@ -140,7 +151,7 @@ public const ADMIN_PASSWORD = 'admin@123';
                                 'timeout' => 1.8,
                             ],
                         ]);
-                        $res = @file_get_contents('http://ip-api.com/batch?fields=query,status,countryCode,country', false, $ctx);
+                        $res = @file_get_contents($geoUrl, false, $ctx);
                         if (is_string($res) && $res !== '') {
                             $rawResp = $res;
                         }
@@ -158,9 +169,19 @@ public const ADMIN_PASSWORD = 'admin@123';
                         $qIp = trim((string)($item['query'] ?? ''));
                         $cc = strtoupper(trim((string)($item['countryCode'] ?? '')));
                         $cn = trim((string)($item['country'] ?? ''));
+                        $ispStr = trim((string)($item['isp'] ?? ($item['org'] ?? '')));
+                        $isProxy = !empty($item['proxy']);
+                        $isHosting = !empty($item['hosting']);
                         if ($qIp !== '' && $cc !== '') {
-                            $cache[$qIp] = ['code' => $cc, 'name' => $cn, 'ts' => $now];
-                            $out[$qIp] = self::formatCountryMeta($cc, $cn);
+                            $cache[$qIp] = [
+                                'code' => $cc,
+                                'name' => $cn,
+                                'isp' => $ispStr,
+                                'proxy' => $isProxy,
+                                'hosting' => $isHosting,
+                                'ts' => $now,
+                            ];
+                            $out[$qIp] = self::formatCountryMeta($cc, $cn, $ispStr, $isProxy, $isHosting);
                             $dirty = true;
                         }
                     }
@@ -176,7 +197,12 @@ public const ADMIN_PASSWORD = 'admin@123';
 
         foreach (array_keys($unique) as $ip) {
             if (!isset($out[$ip])) {
-                $out[$ip] = self::formatCountryMeta('');
+                $cachedOld = $cache[$ip] ?? null;
+                if (is_array($cachedOld) && !empty($cachedOld['code'])) {
+                    $out[$ip] = self::formatCountryMeta((string)$cachedOld['code'], (string)($cachedOld['name'] ?? ''));
+                } else {
+                    $out[$ip] = self::formatCountryMeta('');
+                }
             }
         }
         return $out;
@@ -217,10 +243,29 @@ public const ADMIN_PASSWORD = 'admin@123';
                     slots_hit_json VARCHAR(255) NOT NULL DEFAULT "[]",
                     slots_hit_1h_json VARCHAR(255) NOT NULL DEFAULT "[]",
                     credits_used_today INT NOT NULL DEFAULT 0,
+                    etag_304_hits INT NOT NULL DEFAULT 0,
+                    projects_hits INT NOT NULL DEFAULT 0,
+                    shadow_regrab_json VARCHAR(255) NOT NULL DEFAULT "[]",
+                    cookie_days_json VARCHAR(512) NOT NULL DEFAULT "[]",
                     endpoint_last VARCHAR(64) NOT NULL DEFAULT "",
                     INDEX idx_last_seen (last_seen_at),
                     INDEX idx_ip_last_seen (ip, last_seen_at),
                     INDEX idx_user_id (user_id)
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4'
+            );
+            $pdo->exec(
+                'CREATE TABLE IF NOT EXISTS user_activity_events (
+                    id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+                    user_id BIGINT NOT NULL,
+                    event_type VARCHAR(32) NOT NULL DEFAULT "",
+                    detail VARCHAR(255) NOT NULL DEFAULT "",
+                    ip VARCHAR(64) NOT NULL DEFAULT "",
+                    ext_version VARCHAR(24) NOT NULL DEFAULT "",
+                    client_type VARCHAR(24) NOT NULL DEFAULT "",
+                    slot_number INT NOT NULL DEFAULT 0,
+                    created_at BIGINT NOT NULL DEFAULT 0,
+                    INDEX idx_uae_user_time (user_id, created_at),
+                    INDEX idx_uae_time (created_at)
                 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4'
             );
             $alterCols = [
@@ -233,6 +278,10 @@ public const ADMIN_PASSWORD = 'admin@123';
                 'rapid_burst_hits INT NOT NULL DEFAULT 0',
                 'slots_hit_1h_json VARCHAR(255) NOT NULL DEFAULT "[]"',
                 'credits_used_today INT NOT NULL DEFAULT 0',
+                'etag_304_hits INT NOT NULL DEFAULT 0',
+                'projects_hits INT NOT NULL DEFAULT 0',
+                'shadow_regrab_json VARCHAR(255) NOT NULL DEFAULT "[]"',
+                'cookie_days_json VARCHAR(512) NOT NULL DEFAULT "[]"',
             ];
             $existingCols = [];
             try {
@@ -288,6 +337,99 @@ public const ADMIN_PASSWORD = 'admin@123';
         ];
     }
 
+    private static function userEventsFile(): string
+    {
+        return Db::dataDir() . DIRECTORY_SEPARATOR . 'user_events.json';
+    }
+
+    public static function recordUserActivityEvent(int $uid, string $eventType, string $detail, array $meta = []): void
+    {
+        if ($uid <= 0 || $eventType === '') {
+            return;
+        }
+        $now = time();
+        $ip = substr((string)($meta['ip'] ?? self::getClientIp()), 0, 64);
+        $extVer = substr((string)($meta['extVersion'] ?? self::getPakFlowExtVersionString()), 0, 24);
+        if ($extVer === '0.0') {
+            $extVer = '';
+        }
+        $clientType = substr((string)($meta['clientType'] ?? self::detectClientPlatform($extVer)['clientType']), 0, 24);
+        $slotNum = (int)($meta['slotNumber'] ?? 0);
+        $cleanType = substr(strtoupper(trim($eventType)), 0, 32);
+        $cleanDetail = mb_substr(trim($detail), 0, 240);
+
+        if (Database::isEnabled()) {
+            try {
+                self::ensureLiveActivityTable();
+                $pdo = Database::pdo();
+                $st = $pdo->prepare(
+                    'INSERT INTO user_activity_events (user_id, event_type, detail, ip, ext_version, client_type, slot_number, created_at)
+                     VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
+                );
+                $st->execute([$uid, $cleanType, $cleanDetail, $ip, $extVer, $clientType, $slotNum, $now]);
+                if (mt_rand(1, 200) === 1) {
+                    $pdo->prepare('DELETE FROM user_activity_events WHERE created_at < ? LIMIT 500')->execute([$now - 72 * 3600]);
+                }
+                return;
+            } catch (\Throwable $_e) {
+                return;
+            }
+        }
+
+        $file = self::userEventsFile();
+        $list = is_file($file) ? (json_decode((string)@file_get_contents($file), true) ?: []) : [];
+        if (!is_array($list)) {
+            $list = [];
+        }
+        $list[] = [
+            'user_id' => $uid,
+            'event_type' => $cleanType,
+            'detail' => $cleanDetail,
+            'ip' => $ip,
+            'ext_version' => $extVer,
+            'client_type' => $clientType,
+            'slot_number' => $slotNum,
+            'created_at' => $now,
+        ];
+        if (count($list) > 1500) {
+            $list = array_slice($list, -1000);
+        }
+        @file_put_contents($file, json_encode($list, JSON_UNESCAPED_SLASHES), LOCK_EX);
+    }
+
+    public static function readUserActivityEvents(int $uid, int $limit = 60): array
+    {
+        $limit = max(1, min(120, $limit));
+        if ($uid <= 0) {
+            return [];
+        }
+        if (Database::isEnabled()) {
+            try {
+                self::ensureLiveActivityTable();
+                $pdo = Database::pdo();
+                $st = $pdo->prepare(
+                    'SELECT id, user_id, event_type, detail, ip, ext_version, client_type, slot_number, created_at
+                     FROM user_activity_events
+                     WHERE user_id = ?
+                     ORDER BY created_at DESC, id DESC
+                     LIMIT ' . (int)$limit
+                );
+                $st->execute([$uid]);
+                return $st->fetchAll(\PDO::FETCH_ASSOC) ?: [];
+            } catch (\Throwable $_e) {
+                return [];
+            }
+        }
+        $file = self::userEventsFile();
+        $list = is_file($file) ? (json_decode((string)@file_get_contents($file), true) ?: []) : [];
+        if (!is_array($list)) {
+            return [];
+        }
+        $rows = array_values(array_filter($list, static fn($r): bool => is_array($r) && (int)($r['user_id'] ?? 0) === $uid));
+        usort($rows, static fn($a, $b): int => ((int)($b['created_at'] ?? 0)) <=> ((int)($a['created_at'] ?? 0)));
+        return array_slice($rows, 0, $limit);
+    }
+
     public static function recordLiveActivity(array $user, array $opts = []): array
     {
         $uid = (int)($user['id'] ?? 0);
@@ -298,6 +440,11 @@ public const ADMIN_PASSWORD = 'admin@123';
         $now = time();
         $todayPkt = gmdate('Y-m-d', $now + 5 * 3600);
         $isCookieFetch = !empty($opts['isCookieFetch']);
+        $isEtag304 = !empty($opts['isEtag304']);
+        $isProjectsHit = !empty($opts['isProjectsHit']);
+        $rawSlotVts = isset($opts['slotVersionTs']) ? (int)$opts['slotVersionTs'] : 0;
+        $slotVtsSec = $rawSlotVts > 10000000000 ? (int)floor($rawSlotVts / 1000) : $rawSlotVts;
+        $isShadowRegrab = $isCookieFetch && $slotVtsSec > 0 && ($now - $slotVtsSec) >= 0 && ($now - $slotVtsSec) <= 900;
         $creditsUsedDelta = isset($opts['creditsUsedDelta']) ? max(0, (int)$opts['creditsUsedDelta']) : 0;
         $slotNum = isset($opts['slotNumber']) ? (int)$opts['slotNumber'] : 0;
         $endpoint = substr((string)($opts['endpoint'] ?? 'session'), 0, 64);
@@ -315,6 +462,30 @@ public const ADMIN_PASSWORD = 'admin@123';
         $resellerId = isset($user['resellerId']) && is_numeric($user['resellerId']) ? (int)$user['resellerId'] : null;
         $resellerName = !empty($user['resellerName']) ? substr((string)$user['resellerName'], 0, 120) : null;
         $activityKey = $uid . '|' . $ip;
+
+        // Record clean forensic timeline events for Ghost User Inspector
+        if ($isCookieFetch) {
+            self::recordUserActivityEvent(
+                $uid,
+                $isShadowRegrab ? 'SHADOW_REGRAB' : 'COOKIE_PULL',
+                ($isShadowRegrab ? "Re-grabbed updated Server #{$slotNum} within 15m of admin upload (200 OK)" : "Downloaded Server #{$slotNum} cookies (200 OK)"),
+                ['ip' => $ip, 'extVersion' => $extVer, 'clientType' => $clientType, 'slotNumber' => $slotNum]
+            );
+        } elseif ($creditsUsedDelta > 0) {
+            self::recordUserActivityEvent(
+                $uid,
+                'CREDITS_USED',
+                "Generated media (-{$creditsUsedDelta} credits)",
+                ['ip' => $ip, 'extVersion' => $extVer, 'clientType' => $clientType]
+            );
+        } elseif ($endpoint === '/auth/login') {
+            self::recordUserActivityEvent(
+                $uid,
+                'LOGIN',
+                'Signed in (' . ($clientType === 'desktop' ? ('Desktop v' . ($desktopVer ?: '1.0')) : ($extVer !== '' ? "Ext v{$extVer}" : 'Web/Portal')) . ')',
+                ['ip' => $ip, 'extVersion' => $extVer, 'clientType' => $clientType]
+            );
+        }
 
         if (Database::isEnabled()) {
             try {
@@ -340,6 +511,20 @@ public const ADMIN_PASSWORD = 'admin@123';
                         $prevSlots1h = array_values(array_unique(array_map('intval', $dec1h)));
                     }
                 }
+                $prevShadow = [];
+                if (is_array($existing) && !empty($existing['shadow_regrab_json'])) {
+                    $decSh = json_decode((string)$existing['shadow_regrab_json'], true);
+                    if (is_array($decSh)) {
+                        $prevShadow = array_values(array_unique(array_map('intval', $decSh)));
+                    }
+                }
+                $prevCookieDays = [];
+                if (is_array($existing) && !empty($existing['cookie_days_json'])) {
+                    $decCd = json_decode((string)$existing['cookie_days_json'], true);
+                    if (is_array($decCd)) {
+                        $prevCookieDays = array_values(array_unique(array_map('strval', $decCd)));
+                    }
+                }
                 $prevWindowStart = is_array($existing) ? (int)($existing['cookie_window_start'] ?? 0) : 0;
                 $prevCookie1h = is_array($existing) ? (int)($existing['cookie_fetches_1h'] ?? 0) : 0;
                 $prevCookie24h = is_array($existing) ? (int)($existing['cookie_fetches_24h'] ?? 0) : 0;
@@ -349,12 +534,14 @@ public const ADMIN_PASSWORD = 'admin@123';
                 $prevLastSlot = is_array($existing) ? (int)($existing['last_cookie_slot'] ?? 0) : 0;
                 $prevRapidBurst = is_array($existing) ? (int)($existing['rapid_burst_hits'] ?? 0) : 0;
                 $prevCreditsToday = is_array($existing) ? (int)($existing['credits_used_today'] ?? 0) : 0;
+                $prevEtag304 = is_array($existing) ? (int)($existing['etag_304_hits'] ?? 0) : 0;
+                $prevProjectsHits = is_array($existing) ? (int)($existing['projects_hits'] ?? 0) : 0;
                 $prevMinutes = is_array($existing) ? (int)($existing['active_minutes_today'] ?? 0) : 0;
                 $firstSeen = is_array($existing) && (int)($existing['first_seen_at'] ?? 0) > 0
                     ? (int)$existing['first_seen_at']
                     : $now;
 
-                if (!$isCookieFetch && $creditsUsedDelta <= 0 && is_array($existing) && $prevDay === $todayPkt && ($now - $prevLast) < 45) {
+                if (!$isCookieFetch && !$isEtag304 && !$isProjectsHit && $creditsUsedDelta <= 0 && $endpoint !== '/auth/login' && is_array($existing) && $prevDay === $todayPkt && ($now - $prevLast) < 45) {
                     return ['cookieFetches1h' => $prevCookie1h, 'slotsHitCount' => count($prevSlots1h ?: $prevSlots)];
                 }
 
@@ -362,7 +549,10 @@ public const ADMIN_PASSWORD = 'admin@123';
                     $minutesToday = 1;
                     $cookie24h = 0;
                     $slotsHit = [];
+                    $shadowRegrab = [];
                     $creditsToday = 0;
+                    $etag304Hits = 0;
+                    $projectsHits = 0;
                     $firstSeen = $now;
                 } else {
                     $gap = max(0, $now - $prevLast);
@@ -375,11 +565,20 @@ public const ADMIN_PASSWORD = 'admin@123';
                     }
                     $cookie24h = $prevCookie24h;
                     $slotsHit = $prevSlots;
+                    $shadowRegrab = $prevShadow;
                     $creditsToday = $prevCreditsToday;
+                    $etag304Hits = $prevEtag304;
+                    $projectsHits = $prevProjectsHits;
                 }
 
                 if ($creditsUsedDelta > 0) {
                     $creditsToday += $creditsUsedDelta;
+                }
+                if ($isEtag304) {
+                    $etag304Hits++;
+                }
+                if ($isProjectsHit) {
+                    $projectsHits++;
                 }
 
                 if ($prevWindowStart <= 0 || ($now - $prevWindowStart) >= 3600) {
@@ -404,11 +603,16 @@ public const ADMIN_PASSWORD = 'admin@123';
 
                 $lastFetchAt = $prevLastFetchAt;
                 $lastSlot = $prevLastSlot;
+                $cookieDays = $prevCookieDays;
 
                 if ($isCookieFetch) {
                     $cookie1h++;
                     $cookie24h++;
                     $cookie5m++;
+                    if (!in_array($todayPkt, $cookieDays, true)) {
+                        $cookieDays[] = $todayPkt;
+                        $cookieDays = array_slice($cookieDays, -14);
+                    }
                     if ($slotNum >= 1 && $slotNum <= 15) {
                         if (!in_array($slotNum, $slotsHit, true)) {
                             $slotsHit[] = $slotNum;
@@ -418,9 +622,11 @@ public const ADMIN_PASSWORD = 'admin@123';
                             $slotsHit1h[] = $slotNum;
                             sort($slotsHit1h);
                         }
+                        if ($isShadowRegrab && !in_array($slotNum, $shadowRegrab, true)) {
+                            $shadowRegrab[] = $slotNum;
+                            sort($shadowRegrab);
+                        }
                     }
-                    // Detect seconds-level rapid scraping: hitting a DIFFERENT server within <= 8 seconds
-                    // OR hammering >= 5 cookie pulls inside 5m within <= 3 seconds gap
                     $fetchGap = $prevLastFetchAt > 0 ? ($now - $prevLastFetchAt) : 9999;
                     if ($slotNum >= 1 && $slotNum <= 10 && $prevLastSlot >= 1 && $prevLastSlot <= 10 && $slotNum !== $prevLastSlot && $fetchGap <= 8) {
                         $rapidBurst++;
@@ -445,6 +651,8 @@ public const ADMIN_PASSWORD = 'admin@123';
                 $finalDevId = $deviceId !== '' ? $deviceId : (is_array($existing) ? (string)($existing['device_id'] ?? '') : '');
                 $slotsJson = json_encode($slotsHit, JSON_UNESCAPED_SLASHES) ?: '[]';
                 $slots1hJson = json_encode($slotsHit1h, JSON_UNESCAPED_SLASHES) ?: '[]';
+                $shadowJson = json_encode($shadowRegrab, JSON_UNESCAPED_SLASHES) ?: '[]';
+                $cookieDaysJson = json_encode($cookieDays, JSON_UNESCAPED_SLASHES) ?: '[]';
 
                 $up = $pdo->prepare(
                     'INSERT INTO live_activity (
@@ -453,8 +661,9 @@ public const ADMIN_PASSWORD = 'admin@123';
                         first_seen_at, last_seen_at, active_day, active_minutes_today,
                         cookie_fetches_5m, cookie_5m_window_start, last_cookie_fetch_at, last_cookie_slot, rapid_burst_hits,
                         cookie_fetches_1h, cookie_window_start, cookie_fetches_24h,
-                        slots_hit_json, slots_hit_1h_json, credits_used_today, endpoint_last
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        slots_hit_json, slots_hit_1h_json, credits_used_today,
+                        etag_304_hits, projects_hits, shadow_regrab_json, cookie_days_json, endpoint_last
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     ON DUPLICATE KEY UPDATE
                         email = VALUES(email), plan = VALUES(plan),
                         reseller_id = VALUES(reseller_id), reseller_name = VALUES(reseller_name),
@@ -468,7 +677,10 @@ public const ADMIN_PASSWORD = 'admin@123';
                         cookie_fetches_1h = VALUES(cookie_fetches_1h), cookie_window_start = VALUES(cookie_window_start),
                         cookie_fetches_24h = VALUES(cookie_fetches_24h),
                         slots_hit_json = VALUES(slots_hit_json), slots_hit_1h_json = VALUES(slots_hit_1h_json),
-                        credits_used_today = VALUES(credits_used_today), endpoint_last = VALUES(endpoint_last)'
+                        credits_used_today = VALUES(credits_used_today),
+                        etag_304_hits = VALUES(etag_304_hits), projects_hits = VALUES(projects_hits),
+                        shadow_regrab_json = VALUES(shadow_regrab_json), cookie_days_json = VALUES(cookie_days_json),
+                        endpoint_last = VALUES(endpoint_last)'
                 );
                 $up->execute([
                     $activityKey, $uid, $email, $plan, $resellerId, $resellerName,
@@ -476,7 +688,8 @@ public const ADMIN_PASSWORD = 'admin@123';
                     $firstSeen, $now, $todayPkt, $minutesToday,
                     $cookie5m, $win5mStart, $lastFetchAt, $lastSlot, $rapidBurst,
                     $cookie1h, $windowStart, $cookie24h,
-                    $slotsJson, $slots1hJson, $creditsToday, $endpoint,
+                    $slotsJson, $slots1hJson, $creditsToday,
+                    $etag304Hits, $projectsHits, $shadowJson, $cookieDaysJson, $endpoint,
                 ]);
 
                 if (mt_rand(1, 250) === 1) {
