@@ -18,10 +18,14 @@ final class ApiRouter
         $isLogoutPath = $apiPath === '/auth/logout' || $apiPath === '/user/logout';
         $isAdminPath = str_starts_with($apiPath, '/admin/') || $apiPath === '/admin';
 
-        // Admin Cookie Uploader (/api/admin/*) is already JWT-protected and must NOT be blocked by User Extension minExtVersion bumps
-        if (($isExtOrigin || $isExtPath) && !$isLogoutPath && !$isAdminPath) {
+        $isCookieOrSlotPath = str_starts_with($apiPath, '/cookies') || $apiPath === '/slots';
+        $clientVer = Helpers::getPakFlowExtVersionString();
+        $hasExplicitClientVer = ($clientVer !== '' && $clientVer !== '0.0');
+
+        // Admin Cookie Uploader (/api/admin/*) is already JWT-protected and must NOT be blocked by User Extension minExtVersion bumps.
+        // Enforce minExtVersion on extension requests AND on any cookie/slot request carrying an explicit old ext_v (blocks v1.5 spoof bots without chrome-extension:// Origin).
+        if ((($isExtOrigin || $isExtPath) || ($isCookieOrSlotPath && $hasExplicitClientVer)) && !$isLogoutPath && !$isAdminPath) {
             $minVer = Helpers::normalizeExtVersionString(Helpers::MIN_PAKFLOW_EXT_VERSION, '1.5');
-            $latestVer = $minVer;
             try {
                 $st = Db::readSettings();
                 $cfgMin = $st['minExtVersion'] ?? null;
@@ -31,13 +35,8 @@ final class ApiRouter
                         $minVer = $parsedMin;
                     }
                 }
-                $cfgLatest = $st['extensions']['flow']['version'] ?? ($st['windowsApp']['version'] ?? null);
-                if ($cfgLatest !== null && trim((string)$cfgLatest) !== '') {
-                    $latestVer = Helpers::normalizeExtVersionString($cfgLatest, $minVer);
-                }
             } catch (\Throwable $_e) {}
-            $clientVer = Helpers::getPakFlowExtVersionString();
-            $requiredVer = version_compare($latestVer, $minVer, '>') ? $latestVer : $minVer;
+            $requiredVer = $minVer;
             if (Helpers::isExtVersionOutdated($clientVer, $requiredVer)) {
                 Http::json([
                     'success' => false,
@@ -48,7 +47,7 @@ final class ApiRouter
                     'latestVersion' => $requiredVer,
                     'downloadUrl' => '/downloads/latest',
                     'error' => 'Extension Update Required',
-                    'message' => "Download and install the latest PakFlow Extension (v{$requiredVer}) from your user panel.",
+                    'message' => "Download and install the latest PakFlow Extension (v{$requiredVer}+) from your user panel.",
                 ], 403);
             }
         }

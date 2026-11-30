@@ -494,12 +494,15 @@ if ($method === 'GET' && in_array($reqPath, ['/api/slots/version', '/api/cookies
     // Never allow LiteSpeed/CDN to cache cross-slot or stale reshuffle state (disk micro-cache already shields MySQL)
     header('Cache-Control: no-store, no-cache, must-revalidate, private');
     header('X-LiteSpeed-Cache-Control: no-cache');
+    $enforcedMinExt = !empty($cachedSnap['minExtVersion']) ? (string)$cachedSnap['minExtVersion'] : ($cachedSnap['latestExtVersion'] ?? null);
     Http::json([
         'success' => true,
         'version' => $ver,
         'slot' => $slotNum > 0 ? $slotNum : null,
-        'latestExtVersion' => $cachedSnap['latestExtVersion'] ?? null,
-        'minExtVersion' => $cachedSnap['minExtVersion'] ?? null,
+        // Use minExtVersion as the enforced floor so Chrome Web Store v1.8 & v1.9 both work smoothly without false update lockouts
+        'latestExtVersion' => $enforcedMinExt,
+        'minExtVersion' => $enforcedMinExt,
+        'downloadExtVersion' => $cachedSnap['latestExtVersion'] ?? $enforcedMinExt,
         'accessPolicy' => $policyMeta,
         'serverShuffle' => $shuffleMeta,
     ]);

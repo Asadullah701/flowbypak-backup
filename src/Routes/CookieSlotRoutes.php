@@ -509,8 +509,25 @@ final class CookieSlotRoutes
             Db::defaultSettings()['accessPolicy'],
             is_array($settings['accessPolicy'] ?? null) ? $settings['accessPolicy'] : []
         );
+        $extVerNow = Helpers::getPakFlowExtVersionString();
+        $minVer = Helpers::normalizeExtVersionString($settings['minExtVersion'] ?? Helpers::MIN_PAKFLOW_EXT_VERSION, '1.5');
+        if ($extVerNow !== '' && $extVerNow !== '0.0' && Helpers::isExtVersionOutdated($extVerNow, $minVer)) {
+            Http::json([
+                'success' => false,
+                'outdatedExtension' => true,
+                'forceLogout' => true,
+                'flowLocked' => true,
+                'cookieCount' => 0,
+                'cookies' => [],
+                'data' => [],
+                'minVersion' => $minVer,
+                'latestVersion' => $minVer,
+                'downloadUrl' => '/downloads/latest',
+                'error' => 'Extension Update Required',
+                'message' => "Download and install the latest PakFlow Extension (v{$minVer}+) from your user panel.",
+            ], 403);
+        }
         if (!empty($policy['blockBlankExtVersion'])) {
-            $extVerNow = Helpers::getPakFlowExtVersionString();
             if ($extVerNow === '' || $extVerNow === '0.0') {
                 Http::json([
                     'success' => false,
