@@ -1199,10 +1199,24 @@ final class AdminRoutes
             $user['isDemo'] = ($user['plan'] === 'demo');
         }
         if (array_key_exists('status', $body)) {
-            $user['status'] = $body['status'];
-            if ($body['status'] === 'active') {
+            $nextStatus = strtolower(trim((string)$body['status']));
+            $user['status'] = $nextStatus !== '' ? $nextStatus : $body['status'];
+            if ($nextStatus === 'active') {
                 $user['isLocked'] = false;
                 $user['lockReason'] = null;
+                $user['suspendedBy'] = null;
+            } elseif ($nextStatus === 'suspended') {
+                $user['isLocked'] = true;
+                $user['suspendedBy'] = 'admin';
+                $user['sessionVersion'] = (int)($user['sessionVersion'] ?? 1) + 1;
+                $user['activeDeviceSessions'] = [];
+                if (empty($user['suspensionSnapshot']) || !is_array($user['suspensionSnapshot'])) {
+                    $snap = self::captureUserSuspensionSnapshot((int)($user['id'] ?? $userId), 'Suspended by Admin (Users Panel)');
+                    $user['suspensionSnapshot'] = $snap;
+                    $hist = is_array($user['suspensionHistory'] ?? null) ? $user['suspensionHistory'] : [];
+                    array_unshift($hist, $snap);
+                    $user['suspensionHistory'] = array_slice($hist, 0, 5);
+                }
             }
         }
         if (array_key_exists('credits', $body)) {
@@ -3072,11 +3086,12 @@ final class AdminRoutes
             return $b['totalCookieFetches24h'] <=> $a['totalCookieFetches24h'];
         });
 
-        // Calibrated Verdict & Culprit Classifier (tuned to real PakFlow extension traffic)
+        // Calibrated Verdict & Culprit Classifier (Zero-Credit Cookie Puller + Fast Burst + Multi-IP)
         $userVerdictMap = [];
         $harvesterSuspects = [];
         $confirmedThievesIds = [];
         $suspiciousIds = [];
+        $zeroCreditPullersIds = [];
 
         foreach ($byUser24h as $uid => $agg) {
             $ipsList = array_keys($agg['ips']);
@@ -3088,12 +3103,17 @@ final class AdminRoutes
             $flowSlots24h = array_values(array_filter($slotsList, static fn(int $n): bool => $n >= 1 && $n <= 10));
             $slotsCnt = count($slotsList);
             $flow1hCnt = count($flowSlots1h);
+            $flow24hCnt = count($flowSlots24h);
             $minToday = (int)$agg['activeMinutesToday'];
             $c5m = (int)($agg['cookieFetches5m'] ?? 0);
             $rapidBurst = (int)($agg['rapidBurstHits'] ?? 0);
             $c1h = (int)$agg['cookieFetches1h'];
             $c24h = (int)$agg['cookieFetches24h'];
             $creditsUsed = (int)($agg['creditsUsedToday'] ?? 0);
+            $uObjFull = $usersById[$uid] ?? null;
+            $uCredRem = $uObjFull ? max(0, (int)($uObjFull['credits'] ?? 0)) : 0;
+            $uCredTot = $uObjFull ? max($uCredRem, (int)($uObjFull['creditsTotal'] ?? 0)) : 0;
+            $creditsSpentEver = max(0, $uCredTot - $uCredRem);
             $sharedCnt = (int)($userSharedIpMax[$uid] ?? 1);
             $extVer = trim((string)($agg['extVersion'] ?? ''));
             $clientType = (string)($agg['clientType'] ?? '');
@@ -3109,15 +3129,41 @@ final class AdminRoutes
             $verdict = 'NORMAL';
             $verdictLabel = 'NORMAL USER';
 
-            // Calibrated real-time detection:
-            // - Normal users DO switch servers calmly when busy (even 5-7 servers across a day + Nano #11). NEVER call that COOKIE THIEF!
-            // - REAL theft = (1) Seconds-level fast burst scraping across different servers (<=8s gap or >=15 pulls in 5m across 4+ servers),
-            //   (2) No-Ext / direct API scripts, (3) 6+ Flow servers in 1h with >=90 pulls/1h and 0 credits used, or (4) >=200/1h multi-server flood.
-            $isSingleServerPolling = (count($flowSlots24h) <= 2 && $ipCnt <= 1 && $sharedCnt <= 1);
+            // STRONGEST CATCH LOGIC:
+            // 1) Zero-Credit Cookie Pullers: Pulling cookies repeatedly while spending 0 credits today (especially 0 spent ever!)
+            // 2) Seconds-Level Fast Burst: Hitting different servers within <=8s repeatedly or >=15 pulls in 5m across 4+ servers
+            // 3) No-Ext API Scripts: Blank ext_v pulling cookies
+            // 4) Normal users who generate videos (creditsUsed > 0) and calmly switch servers are NEVER called COOKIE THIEF!
+            $isSingleServerPolling = ($flow24hCnt <= 2 && $ipCnt <= 1 && $sharedCnt <= 1);
+            $noCreditsToday = ($creditsUsed <= 0);
+            $neverSpentCredits = ($creditsSpentEver <= 0 && $uCredTot > 0);
+            $isZeroCreditThief = $noCreditsToday && (
+                ($flow1hCnt >= 3 && $c1h >= 15)
+                || ($flow1hCnt >= 4 && $c24h >= 15)
+                || ($c1h >= 40 && ($flow1hCnt >= 2 || $neverSpentCredits))
+                || ($c24h >= 80 && $neverSpentCredits)
+            );
+            $isZeroCreditWatch = !$isZeroCreditThief && $noCreditsToday && (
+                ($c1h >= 10 && $flow1hCnt >= 2)
+                || ($c24h >= 25 && $neverSpentCredits)
+                || ($c5m >= 5 && $flow1hCnt >= 2)
+            );
+            $isZeroCreditPuller = $isZeroCreditThief || $isZeroCreditWatch;
+            if ($isZeroCreditPuller) {
+                $zeroCreditPullersIds[$uid] = true;
+            }
+
             $isFastBurstScraper = ($rapidBurst >= 4) || ($c5m >= 15 && $flow1hCnt >= 4);
             $isNoExtScraper = ($isBlankExt && ($c1h >= 15 || $flow1hCnt >= 3 || $c5m >= 6));
-            $isZeroCreditHarvester = ($flow1hCnt >= 6 && $c1h >= 90 && $creditsUsed <= 0 && !$isDesktop);
             $isBot = ($c1h >= 200 && ($flow1hCnt >= 3 || $isBlankExt || $ipCnt >= 2));
+
+            if ($isZeroCreditThief) {
+                $score += 95;
+                $reasons[] = "0 credits used" . ($neverSpentCredits ? ' (never generated!)' : ' today') . " · pulled {$c1h}/1h ({$c24h}/24h) across " . max($flow1hCnt, $flow24hCnt) . " server(s)";
+            } elseif ($isZeroCreditWatch) {
+                $score += 45;
+                $reasons[] = "0 credits used" . ($neverSpentCredits ? ' ever' : ' today') . " · {$c1h}/1h ({$c24h}/24h) cookie pulls";
+            }
 
             if ($isFastBurstScraper) {
                 $score += 90;
@@ -3130,11 +3176,6 @@ final class AdminRoutes
             if ($isNoExtScraper) {
                 $score += 85;
                 $reasons[] = "No-ext API script ({$c5m}/5m · {$c1h}/1h · {$flow1hCnt} server(s))";
-            }
-
-            if ($isZeroCreditHarvester) {
-                $score += 80;
-                $reasons[] = "0 credits used while pulling {$flow1hCnt} Flow servers ({$c1h}/1h)";
             }
 
             if ($isBot) {
@@ -3165,11 +3206,13 @@ final class AdminRoutes
                 $reasons[] = "Switched {$ipCnt} IPs today";
             }
 
-            $isThief = $isFastBurstScraper || $isNoExtScraper || $isZeroCreditHarvester;
+            $isThief = $isZeroCreditThief || $isFastBurstScraper || $isNoExtScraper;
 
             if ($isThief) {
                 $verdict = 'THIEF';
-                $verdictLabel = $isFastBurstScraper ? 'FAST BURST THIEF' : ($isNoExtScraper ? 'API SCRIPT THIEF' : 'COOKIE THIEF');
+                $verdictLabel = $isZeroCreditThief
+                    ? '0-CREDIT THIEF'
+                    : ($isFastBurstScraper ? 'FAST BURST THIEF' : 'API SCRIPT THIEF');
                 $confirmedThievesIds[$uid] = true;
             } elseif ($isBot) {
                 $verdict = 'BOT';
@@ -3177,7 +3220,9 @@ final class AdminRoutes
                 $confirmedThievesIds[$uid] = true;
             } elseif ($score >= 25) {
                 $verdict = 'SUSPICIOUS';
-                if ($c5m >= 8 && $flow1hCnt >= 3) {
+                if ($isZeroCreditWatch) {
+                    $verdictLabel = '0-CREDIT WATCH';
+                } elseif ($c5m >= 8 && $flow1hCnt >= 3) {
                     $verdictLabel = 'FAST BURST (5m)';
                 } elseif ($c1h >= 180 && $isSingleServerPolling) {
                     $verdictLabel = $isOldUncachedExt ? ('OLD EXT v' . $extVer) : 'HIGH POLL (1 SLOT)';
@@ -3209,7 +3254,6 @@ final class AdminRoutes
                     ? "1 server · {$platDesc}"
                     : "Normal server switch ({$slotsCnt} today) · {$platDesc}");
 
-            $uObjFull = $usersById[$uid] ?? null;
             $uSnap = ($uObjFull && is_array($uObjFull['suspensionSnapshot'] ?? null)) ? $uObjFull['suspensionSnapshot'] : null;
             $isSuspRow = ($agg['status'] === 'suspended');
 
@@ -3220,6 +3264,10 @@ final class AdminRoutes
                 'riskScore' => $score,
                 'reasons' => $reasons,
                 'suspensionSnapshot' => $uSnap,
+                'isZeroCreditPuller' => $isZeroCreditPuller,
+                'creditsRemaining' => $uCredRem,
+                'creditsTotal' => $uCredTot,
+                'creditsSpentEver' => $creditsSpentEver,
             ];
 
             if ($verdict !== 'NORMAL' || $isSuspRow) {
@@ -3229,6 +3277,7 @@ final class AdminRoutes
                     'plan' => $agg['plan'],
                     'status' => $agg['status'],
                     'isSuspended' => $isSuspRow,
+                    'isZeroCreditPuller' => $isZeroCreditPuller,
                     'maxDevices' => $agg['maxDevices'],
                     'resellerId' => $agg['resellerId'],
                     'resellerName' => $agg['resellerName'],
@@ -3241,6 +3290,9 @@ final class AdminRoutes
                     'cookieFetches1h' => $c1h,
                     'cookieFetches24h' => $c24h,
                     'creditsUsedToday' => $creditsUsed,
+                    'creditsRemaining' => $uCredRem,
+                    'creditsTotal' => $uCredTot,
+                    'creditsSpentEver' => $creditsSpentEver,
                     'slotsHit' => $slotsList,
                     'slotsHit1h' => $slots1hList,
                     'extVersion' => $extVer,
@@ -3389,18 +3441,59 @@ final class AdminRoutes
         });
         $harvesterSuspects = array_slice($harvesterSuspects, 0, 150);
 
-        // Enrich liveActiveTable & multiAccountIps with exact verdicts + suspensionSnapshot
+        // Batch-resolve IP Country Flags + 3-letter codes (cached 30 days on disk — instant after first lookup!)
+        $allIpsToGeo = [];
+        foreach ($liveActiveTable as $lt) {
+            if (!empty($lt['ip']) && $lt['ip'] !== '—') {
+                $allIpsToGeo[] = (string)$lt['ip'];
+            }
+        }
+        foreach ($harvesterSuspects as $hs) {
+            if (!empty($hs['ips'][0])) {
+                $allIpsToGeo[] = (string)$hs['ips'][0];
+            }
+        }
+        foreach ($multiAccountIps as $cl) {
+            if (!empty($cl['ip'])) {
+                $allIpsToGeo[] = (string)$cl['ip'];
+            }
+        }
+        $ipCountryMap = Helpers::resolveIpCountries($allIpsToGeo);
+        $defaultCountry = Helpers::formatCountryMeta('');
+
+        foreach ($harvesterSuspects as $hi => $hs) {
+            $firstIp = (string)($hs['ips'][0] ?? '');
+            $harvesterSuspects[$hi]['country'] = ($firstIp !== '' && isset($ipCountryMap[$firstIp])) ? $ipCountryMap[$firstIp] : $defaultCountry;
+        }
+
+        // Enrich liveActiveTable & multiAccountIps with exact verdicts + suspensionSnapshot + credits + country
         foreach ($liveActiveTable as $li => $lt) {
+            $ltIp = (string)($lt['ip'] ?? '');
+            $liveActiveTable[$li]['country'] = ($ltIp !== '' && isset($ipCountryMap[$ltIp])) ? $ipCountryMap[$ltIp] : $defaultCountry;
+            $vInfo = $userVerdictMap[(int)$lt['userId']] ?? null;
             if (!isset($lt['verdict'])) {
-                $vInfo = $userVerdictMap[(int)$lt['userId']] ?? [
+                $vUse = $vInfo ?? [
                     'verdict' => 'NORMAL', 'verdictLabel' => 'NORMAL USER', 'verdictReason' => 'Normal activity', 'riskScore' => 0, 'reasons' => [], 'suspensionSnapshot' => null,
+                    'isZeroCreditPuller' => false, 'creditsRemaining' => 0, 'creditsTotal' => 0, 'creditsSpentEver' => 0,
                 ];
-                $liveActiveTable[$li]['verdict'] = $vInfo['verdict'];
-                $liveActiveTable[$li]['verdictLabel'] = $vInfo['verdictLabel'];
-                $liveActiveTable[$li]['verdictReason'] = $vInfo['verdictReason'];
-                $liveActiveTable[$li]['riskScore'] = $vInfo['riskScore'];
-                $liveActiveTable[$li]['suspensionSnapshot'] = $vInfo['suspensionSnapshot'];
+                $liveActiveTable[$li]['verdict'] = $vUse['verdict'];
+                $liveActiveTable[$li]['verdictLabel'] = $vUse['verdictLabel'];
+                $liveActiveTable[$li]['verdictReason'] = $vUse['verdictReason'];
+                $liveActiveTable[$li]['riskScore'] = $vUse['riskScore'];
+                $liveActiveTable[$li]['suspensionSnapshot'] = $vUse['suspensionSnapshot'];
                 $liveActiveTable[$li]['isSuspended'] = (strtolower((string)($lt['status'] ?? '')) === 'suspended');
+                $liveActiveTable[$li]['isZeroCreditPuller'] = !empty($vUse['isZeroCreditPuller']);
+                $liveActiveTable[$li]['creditsRemaining'] = (int)($vUse['creditsRemaining'] ?? 0);
+                $liveActiveTable[$li]['creditsTotal'] = (int)($vUse['creditsTotal'] ?? 0);
+                $liveActiveTable[$li]['creditsSpentEver'] = (int)($vUse['creditsSpentEver'] ?? 0);
+            } else {
+                $uObjL = $usersById[(int)$lt['userId']] ?? null;
+                $remL = $uObjL ? max(0, (int)($uObjL['credits'] ?? 0)) : 0;
+                $totL = $uObjL ? max($remL, (int)($uObjL['creditsTotal'] ?? 0)) : 0;
+                $liveActiveTable[$li]['isZeroCreditPuller'] = !empty($vInfo['isZeroCreditPuller']);
+                $liveActiveTable[$li]['creditsRemaining'] = $remL;
+                $liveActiveTable[$li]['creditsTotal'] = $totL;
+                $liveActiveTable[$li]['creditsSpentEver'] = max(0, $totL - $remL);
             }
         }
         usort($liveActiveTable, static function (array $a, array $b): int {
@@ -3410,6 +3503,8 @@ final class AdminRoutes
             return ((int)($b['lastSeenAt'] ?? 0)) <=> ((int)($a['lastSeenAt'] ?? 0));
         });
         foreach ($multiAccountIps as $ci => $cl) {
+            $clIp = (string)($cl['ip'] ?? '');
+            $multiAccountIps[$ci]['country'] = ($clIp !== '' && isset($ipCountryMap[$clIp])) ? $ipCountryMap[$clIp] : $defaultCountry;
             foreach ($cl['accounts'] as $ai => $acc) {
                 $vInfo = $userVerdictMap[(int)$acc['userId']] ?? [
                     'verdict' => 'SUSPICIOUS', 'verdictLabel' => 'SAME IP', 'verdictReason' => 'Shared IP', 'riskScore' => 30, 'reasons' => [],
@@ -3454,6 +3549,7 @@ final class AdminRoutes
                 'sameIpClusterCount' => count($multiAccountIps),
                 'harvesterSuspectCount' => count($harvesterSuspects),
                 'confirmedThievesCount' => count($confirmedThievesIds),
+                'zeroCreditPullersCount' => count($zeroCreditPullersIds),
                 'suspiciousCount' => count($suspiciousIds),
                 'fastBurstUsers5m' => count($fastBurstUsers5m),
                 'highVol24hCount' => count($highVol24hUsers),
@@ -3608,11 +3704,15 @@ final class AdminRoutes
         if ($action === 'unsuspend') {
             $user['status'] = 'active';
             $user['isLocked'] = false;
+            $user['lockReason'] = null;
+            $user['suspendedBy'] = null;
         } else {
             $reason = trim((string)($body['reason'] ?? ''));
             $snap = self::captureUserSuspensionSnapshot($userId, $reason);
             $user['status'] = 'suspended';
             $user['isLocked'] = true;
+            $user['suspendedBy'] = 'admin';
+            $user['lockReason'] = $snap['reason'] ?? 'Suspended by Admin';
             $user['sessionVersion'] = ((int)($user['sessionVersion'] ?? 1)) + 1;
             $user['activeDeviceSessions'] = [];
             $user['suspensionSnapshot'] = $snap;
@@ -3713,6 +3813,8 @@ final class AdminRoutes
                 $snap = self::captureUserSuspensionSnapshot($uid, "Same-IP cluster suspend (IP {$ip})");
                 $u['status'] = 'suspended';
                 $u['isLocked'] = true;
+                $u['suspendedBy'] = 'admin';
+                $u['lockReason'] = $snap['reason'] ?? "Suspended by Admin (IP {$ip})";
                 $u['sessionVersion'] = ((int)($u['sessionVersion'] ?? 1)) + 1;
                 $u['activeDeviceSessions'] = [];
                 $u['suspensionSnapshot'] = $snap;
@@ -3732,6 +3834,8 @@ final class AdminRoutes
                     $snap = self::captureUserSuspensionSnapshot((int)$u['id'], "Same-IP cluster suspend (IP {$ip})");
                     $users[$i]['status'] = 'suspended';
                     $users[$i]['isLocked'] = true;
+                    $users[$i]['suspendedBy'] = 'admin';
+                    $users[$i]['lockReason'] = $snap['reason'] ?? "Suspended by Admin (IP {$ip})";
                     $users[$i]['sessionVersion'] = ((int)($u['sessionVersion'] ?? 1)) + 1;
                     $users[$i]['activeDeviceSessions'] = [];
                     $users[$i]['suspensionSnapshot'] = $snap;

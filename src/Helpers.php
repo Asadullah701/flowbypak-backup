@@ -18,6 +18,170 @@ public const ADMIN_PASSWORD = 'admin@123';
         return Db::dataDir() . DIRECTORY_SEPARATOR . 'live_activity.json';
     }
 
+    private static function ipGeoCacheFile(): string
+    {
+        return Db::dataDir() . DIRECTORY_SEPARATOR . 'ip_geo_cache.json';
+    }
+
+    public static function iso2ToFlagEmoji(string $iso2): string
+    {
+        $c = strtoupper(trim($iso2));
+        if (strlen($c) !== 2 || !ctype_alpha($c)) {
+            return '🌐';
+        }
+        $a = 0x1F1E6 + (ord($c[0]) - 65);
+        $b = 0x1F1E6 + (ord($c[1]) - 65);
+        return mb_chr($a, 'UTF-8') . mb_chr($b, 'UTF-8');
+    }
+
+    public static function formatCountryMeta(string $iso2, string $countryName = ''): array
+    {
+        static $shortMap = [
+            'PK' => 'PAK', 'US' => 'USA', 'GB' => 'UK', 'AE' => 'UAE', 'SA' => 'KSA',
+            'IN' => 'IND', 'DE' => 'DEU', 'CA' => 'CAN', 'AU' => 'AUS', 'TR' => 'TUR',
+            'NL' => 'NLD', 'SG' => 'SGP', 'FR' => 'FRA', 'BD' => 'BGD', 'MY' => 'MYS',
+            'ID' => 'IDN', 'QA' => 'QAT', 'KW' => 'KWT', 'OM' => 'OMN', 'BH' => 'BHR',
+            'IT' => 'ITA', 'ES' => 'ESP', 'BR' => 'BRA', 'JP' => 'JPN', 'KR' => 'KOR',
+            'CN' => 'CHN', 'RU' => 'RUS', 'UA' => 'UKR', 'PL' => 'POL', 'SE' => 'SWE',
+            'CH' => 'CHE', 'HK' => 'HKG', 'TH' => 'THA', 'VN' => 'VNM', 'PH' => 'PHL',
+            'EG' => 'EGY', 'ZA' => 'ZAF', 'NG' => 'NGA', 'KE' => 'KEN', 'MA' => 'MAR',
+            'IR' => 'IRN', 'AF' => 'AFG', 'IQ' => 'IRQ', 'JO' => 'JOR', 'LB' => 'LBN',
+            'IE' => 'IRL', 'NO' => 'NOR', 'DK' => 'DNK', 'FI' => 'FIN', 'BE' => 'BEL',
+            'AT' => 'AUT', 'PT' => 'PRT', 'RO' => 'ROU', 'CZ' => 'CZE', 'GR' => 'GRC',
+            'MX' => 'MEX', 'AR' => 'ARG', 'CO' => 'COL', 'CL' => 'CHL', 'NZ' => 'NZL',
+            'IL' => 'ISR', 'TW' => 'TWN', 'LK' => 'LKA', 'NP' => 'NPL',
+        ];
+        $code = strtoupper(trim($iso2));
+        if ($code === 'LOCAL' || $code === 'LC') {
+            return ['code' => 'LC', 'short' => 'LOC', 'name' => 'Local', 'flag' => '🏠'];
+        }
+        if (strlen($code) !== 2 || !ctype_alpha($code) || $code === 'XX' || $code === 'T1') {
+            return ['code' => '', 'short' => '—', 'name' => 'Unknown', 'flag' => '🌐'];
+        }
+        $short = $shortMap[$code] ?? $code;
+        return [
+            'code' => $code,
+            'short' => $short,
+            'name' => $countryName !== '' ? $countryName : $short,
+            'flag' => self::iso2ToFlagEmoji($code),
+        ];
+    }
+
+    public static function resolveIpCountries(array $ips): array
+    {
+        $unique = [];
+        foreach ($ips as $raw) {
+            $ip = trim((string)$raw);
+            if ($ip !== '' && $ip !== '—') {
+                $unique[$ip] = true;
+            }
+        }
+        if (empty($unique)) {
+            return [];
+        }
+
+        $cacheFile = self::ipGeoCacheFile();
+        $cache = is_file($cacheFile) ? (json_decode((string)@file_get_contents($cacheFile), true) ?: []) : [];
+        if (!is_array($cache)) {
+            $cache = [];
+        }
+        $now = time();
+        $ttl = 30 * 86400;
+        $out = [];
+        $missing = [];
+
+        foreach (array_keys($unique) as $ip) {
+            if (!filter_var($ip, FILTER_VALIDATE_IP)) {
+                $out[$ip] = self::formatCountryMeta('');
+                continue;
+            }
+            if (!filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE)) {
+                $out[$ip] = self::formatCountryMeta('LOCAL');
+                continue;
+            }
+            $cached = $cache[$ip] ?? null;
+            if (is_array($cached) && !empty($cached['code']) && (($now - (int)($cached['ts'] ?? 0)) < $ttl)) {
+                $out[$ip] = self::formatCountryMeta((string)$cached['code'], (string)($cached['name'] ?? ''));
+            } else {
+                $missing[] = $ip;
+            }
+        }
+
+        // Fast batch resolve up to 80 uncached public IPs in ONE single HTTP POST (1.6s timeout, cached 30 days)
+        if (!empty($missing)) {
+            $batch = array_slice($missing, 0, 80);
+            $payload = json_encode(array_map(static fn(string $ip): array => ['query' => $ip], $batch), JSON_UNESCAPED_SLASHES);
+            $rawResp = null;
+            if ($payload !== false) {
+                if (function_exists('curl_init')) {
+                    try {
+                        $ch = curl_init('http://ip-api.com/batch?fields=query,status,countryCode,country');
+                        curl_setopt_array($ch, [
+                            CURLOPT_POST => true,
+                            CURLOPT_POSTFIELDS => $payload,
+                            CURLOPT_RETURNTRANSFER => true,
+                            CURLOPT_HTTPHEADER => ['Content-Type: application/json'],
+                            CURLOPT_CONNECTTIMEOUT_MS => 900,
+                            CURLOPT_TIMEOUT_MS => 1800,
+                        ]);
+                        $res = curl_exec($ch);
+                        if (is_string($res) && $res !== '') {
+                            $rawResp = $res;
+                        }
+                        curl_close($ch);
+                    } catch (\Throwable $_e) {}
+                } else {
+                    try {
+                        $ctx = stream_context_create([
+                            'http' => [
+                                'method' => 'POST',
+                                'header' => "Content-Type: application/json\r\n",
+                                'content' => $payload,
+                                'timeout' => 1.8,
+                            ],
+                        ]);
+                        $res = @file_get_contents('http://ip-api.com/batch?fields=query,status,countryCode,country', false, $ctx);
+                        if (is_string($res) && $res !== '') {
+                            $rawResp = $res;
+                        }
+                    } catch (\Throwable $_e) {}
+                }
+            }
+            $dirty = false;
+            if (is_string($rawResp)) {
+                $decoded = json_decode($rawResp, true);
+                if (is_array($decoded)) {
+                    foreach ($decoded as $item) {
+                        if (!is_array($item) || ($item['status'] ?? '') !== 'success') {
+                            continue;
+                        }
+                        $qIp = trim((string)($item['query'] ?? ''));
+                        $cc = strtoupper(trim((string)($item['countryCode'] ?? '')));
+                        $cn = trim((string)($item['country'] ?? ''));
+                        if ($qIp !== '' && $cc !== '') {
+                            $cache[$qIp] = ['code' => $cc, 'name' => $cn, 'ts' => $now];
+                            $out[$qIp] = self::formatCountryMeta($cc, $cn);
+                            $dirty = true;
+                        }
+                    }
+                }
+            }
+            if ($dirty) {
+                if (count($cache) > 5000) {
+                    $cache = array_slice($cache, -4000, null, true);
+                }
+                @file_put_contents($cacheFile, json_encode($cache, JSON_UNESCAPED_SLASHES), LOCK_EX);
+            }
+        }
+
+        foreach (array_keys($unique) as $ip) {
+            if (!isset($out[$ip])) {
+                $out[$ip] = self::formatCountryMeta('');
+            }
+        }
+        return $out;
+    }
+
     public static function ensureLiveActivityTable(): void
     {
         if (self::$liveActivityTableReady || !Database::isEnabled()) {

@@ -560,7 +560,18 @@ final class ResellerRoutes
             $inGracePeriod = $bu ? (bool)$bu['inGracePeriod'] : !$rawPastGrace;
             $isPastGrace = $bu ? (bool)$bu['isPastGrace'] : $rawPastGrace;
             $hoursLeftInGrace = $isPaid ? 0 : ($bu ? $bu['hoursLeftInGrace'] : $rawHoursLeft);
-            $effectiveStatus = (!$isPaid && $isPastGrace) ? 'unpaid_suspended' : ($u['status'] ?? 'active');
+            $rawStatusLow = strtolower((string)($u['status'] ?? 'active'));
+            $isAdminSuspended = ($rawStatusLow === 'suspended' || !empty($u['isLocked']))
+                && (strtolower((string)($u['suspendedBy'] ?? '')) === 'admin' || !empty($u['suspensionSnapshot']) || !empty($u['isLocked']) || $rawStatusLow === 'suspended');
+            $effectiveStatus = $isAdminSuspended
+                ? 'admin_suspended'
+                : ((!$isPaid && $isPastGrace) ? 'unpaid_suspended' : ($u['status'] ?? 'active'));
+            $suspendedReason = is_array($u['suspensionSnapshot'] ?? null)
+                ? (string)($u['suspensionSnapshot']['reason'] ?? ($u['lockReason'] ?? 'Suspended by Admin'))
+                : (string)($u['lockReason'] ?? 'Suspended by Admin');
+            $suspendedAt = is_array($u['suspensionSnapshot'] ?? null)
+                ? ($u['suspensionSnapshot']['suspendedAt'] ?? ($u['updatedAt'] ?? null))
+                : ($u['updatedAt'] ?? null);
             $uPlan = strtolower((string)($u['plan'] ?? 'pro'));
             $isDemoU = Helpers::isDemoUser($u);
             $maxDevs = Helpers::getUserMaxDevices($u);
@@ -593,6 +604,10 @@ final class ResellerRoutes
                 'daysRemaining' => $days,
                 'status' => $effectiveStatus,
                 'rawStatus' => $u['status'] ?? 'active',
+                'suspendedByAdmin' => $isAdminSuspended,
+                'suspendedBy' => $isAdminSuspended ? 'admin' : ($u['suspendedBy'] ?? null),
+                'suspendedReason' => $isAdminSuspended ? $suspendedReason : null,
+                'suspendedAt' => $isAdminSuspended ? $suspendedAt : null,
                 'createdAt' => $u['createdAt'] ?? null,
                 'requestedDays' => $u['requestedDays'] ?? null,
                 'isPaid' => $isPaid,
@@ -790,6 +805,9 @@ final class ResellerRoutes
 
         if ($existingIdx !== -1) {
             $existing = $users[$existingIdx];
+            if (strtolower((string)($existing['status'] ?? '')) === 'suspended' || !empty($existing['isLocked']) || strtolower((string)($existing['suspendedBy'] ?? '')) === 'admin') {
+                Http::json(['error' => 'SuspendedByAdmin', 'message' => 'This user account was suspended by Super Admin and cannot be reactivated by reseller. Contact Admin.'], 403);
+            }
             $wasSameReseller = ($existing['resellerId'] ?? null) === $reqReseller['id'];
             $existing['resellerId'] = $reqReseller['id'];
             $existing['resellerName'] = $reqReseller['name'];
@@ -912,6 +930,11 @@ final class ResellerRoutes
             $user = $users[$idx];
         }
         $body = Http::body();
+        $isLockedByAdmin = (strtolower((string)($user['status'] ?? '')) === 'suspended' || !empty($user['isLocked']))
+            && (strtolower((string)($user['suspendedBy'] ?? '')) === 'admin' || !empty($user['suspensionSnapshot']) || !empty($user['isLocked']) || strtolower((string)($user['status'] ?? '')) === 'suspended');
+        if ($isLockedByAdmin && (!empty($body['status']) && strtolower((string)$body['status']) !== 'suspended')) {
+            Http::json(['error' => 'SuspendedByAdmin', 'message' => 'This account was suspended by Super Admin. Only Super Admin can unsuspend it.'], 403);
+        }
         if (!empty($body['addDays']) || array_key_exists('days', $body)) {
             Http::json(['error' => 'Forbidden', 'message' => 'Resellers are not allowed to add or extend days. Only administrator can extend validity.'], 403);
         }
@@ -1012,7 +1035,7 @@ final class ResellerRoutes
                 }
             }
         }
-        if (!empty($body['status'])) $user['status'] = $body['status'];
+        if (!empty($body['status']) && !$isLockedByAdmin) $user['status'] = $body['status'];
         if (!empty($body['password']) && Db::sanitizeCredential($body['password']) !== '') {
             $cleanPass = Helpers::normalizePasswordForEmail($body['password'], (string)($user['email'] ?? ''));
             $user['passwordHash'] = Db::hashPassword($cleanPass);
