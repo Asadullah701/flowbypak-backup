@@ -2779,6 +2779,18 @@ final class AdminRoutes
         $liveIps15m = [];
         $liveBreakdown15m = ['directPaid' => 0, 'reseller' => 0, 'siteTrial' => 0];
         $liveBreakdownSeen = [];
+        $platDesktop5m = [];
+        $platDesktop15m = [];
+        $platDesktop24h = [];
+        $platDesktopVersions = [];
+        $platExt5m = [];
+        $platExt15m = [];
+        $platExt24h = [];
+        $platExtVersions = [];
+        $platScript15m = [];
+        $platScript24h = [];
+        $fastBurstUsers5m = [];
+        $highVol24hUsers = [];
 
         $byIpWindow = [];
         $byUser24h = [];
@@ -2815,27 +2827,80 @@ final class AdminRoutes
             } elseif (is_array($row['slots_hit'] ?? null)) {
                 $slotsHit = array_values(array_unique(array_map('intval', $row['slots_hit'])));
             }
+            $cookieWinStart = (int)($row['cookie_window_start'] ?? 0);
+            $inCookie1hWin = ($cookieWinStart > 0 && ($now - $cookieWinStart) < 3600);
+            $slotsHit1h = [];
+            if ($inCookie1hWin) {
+                if (!empty($row['slots_hit_1h_json'])) {
+                    $dec1h = json_decode((string)$row['slots_hit_1h_json'], true);
+                    if (is_array($dec1h)) {
+                        $slotsHit1h = array_values(array_unique(array_map('intval', $dec1h)));
+                    }
+                } elseif (is_array($row['slots_hit_1h'] ?? null)) {
+                    $slotsHit1h = array_values(array_unique(array_map('intval', $row['slots_hit_1h'])));
+                }
+            }
             $activeMinToday = ((string)($row['active_day'] ?? '') === $todayPkt)
                 ? (int)($row['active_minutes_today'] ?? 0)
                 : 0;
-            $cookieWinStart = (int)($row['cookie_window_start'] ?? 0);
-            $cookie1h = ($cookieWinStart > 0 && ($now - $cookieWinStart) < 3600)
-                ? (int)($row['cookie_fetches_1h'] ?? 0)
-                : 0;
+            $cookie1h = $inCookie1hWin ? (int)($row['cookie_fetches_1h'] ?? 0) : 0;
             $cookie24h = ((string)($row['active_day'] ?? '') === $todayPkt)
                 ? (int)($row['cookie_fetches_24h'] ?? 0)
                 : 0;
+            $win5mStart = (int)($row['cookie_5m_window_start'] ?? 0);
+            $cookie5m = ($win5mStart > 0 && ($now - $win5mStart) < 300)
+                ? (int)($row['cookie_fetches_5m'] ?? 0)
+                : 0;
+            $rapidBurst = $inCookie1hWin ? (int)($row['rapid_burst_hits'] ?? 0) : 0;
+            $creditsUsedToday = ((string)($row['active_day'] ?? '') === $todayPkt)
+                ? (int)($row['credits_used_today'] ?? 0)
+                : 0;
             $devId = (string)($row['device_id'] ?? '');
-            $extVer = (string)($row['ext_version'] ?? '');
+            $extVer = trim((string)($row['ext_version'] ?? ''));
+            $clientType = trim((string)($row['client_type'] ?? ''));
+            $desktopVer = trim((string)($row['desktop_version'] ?? ''));
+            if ($clientType === '') {
+                if ($extVer !== '' && version_compare($extVer, '2.0', '>=')) {
+                    $clientType = 'desktop';
+                } elseif ($extVer !== '' && $extVer !== '0.0') {
+                    $clientType = 'extension';
+                } else {
+                    $clientType = 'web_script';
+                }
+            }
             $endpointLast = (string)($row['endpoint_last'] ?? '');
 
             $liveUsers24h[$uid] = true;
+            if ($clientType === 'desktop') {
+                $platDesktop24h[$uid] = true;
+                $dvKey = $desktopVer !== '' ? ('v' . $desktopVer) : 'v1.0';
+                $platDesktopVersions[$dvKey][$uid] = true;
+            } elseif ($clientType === 'extension') {
+                $platExt24h[$uid] = true;
+                $evKey = $extVer !== '' ? ('v' . $extVer) : 'unknown';
+                $platExtVersions[$evKey][$uid] = true;
+            } else {
+                $platScript24h[$uid] = true;
+            }
+            if ($cookie5m >= 8 || $rapidBurst >= 3) {
+                $fastBurstUsers5m[$uid] = true;
+            }
+            if ($cookie24h >= 200) {
+                $highVol24hUsers[$uid] = true;
+            }
             if ($lastSeen >= $cut60m) {
                 $liveUsers60m[$uid] = true;
             }
             if ($lastSeen >= $cut15m) {
                 $liveUsers15m[$uid] = true;
                 $liveIps15m[$ip] = true;
+                if ($clientType === 'desktop') {
+                    $platDesktop15m[$uid] = true;
+                } elseif ($clientType === 'extension') {
+                    $platExt15m[$uid] = true;
+                } else {
+                    $platScript15m[$uid] = true;
+                }
                 if (!isset($liveBreakdownSeen[$uid])) {
                     $liveBreakdownSeen[$uid] = true;
                     $plLow = strtolower($plan);
@@ -2850,6 +2915,11 @@ final class AdminRoutes
             }
             if ($lastSeen >= $cut5m) {
                 $liveUsers5m[$uid] = true;
+                if ($clientType === 'desktop') {
+                    $platDesktop5m[$uid] = true;
+                } elseif ($clientType === 'extension') {
+                    $platExt5m[$uid] = true;
+                }
             }
 
             if ($lastSeen >= $cutIpWindow) {
@@ -2864,10 +2934,16 @@ final class AdminRoutes
                     'ip' => $ip,
                     'deviceId' => $devId,
                     'extVersion' => $extVer,
+                    'clientType' => $clientType,
+                    'desktopVersion' => $desktopVer,
                     'activeMinutesToday' => $activeMinToday,
+                    'cookieFetches5m' => $cookie5m,
+                    'rapidBurstHits' => $rapidBurst,
                     'cookieFetches1h' => $cookie1h,
                     'cookieFetches24h' => $cookie24h,
+                    'creditsUsedToday' => $creditsUsedToday,
                     'slotsHit' => $slotsHit,
+                    'slotsHit1h' => $slotsHit1h,
                     'endpointLast' => $endpointLast,
                     'lastSeenAt' => $lastSeen,
                     'lastSeenAgoSec' => max(0, $now - $lastSeen),
@@ -2895,11 +2971,17 @@ final class AdminRoutes
                     'ips' => [],
                     'devices' => [],
                     'slotsHit' => [],
+                    'slotsHit1h' => [],
                     'activeMinutesToday' => 0,
+                    'cookieFetches5m' => 0,
+                    'rapidBurstHits' => 0,
                     'cookieFetches1h' => 0,
                     'cookieFetches24h' => 0,
+                    'creditsUsedToday' => 0,
                     'lastSeenAt' => 0,
                     'extVersion' => $extVer,
+                    'clientType' => $clientType,
+                    'desktopVersion' => $desktopVer,
                 ];
             }
             $byUser24h[$uid]['ips'][$ip] = true;
@@ -2909,13 +2991,25 @@ final class AdminRoutes
             foreach ($slotsHit as $sn) {
                 $byUser24h[$uid]['slotsHit'][$sn] = true;
             }
+            foreach ($slotsHit1h as $sn1) {
+                $byUser24h[$uid]['slotsHit1h'][$sn1] = true;
+            }
             $byUser24h[$uid]['activeMinutesToday'] += $activeMinToday;
+            $byUser24h[$uid]['cookieFetches5m'] += $cookie5m;
+            $byUser24h[$uid]['rapidBurstHits'] += $rapidBurst;
             $byUser24h[$uid]['cookieFetches1h'] += $cookie1h;
             $byUser24h[$uid]['cookieFetches24h'] += $cookie24h;
+            $byUser24h[$uid]['creditsUsedToday'] += $creditsUsedToday;
             if ($lastSeen > $byUser24h[$uid]['lastSeenAt']) {
                 $byUser24h[$uid]['lastSeenAt'] = $lastSeen;
                 if ($extVer !== '') {
                     $byUser24h[$uid]['extVersion'] = $extVer;
+                }
+                if ($clientType === 'desktop' || ($clientType === 'extension' && $byUser24h[$uid]['clientType'] !== 'desktop')) {
+                    $byUser24h[$uid]['clientType'] = $clientType;
+                }
+                if ($desktopVer !== '') {
+                    $byUser24h[$uid]['desktopVersion'] = $desktopVer;
                 }
             }
         }
@@ -2988,15 +3082,26 @@ final class AdminRoutes
             $ipsList = array_keys($agg['ips']);
             $slotsList = array_map('intval', array_keys($agg['slotsHit']));
             sort($slotsList);
+            $slots1hList = array_map('intval', array_keys($agg['slotsHit1h'] ?? []));
+            sort($slots1hList);
+            $flowSlots1h = array_values(array_filter($slots1hList, static fn(int $n): bool => $n >= 1 && $n <= 10));
+            $flowSlots24h = array_values(array_filter($slotsList, static fn(int $n): bool => $n >= 1 && $n <= 10));
             $slotsCnt = count($slotsList);
+            $flow1hCnt = count($flowSlots1h);
             $minToday = (int)$agg['activeMinutesToday'];
+            $c5m = (int)($agg['cookieFetches5m'] ?? 0);
+            $rapidBurst = (int)($agg['rapidBurstHits'] ?? 0);
             $c1h = (int)$agg['cookieFetches1h'];
             $c24h = (int)$agg['cookieFetches24h'];
+            $creditsUsed = (int)($agg['creditsUsedToday'] ?? 0);
             $sharedCnt = (int)($userSharedIpMax[$uid] ?? 1);
             $extVer = trim((string)($agg['extVersion'] ?? ''));
-            $isBlankExt = ($extVer === '' || $extVer === '0.0');
-            $isOldSpoofExt = (!$isBlankExt && version_compare($extVer, '1.6', '<'));
-            $isModdedExt = (!$isBlankExt && preg_match('/^\d+\.\d+\.\d+/', $extVer));
+            $clientType = (string)($agg['clientType'] ?? '');
+            $desktopVer = (string)($agg['desktopVersion'] ?? '');
+            $isDesktop = ($clientType === 'desktop');
+            $isBlankExt = (!$isDesktop && ($extVer === '' || $extVer === '0.0'));
+            $isOldUncachedExt = (!$isDesktop && !$isBlankExt && version_compare($extVer, '1.7', '<'));
+            $isModdedExt = (!$isDesktop && !$isBlankExt && preg_match('/^\d+\.\d+\.\d+/', $extVer));
             $ipCnt = count($ipsList);
 
             $score = 0;
@@ -3004,40 +3109,45 @@ final class AdminRoutes
             $verdict = 'NORMAL';
             $verdictLabel = 'NORMAL USER';
 
-            // IMPORTANT: Old extensions (v1.5 / v1.6) had NO ETag/version-check caching and re-fetched the SAME
-            // 1 server every few seconds (300-600 pulls/hr on 1 slot). That is OLD EXTENSION POLLING, NOT cookie theft!
-            // A real cookie thief scrapes MANY DIFFERENT servers (6+ slots) or uses blank/script requests or multi-IP farms.
-            $isOldUncachedExt = (!$isBlankExt && version_compare($extVer, '1.7', '<'));
-            $isSingleServerPolling = ($slotsCnt <= 2 && $ipCnt <= 1 && $sharedCnt <= 1);
+            // Calibrated real-time detection:
+            // - Normal users DO switch servers calmly when busy (even 5-7 servers across a day + Nano #11). NEVER call that COOKIE THIEF!
+            // - REAL theft = (1) Seconds-level fast burst scraping across different servers (<=8s gap or >=15 pulls in 5m across 4+ servers),
+            //   (2) No-Ext / direct API scripts, (3) 6+ Flow servers in 1h with >=90 pulls/1h and 0 credits used, or (4) >=200/1h multi-server flood.
+            $isSingleServerPolling = (count($flowSlots24h) <= 2 && $ipCnt <= 1 && $sharedCnt <= 1);
+            $isFastBurstScraper = ($rapidBurst >= 4) || ($c5m >= 15 && $flow1hCnt >= 4);
+            $isNoExtScraper = ($isBlankExt && ($c1h >= 15 || $flow1hCnt >= 3 || $c5m >= 6));
+            $isZeroCreditHarvester = ($flow1hCnt >= 6 && $c1h >= 90 && $creditsUsed <= 0 && !$isDesktop);
+            $isBot = ($c1h >= 200 && ($flow1hCnt >= 3 || $isBlankExt || $ipCnt >= 2));
 
-            if ($slotsCnt >= 6 && $c1h >= 60) {
-                $score += 80;
-                $reasons[] = "Scraped {$slotsCnt} different servers at {$c1h} pulls/1h (#" . implode(', #', $slotsList) . ')';
-            } elseif ($slotsCnt >= 5 && $isBlankExt && $c1h >= 25) {
-                $score += 75;
-                $reasons[] = "No-ext script scraped {$slotsCnt} servers ({$c1h}/1h)";
-            } elseif ($slotsCnt >= 4 && $c1h >= 50) {
+            if ($isFastBurstScraper) {
+                $score += 90;
+                $reasons[] = "Fast burst: {$c5m} pulls/5m · {$rapidBurst} rapid (<8s) across {$flow1hCnt} server(s)";
+            } elseif ($c5m >= 8 && $flow1hCnt >= 3) {
                 $score += 35;
-                $reasons[] = "High multi-server rate: {$slotsCnt} servers · {$c1h} pulls/1h";
+                $reasons[] = "Rapid 5m activity: {$c5m} pulls/5m across {$flow1hCnt} servers";
             }
 
-            if ($c1h >= 180 && $slotsCnt >= 3) {
-                $score += 75;
-                $reasons[] = "Multi-server bot flood: {$c1h} pulls/1h across {$slotsCnt} servers";
-            } elseif ($c1h >= 120 && $slotsCnt >= 3) {
-                $score += 65;
-                $reasons[] = "Rapid multi-slot harvest ({$c1h} pulls/1h across {$slotsCnt} servers)";
+            if ($isNoExtScraper) {
+                $score += 85;
+                $reasons[] = "No-ext API script ({$c5m}/5m · {$c1h}/1h · {$flow1hCnt} server(s))";
+            }
+
+            if ($isZeroCreditHarvester) {
+                $score += 80;
+                $reasons[] = "0 credits used while pulling {$flow1hCnt} Flow servers ({$c1h}/1h)";
+            }
+
+            if ($isBot) {
+                $score += 80;
+                $reasons[] = "Multi-server bot flood ({$c1h}/1h across {$flow1hCnt} servers)";
             } elseif ($c1h >= 180 && $isSingleServerPolling) {
-                // High pulls on 1-2 servers from a single IP = old extension polling loop (NOT a thief!)
                 $score += 25;
                 $reasons[] = $isOldUncachedExt
-                    ? "Old ext v{$extVer} polling same {$slotsCnt} server(s) ({$c1h}/1h) — needs update, NOT a thief"
-                    : "High single-server polling ({$c1h}/1h on {$slotsCnt} server) — likely multi-tab/old cache";
-            }
-
-            if ($isBlankExt && $c1h >= 30) {
-                $score += 45;
-                $reasons[] = "No extension header ({$c1h} pulls/1h)";
+                    ? "Old ext v{$extVer} polling 1 server ({$c1h}/1h · {$c24h}/24h) — needs update"
+                    : "High single-server polling ({$c1h}/1h · {$c24h}/24h) — multi-tab/cache loop";
+            } elseif ($c24h >= 200) {
+                $score += 25;
+                $reasons[] = "High 24h volume ({$c24h}/24h · {$c1h}/1h" . ($creditsUsed > 0 ? " · {$creditsUsed} cr used" : ' · 0 cr used') . ')';
             }
 
             if ($isModdedExt) {
@@ -3055,20 +3165,11 @@ final class AdminRoutes
                 $reasons[] = "Switched {$ipCnt} IPs today";
             }
 
-            if ($minToday >= 360 && $c1h >= 40 && $slotsCnt >= 3) {
-                $score += 30;
-                $reasons[] = 'Always-on ' . round($minToday / 60, 1) . 'h today';
-            }
-
-            $isThief = ($slotsCnt >= 6 && $c1h >= 60)
-                || ($slotsCnt >= 5 && $isBlankExt && $c1h >= 25)
-                || ($slotsCnt >= 4 && $isBlankExt && $c1h >= 40)
-                || ($c1h >= 120 && $slotsCnt >= 3);
-            $isBot = ($c1h >= 180 && ($slotsCnt >= 3 || $isBlankExt || $ipCnt >= 2));
+            $isThief = $isFastBurstScraper || $isNoExtScraper || $isZeroCreditHarvester;
 
             if ($isThief) {
                 $verdict = 'THIEF';
-                $verdictLabel = 'COOKIE THIEF';
+                $verdictLabel = $isFastBurstScraper ? 'FAST BURST THIEF' : ($isNoExtScraper ? 'API SCRIPT THIEF' : 'COOKIE THIEF');
                 $confirmedThievesIds[$uid] = true;
             } elseif ($isBot) {
                 $verdict = 'BOT';
@@ -3076,8 +3177,14 @@ final class AdminRoutes
                 $confirmedThievesIds[$uid] = true;
             } elseif ($score >= 25) {
                 $verdict = 'SUSPICIOUS';
-                if ($c1h >= 180 && $isSingleServerPolling) {
+                if ($c5m >= 8 && $flow1hCnt >= 3) {
+                    $verdictLabel = 'FAST BURST (5m)';
+                } elseif ($c1h >= 180 && $isSingleServerPolling) {
                     $verdictLabel = $isOldUncachedExt ? ('OLD EXT v' . $extVer) : 'HIGH POLL (1 SLOT)';
+                } elseif ($c24h >= 200 && $isOldUncachedExt) {
+                    $verdictLabel = 'OLD EXT (' . $c24h . '/24h)';
+                } elseif ($c24h >= 200) {
+                    $verdictLabel = 'HIGH VOL (' . $c24h . '/24h)';
                 } elseif ($isModdedExt) {
                     $verdictLabel = 'MODIFIED EXT';
                 } elseif ($sharedCnt >= 2) {
@@ -3090,14 +3197,17 @@ final class AdminRoutes
                 $suspiciousIds[$uid] = true;
             } else {
                 $verdict = 'NORMAL';
-                $verdictLabel = $slotsCnt >= 3 ? 'NORMAL (SWITCHED)' : ($isOldUncachedExt ? ('NORMAL (OLD v' . $extVer . ')') : 'NORMAL USER');
+                $verdictLabel = $isDesktop
+                    ? 'DESKTOP USER'
+                    : ($slotsCnt >= 3 ? 'NORMAL (SWITCHED)' : ($isOldUncachedExt ? ('NORMAL (OLD v' . $extVer . ')') : 'NORMAL USER'));
             }
 
+            $platDesc = $isDesktop ? ('Desktop v' . ($desktopVer ?: '1.0')) : ($extVer !== '' ? "ext v{$extVer}" : 'no ext');
             $primaryReason = !empty($reasons)
                 ? implode(' · ', array_slice($reasons, 0, 2))
                 : ($slotsCnt <= 1
-                    ? ('1 server · ' . ($extVer !== '' ? "ext v{$extVer}" : 'single slot'))
-                    : ("Switched {$slotsCnt} servers · " . ($extVer !== '' ? "ext v{$extVer}" : 'normal')));
+                    ? "1 server · {$platDesc}"
+                    : "Normal server switch ({$slotsCnt} today) · {$platDesc}");
 
             $uObjFull = $usersById[$uid] ?? null;
             $uSnap = ($uObjFull && is_array($uObjFull['suspensionSnapshot'] ?? null)) ? $uObjFull['suspensionSnapshot'] : null;
@@ -3126,10 +3236,16 @@ final class AdminRoutes
                     'ipCount' => $ipCnt,
                     'deviceCount' => count($agg['devices']),
                     'activeMinutesToday' => $minToday,
+                    'cookieFetches5m' => $c5m,
+                    'rapidBurstHits' => $rapidBurst,
                     'cookieFetches1h' => $c1h,
                     'cookieFetches24h' => $c24h,
+                    'creditsUsedToday' => $creditsUsed,
                     'slotsHit' => $slotsList,
+                    'slotsHit1h' => $slots1hList,
                     'extVersion' => $extVer,
+                    'clientType' => $clientType,
+                    'desktopVersion' => $desktopVer,
                     'lastSeenAt' => $agg['lastSeenAt'],
                     'lastSeenAgoSec' => max(0, $now - (int)$agg['lastSeenAt']),
                     'riskScore' => $score,
@@ -3169,8 +3285,13 @@ final class AdminRoutes
             $rName = $rid !== null && isset($resellersById[$rid])
                 ? (string)($resellersById[$rid]['name'] ?? '')
                 : ((string)($u['resellerName'] ?? '') ?: ($rid !== null ? "Reseller #$rid" : 'Direct / Admin'));
+            $snapC5m = (int)($snap['cookieFetches5m'] ?? 0);
+            $snapBurst = (int)($snap['rapidBurstHits'] ?? 0);
             $snapC1h = (int)($snap['cookieFetches1h'] ?? 0);
             $snapC24h = (int)($snap['cookieFetches24h'] ?? 0);
+            $snapCredits = (int)($snap['creditsUsedToday'] ?? 0);
+            $snapClient = (string)($snap['clientType'] ?? '');
+            $snapDeskVer = (string)($snap['desktopVersion'] ?? '');
             $snapSlots = is_array($snap['slotsHit'] ?? null) ? array_values(array_map('intval', $snap['slotsHit'])) : [];
             $snapIps = is_array($snap['ips'] ?? null) ? array_values($snap['ips']) : (!empty($snap['lastIp']) ? [(string)$snap['lastIp']] : []);
             $snapExt = (string)($snap['extVersion'] ?? '');
@@ -3193,10 +3314,16 @@ final class AdminRoutes
                     'ipCount' => count($snapIps),
                     'deviceCount' => 0,
                     'activeMinutesToday' => $snapMin,
+                    'cookieFetches5m' => $snapC5m,
+                    'rapidBurstHits' => $snapBurst,
                     'cookieFetches1h' => $snapC1h,
                     'cookieFetches24h' => $snapC24h,
+                    'creditsUsedToday' => $snapCredits,
                     'slotsHit' => $snapSlots,
+                    'slotsHit1h' => $snapSlots,
                     'extVersion' => $snapExt,
+                    'clientType' => $snapClient,
+                    'desktopVersion' => $snapDeskVer,
                     'lastSeenAt' => $snapTs,
                     'lastSeenAgoSec' => $snapTs > 0 ? max(0, $now - $snapTs) : 0,
                     'riskScore' => 100,
@@ -3222,10 +3349,16 @@ final class AdminRoutes
                     'ip' => $snapIps[0] ?? '—',
                     'deviceId' => '',
                     'extVersion' => $snapExt,
+                    'clientType' => $snapClient,
+                    'desktopVersion' => $snapDeskVer,
                     'activeMinutesToday' => $snapMin,
+                    'cookieFetches5m' => $snapC5m,
+                    'rapidBurstHits' => $snapBurst,
                     'cookieFetches1h' => $snapC1h,
                     'cookieFetches24h' => $snapC24h,
+                    'creditsUsedToday' => $snapCredits,
                     'slotsHit' => $snapSlots,
+                    'slotsHit1h' => $snapSlots,
                     'endpointLast' => '',
                     'lastSeenAt' => $snapTs,
                     'lastSeenAgoSec' => $snapTs > 0 ? max(0, $now - $snapTs) : 0,
@@ -3295,6 +3428,17 @@ final class AdminRoutes
             return $b['totalDevicesAllocated'] <=> $a['totalDevicesAllocated'];
         });
 
+        $desktopVerCounts = [];
+        foreach ($platDesktopVersions as $verK => $uMap) {
+            $desktopVerCounts[$verK] = count($uMap);
+        }
+        arsort($desktopVerCounts);
+        $extVerCounts = [];
+        foreach ($platExtVersions as $verK => $uMap) {
+            $extVerCounts[$verK] = count($uMap);
+        }
+        arsort($extVerCounts);
+
         Http::json([
             'success' => true,
             'generatedAt' => $now,
@@ -3311,6 +3455,20 @@ final class AdminRoutes
                 'harvesterSuspectCount' => count($harvesterSuspects),
                 'confirmedThievesCount' => count($confirmedThievesIds),
                 'suspiciousCount' => count($suspiciousIds),
+                'fastBurstUsers5m' => count($fastBurstUsers5m),
+                'highVol24hCount' => count($highVol24hUsers),
+                'platforms' => [
+                    'desktopOnline5m' => count($platDesktop5m),
+                    'desktopOnline15m' => count($platDesktop15m),
+                    'desktopActive24h' => count($platDesktop24h),
+                    'desktopVersions' => $desktopVerCounts,
+                    'extensionOnline5m' => count($platExt5m),
+                    'extensionOnline15m' => count($platExt15m),
+                    'extensionActive24h' => count($platExt24h),
+                    'extensionVersions' => $extVerCounts,
+                    'scriptOnline15m' => count($platScript15m),
+                    'scriptActive24h' => count($platScript24h),
+                ],
             ],
             'today' => $todayStats,
             'dailyTrend' => $dailyTrend,
@@ -3332,10 +3490,15 @@ final class AdminRoutes
         $rows = Helpers::readLiveActivityRows($now - 24 * 3600);
         $ips = [];
         $slots = [];
+        $c5m = 0;
+        $rapidBurst = 0;
         $c1h = 0;
         $c24h = 0;
+        $creditsUsed = 0;
         $minToday = 0;
         $extVer = '';
+        $clientType = '';
+        $desktopVer = '';
         $lastSeen = 0;
         foreach ($rows as $row) {
             if ((int)($row['user_id'] ?? 0) !== $userId) {
@@ -3350,6 +3513,12 @@ final class AdminRoutes
                 $lastSeen = $ls;
                 if (!empty($row['ext_version'])) {
                     $extVer = trim((string)$row['ext_version']);
+                }
+                if (!empty($row['client_type'])) {
+                    $clientType = trim((string)$row['client_type']);
+                }
+                if (!empty($row['desktop_version'])) {
+                    $desktopVer = trim((string)$row['desktop_version']);
                 }
             }
             $slotsHit = [];
@@ -3367,13 +3536,19 @@ final class AdminRoutes
                     $slots[$snInt] = true;
                 }
             }
+            $c5Win = (int)($row['cookie_5m_window_start'] ?? 0);
+            if ($c5Win > 0 && ($now - $c5Win) < 300) {
+                $c5m += (int)($row['cookie_fetches_5m'] ?? 0);
+            }
             $cWin = (int)($row['cookie_window_start'] ?? 0);
             if ($cWin > 0 && ($now - $cWin) < 3600) {
                 $c1h += (int)($row['cookie_fetches_1h'] ?? 0);
+                $rapidBurst += (int)($row['rapid_burst_hits'] ?? 0);
             }
             if ((string)($row['active_day'] ?? '') === $todayPkt) {
                 $c24h += (int)($row['cookie_fetches_24h'] ?? 0);
                 $minToday += (int)($row['active_minutes_today'] ?? 0);
+                $creditsUsed += (int)($row['credits_used_today'] ?? 0);
             }
         }
         $slotList = array_map('intval', array_keys($slots));
@@ -3382,19 +3557,24 @@ final class AdminRoutes
         $cleanReason = trim($reason) !== ''
             ? mb_substr(trim($reason), 0, 220)
             : ($c1h > 0
-                ? "Suspended at {$c1h} cookie pulls/hr · " . count($slotList) . ' server(s)'
+                ? "Suspended at {$c5m}/5m · {$c1h}/1h · {$c24h}/24h · " . count($slotList) . ' server(s)'
                 : 'Suspended by admin');
         return [
             'suspendedAt' => Db::isoNow(),
             'suspendedAtTs' => $now,
+            'cookieFetches5m' => $c5m,
+            'rapidBurstHits' => $rapidBurst,
             'cookieFetches1h' => $c1h,
             'cookieFetches24h' => $c24h,
+            'creditsUsedToday' => $creditsUsed,
             'slotsHit' => $slotList,
             'slotsCount' => count($slotList),
             'activeMinutesToday' => $minToday,
             'ips' => $ipList,
             'lastIp' => $ipList[0] ?? '',
             'extVersion' => $extVer,
+            'clientType' => $clientType,
+            'desktopVersion' => $desktopVer,
             'reason' => $cleanReason,
         ];
     }

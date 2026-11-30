@@ -36,24 +36,92 @@ public const ADMIN_PASSWORD = 'admin@123';
                     ip VARCHAR(64) NOT NULL DEFAULT "",
                     device_id VARCHAR(120) NOT NULL DEFAULT "",
                     ext_version VARCHAR(24) NOT NULL DEFAULT "",
+                    client_type VARCHAR(24) NOT NULL DEFAULT "",
+                    desktop_version VARCHAR(24) NOT NULL DEFAULT "",
                     first_seen_at BIGINT NOT NULL DEFAULT 0,
                     last_seen_at BIGINT NOT NULL DEFAULT 0,
                     active_day CHAR(10) NOT NULL DEFAULT "",
                     active_minutes_today INT NOT NULL DEFAULT 0,
+                    cookie_fetches_5m INT NOT NULL DEFAULT 0,
+                    cookie_5m_window_start BIGINT NOT NULL DEFAULT 0,
+                    last_cookie_fetch_at BIGINT NOT NULL DEFAULT 0,
+                    last_cookie_slot INT NOT NULL DEFAULT 0,
+                    rapid_burst_hits INT NOT NULL DEFAULT 0,
                     cookie_fetches_1h INT NOT NULL DEFAULT 0,
                     cookie_window_start BIGINT NOT NULL DEFAULT 0,
                     cookie_fetches_24h INT NOT NULL DEFAULT 0,
                     slots_hit_json VARCHAR(255) NOT NULL DEFAULT "[]",
+                    slots_hit_1h_json VARCHAR(255) NOT NULL DEFAULT "[]",
+                    credits_used_today INT NOT NULL DEFAULT 0,
                     endpoint_last VARCHAR(64) NOT NULL DEFAULT "",
                     INDEX idx_last_seen (last_seen_at),
                     INDEX idx_ip_last_seen (ip, last_seen_at),
                     INDEX idx_user_id (user_id)
                 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4'
             );
+            $alterCols = [
+                'client_type VARCHAR(24) NOT NULL DEFAULT ""',
+                'desktop_version VARCHAR(24) NOT NULL DEFAULT ""',
+                'cookie_fetches_5m INT NOT NULL DEFAULT 0',
+                'cookie_5m_window_start BIGINT NOT NULL DEFAULT 0',
+                'last_cookie_fetch_at BIGINT NOT NULL DEFAULT 0',
+                'last_cookie_slot INT NOT NULL DEFAULT 0',
+                'rapid_burst_hits INT NOT NULL DEFAULT 0',
+                'slots_hit_1h_json VARCHAR(255) NOT NULL DEFAULT "[]"',
+                'credits_used_today INT NOT NULL DEFAULT 0',
+            ];
+            $existingCols = [];
+            try {
+                foreach ($pdo->query('SHOW COLUMNS FROM live_activity')->fetchAll(\PDO::FETCH_ASSOC) as $cRow) {
+                    $existingCols[strtolower((string)($cRow['Field'] ?? ''))] = true;
+                }
+            } catch (\Throwable $_ce) {}
+            foreach ($alterCols as $colDef) {
+                $colName = strtolower(strtok($colDef, ' '));
+                if (!isset($existingCols[$colName])) {
+                    try {
+                        $pdo->exec("ALTER TABLE live_activity ADD COLUMN {$colDef}");
+                    } catch (\Throwable $_ae) {}
+                }
+            }
             self::$liveActivityTableReady = true;
         } catch (\Throwable $e) {
             // Non-fatal: never block user traffic if telemetry table init fails
         }
+    }
+
+    public static function detectClientPlatform(string $extVer = ''): array
+    {
+        $xClient = strtolower(trim(Http::header('x-pakflow-client')));
+        $xDeskVer = trim(Http::header('x-pakflow-desktop-version'));
+        $ua = trim(Http::header('user-agent'));
+        $origin = trim(Http::header('origin'));
+
+        if ($xDeskVer === '' && preg_match('/PakFlowDesktop\/([0-9]+(?:\.[0-9]+){1,3})/i', $ua, $m)) {
+            $xDeskVer = $m[1];
+        }
+        $isDesktop = ($xClient === 'desktop')
+            || ($xDeskVer !== '')
+            || (stripos($ua, 'PakFlowDesktop') !== false)
+            || (stripos($ua, 'Electron/') !== false)
+            || ($extVer !== '' && $extVer !== '0.0' && version_compare($extVer, '2.0', '>='));
+
+        if ($isDesktop) {
+            return [
+                'clientType' => 'desktop',
+                'desktopVersion' => substr($xDeskVer !== '' ? ltrim($xDeskVer, 'vV') : '1.0', 0, 24),
+            ];
+        }
+        if (($extVer !== '' && $extVer !== '0.0') || str_starts_with($origin, 'chrome-extension://')) {
+            return [
+                'clientType' => 'extension',
+                'desktopVersion' => '',
+            ];
+        }
+        return [
+            'clientType' => 'web_script',
+            'desktopVersion' => '',
+        ];
     }
 
     public static function recordLiveActivity(array $user, array $opts = []): array
@@ -66,12 +134,16 @@ public const ADMIN_PASSWORD = 'admin@123';
         $now = time();
         $todayPkt = gmdate('Y-m-d', $now + 5 * 3600);
         $isCookieFetch = !empty($opts['isCookieFetch']);
+        $creditsUsedDelta = isset($opts['creditsUsedDelta']) ? max(0, (int)$opts['creditsUsedDelta']) : 0;
         $slotNum = isset($opts['slotNumber']) ? (int)$opts['slotNumber'] : 0;
         $endpoint = substr((string)($opts['endpoint'] ?? 'session'), 0, 64);
         $extVer = self::getPakFlowExtVersionString();
         if ($extVer === '0.0') {
             $extVer = '';
         }
+        $platformInfo = self::detectClientPlatform($extVer);
+        $clientType = $platformInfo['clientType'];
+        $desktopVer = $platformInfo['desktopVersion'];
         $deviceId = trim((string)($opts['deviceId'] ?? Http::header('x-device-id') ?: ($user['activeDeviceId'] ?? '')));
         $deviceId = substr($deviceId, 0, 120);
         $email = substr((string)($user['email'] ?? ''), 0, 255);
@@ -97,22 +169,36 @@ public const ADMIN_PASSWORD = 'admin@123';
                         $prevSlots = array_values(array_unique(array_map('intval', $dec)));
                     }
                 }
+                $prevSlots1h = [];
+                if (is_array($existing) && !empty($existing['slots_hit_1h_json'])) {
+                    $dec1h = json_decode((string)$existing['slots_hit_1h_json'], true);
+                    if (is_array($dec1h)) {
+                        $prevSlots1h = array_values(array_unique(array_map('intval', $dec1h)));
+                    }
+                }
                 $prevWindowStart = is_array($existing) ? (int)($existing['cookie_window_start'] ?? 0) : 0;
                 $prevCookie1h = is_array($existing) ? (int)($existing['cookie_fetches_1h'] ?? 0) : 0;
                 $prevCookie24h = is_array($existing) ? (int)($existing['cookie_fetches_24h'] ?? 0) : 0;
+                $prevWin5mStart = is_array($existing) ? (int)($existing['cookie_5m_window_start'] ?? 0) : 0;
+                $prevCookie5m = is_array($existing) ? (int)($existing['cookie_fetches_5m'] ?? 0) : 0;
+                $prevLastFetchAt = is_array($existing) ? (int)($existing['last_cookie_fetch_at'] ?? 0) : 0;
+                $prevLastSlot = is_array($existing) ? (int)($existing['last_cookie_slot'] ?? 0) : 0;
+                $prevRapidBurst = is_array($existing) ? (int)($existing['rapid_burst_hits'] ?? 0) : 0;
+                $prevCreditsToday = is_array($existing) ? (int)($existing['credits_used_today'] ?? 0) : 0;
                 $prevMinutes = is_array($existing) ? (int)($existing['active_minutes_today'] ?? 0) : 0;
                 $firstSeen = is_array($existing) && (int)($existing['first_seen_at'] ?? 0) > 0
                     ? (int)$existing['first_seen_at']
                     : $now;
 
-                if (!$isCookieFetch && is_array($existing) && $prevDay === $todayPkt && ($now - $prevLast) < 60) {
-                    return ['cookieFetches1h' => $prevCookie1h, 'slotsHitCount' => count($prevSlots)];
+                if (!$isCookieFetch && $creditsUsedDelta <= 0 && is_array($existing) && $prevDay === $todayPkt && ($now - $prevLast) < 45) {
+                    return ['cookieFetches1h' => $prevCookie1h, 'slotsHitCount' => count($prevSlots1h ?: $prevSlots)];
                 }
 
                 if ($prevDay !== $todayPkt) {
                     $minutesToday = 1;
                     $cookie24h = 0;
                     $slotsHit = [];
+                    $creditsToday = 0;
                     $firstSeen = $now;
                 } else {
                     $gap = max(0, $now - $prevLast);
@@ -125,60 +211,117 @@ public const ADMIN_PASSWORD = 'admin@123';
                     }
                     $cookie24h = $prevCookie24h;
                     $slotsHit = $prevSlots;
+                    $creditsToday = $prevCreditsToday;
+                }
+
+                if ($creditsUsedDelta > 0) {
+                    $creditsToday += $creditsUsedDelta;
                 }
 
                 if ($prevWindowStart <= 0 || ($now - $prevWindowStart) >= 3600) {
                     $windowStart = $now;
                     $cookie1h = 0;
+                    $slotsHit1h = [];
+                    $rapidBurst = 0;
                 } else {
                     $windowStart = $prevWindowStart;
                     $cookie1h = $prevCookie1h;
+                    $slotsHit1h = $prevSlots1h;
+                    $rapidBurst = $prevRapidBurst;
                 }
+
+                if ($prevWin5mStart <= 0 || ($now - $prevWin5mStart) >= 300) {
+                    $win5mStart = $now;
+                    $cookie5m = 0;
+                } else {
+                    $win5mStart = $prevWin5mStart;
+                    $cookie5m = $prevCookie5m;
+                }
+
+                $lastFetchAt = $prevLastFetchAt;
+                $lastSlot = $prevLastSlot;
 
                 if ($isCookieFetch) {
                     $cookie1h++;
                     $cookie24h++;
-                    if ($slotNum >= 1 && $slotNum <= 15 && !in_array($slotNum, $slotsHit, true)) {
-                        $slotsHit[] = $slotNum;
-                        sort($slotsHit);
+                    $cookie5m++;
+                    if ($slotNum >= 1 && $slotNum <= 15) {
+                        if (!in_array($slotNum, $slotsHit, true)) {
+                            $slotsHit[] = $slotNum;
+                            sort($slotsHit);
+                        }
+                        if (!in_array($slotNum, $slotsHit1h, true)) {
+                            $slotsHit1h[] = $slotNum;
+                            sort($slotsHit1h);
+                        }
+                    }
+                    // Detect seconds-level rapid scraping: hitting a DIFFERENT server within <= 8 seconds
+                    // OR hammering >= 5 cookie pulls inside 5m within <= 3 seconds gap
+                    $fetchGap = $prevLastFetchAt > 0 ? ($now - $prevLastFetchAt) : 9999;
+                    if ($slotNum >= 1 && $slotNum <= 10 && $prevLastSlot >= 1 && $prevLastSlot <= 10 && $slotNum !== $prevLastSlot && $fetchGap <= 8) {
+                        $rapidBurst++;
+                    } elseif ($fetchGap <= 2 && $cookie5m >= 6) {
+                        $rapidBurst++;
+                    }
+                    $lastFetchAt = $now;
+                    if ($slotNum > 0) {
+                        $lastSlot = $slotNum;
                     }
                 }
 
-                $finalExtVer = $extVer !== '' ? $extVer : (is_array($existing) ? (string)($existing['ext_version'] ?? '') : '');
+                $prevExtVer = is_array($existing) ? (string)($existing['ext_version'] ?? '') : '';
+                $prevClientType = is_array($existing) ? (string)($existing['client_type'] ?? '') : '';
+                $prevDeskVer = is_array($existing) ? (string)($existing['desktop_version'] ?? '') : '';
+
+                $finalExtVer = $extVer !== '' ? $extVer : $prevExtVer;
+                $finalClientType = ($clientType === 'desktop' || $clientType === 'extension')
+                    ? $clientType
+                    : ($prevClientType !== '' ? $prevClientType : $clientType);
+                $finalDeskVer = $desktopVer !== '' ? $desktopVer : ($finalClientType === 'desktop' ? $prevDeskVer : '');
                 $finalDevId = $deviceId !== '' ? $deviceId : (is_array($existing) ? (string)($existing['device_id'] ?? '') : '');
                 $slotsJson = json_encode($slotsHit, JSON_UNESCAPED_SLASHES) ?: '[]';
+                $slots1hJson = json_encode($slotsHit1h, JSON_UNESCAPED_SLASHES) ?: '[]';
 
                 $up = $pdo->prepare(
                     'INSERT INTO live_activity (
                         activity_key, user_id, email, plan, reseller_id, reseller_name,
-                        ip, device_id, ext_version, first_seen_at, last_seen_at,
-                        active_day, active_minutes_today, cookie_fetches_1h, cookie_window_start,
-                        cookie_fetches_24h, slots_hit_json, endpoint_last
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        ip, device_id, ext_version, client_type, desktop_version,
+                        first_seen_at, last_seen_at, active_day, active_minutes_today,
+                        cookie_fetches_5m, cookie_5m_window_start, last_cookie_fetch_at, last_cookie_slot, rapid_burst_hits,
+                        cookie_fetches_1h, cookie_window_start, cookie_fetches_24h,
+                        slots_hit_json, slots_hit_1h_json, credits_used_today, endpoint_last
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     ON DUPLICATE KEY UPDATE
                         email = VALUES(email), plan = VALUES(plan),
                         reseller_id = VALUES(reseller_id), reseller_name = VALUES(reseller_name),
                         device_id = VALUES(device_id), ext_version = VALUES(ext_version),
+                        client_type = VALUES(client_type), desktop_version = VALUES(desktop_version),
                         first_seen_at = VALUES(first_seen_at), last_seen_at = VALUES(last_seen_at),
                         active_day = VALUES(active_day), active_minutes_today = VALUES(active_minutes_today),
+                        cookie_fetches_5m = VALUES(cookie_fetches_5m), cookie_5m_window_start = VALUES(cookie_5m_window_start),
+                        last_cookie_fetch_at = VALUES(last_cookie_fetch_at), last_cookie_slot = VALUES(last_cookie_slot),
+                        rapid_burst_hits = VALUES(rapid_burst_hits),
                         cookie_fetches_1h = VALUES(cookie_fetches_1h), cookie_window_start = VALUES(cookie_window_start),
-                        cookie_fetches_24h = VALUES(cookie_fetches_24h), slots_hit_json = VALUES(slots_hit_json),
-                        endpoint_last = VALUES(endpoint_last)'
+                        cookie_fetches_24h = VALUES(cookie_fetches_24h),
+                        slots_hit_json = VALUES(slots_hit_json), slots_hit_1h_json = VALUES(slots_hit_1h_json),
+                        credits_used_today = VALUES(credits_used_today), endpoint_last = VALUES(endpoint_last)'
                 );
                 $up->execute([
                     $activityKey, $uid, $email, $plan, $resellerId, $resellerName,
-                    $ip, $finalDevId, $finalExtVer, $firstSeen, $now,
-                    $todayPkt, $minutesToday, $cookie1h, $windowStart,
-                    $cookie24h, $slotsJson, $endpoint,
+                    $ip, $finalDevId, $finalExtVer, $finalClientType, $finalDeskVer,
+                    $firstSeen, $now, $todayPkt, $minutesToday,
+                    $cookie5m, $win5mStart, $lastFetchAt, $lastSlot, $rapidBurst,
+                    $cookie1h, $windowStart, $cookie24h,
+                    $slotsJson, $slots1hJson, $creditsToday, $endpoint,
                 ]);
 
                 if (mt_rand(1, 250) === 1) {
                     $pdo->prepare('DELETE FROM live_activity WHERE last_seen_at < ? LIMIT 300')->execute([$now - 48 * 3600]);
                 }
 
-                return ['cookieFetches1h' => $cookie1h, 'slotsHitCount' => count($slotsHit)];
+                return ['cookieFetches1h' => $cookie1h, 'cookieFetches5m' => $cookie5m, 'slotsHitCount' => count($slotsHit1h)];
             } catch (\Throwable $e) {
-                return ['cookieFetches1h' => 0, 'slotsHitCount' => 0];
+                return ['cookieFetches1h' => 0, 'cookieFetches5m' => 0, 'slotsHitCount' => 0];
             }
         }
 
@@ -192,17 +335,25 @@ public const ADMIN_PASSWORD = 'admin@123';
         $prevLast = $existing ? (int)($existing['last_seen_at'] ?? 0) : 0;
         $prevDay = $existing ? (string)($existing['active_day'] ?? '') : '';
         $prevSlots = ($existing && is_array($existing['slots_hit'] ?? null)) ? array_values(array_unique(array_map('intval', $existing['slots_hit']))) : [];
+        $prevSlots1h = ($existing && is_array($existing['slots_hit_1h'] ?? null)) ? array_values(array_unique(array_map('intval', $existing['slots_hit_1h']))) : [];
         $prevWindowStart = $existing ? (int)($existing['cookie_window_start'] ?? 0) : 0;
         $prevCookie1h = $existing ? (int)($existing['cookie_fetches_1h'] ?? 0) : 0;
+        $prevWin5mStart = $existing ? (int)($existing['cookie_5m_window_start'] ?? 0) : 0;
+        $prevCookie5m = $existing ? (int)($existing['cookie_fetches_5m'] ?? 0) : 0;
+        $prevLastFetchAt = $existing ? (int)($existing['last_cookie_fetch_at'] ?? 0) : 0;
+        $prevLastSlot = $existing ? (int)($existing['last_cookie_slot'] ?? 0) : 0;
+        $prevRapidBurst = $existing ? (int)($existing['rapid_burst_hits'] ?? 0) : 0;
+        $prevCreditsToday = $existing ? (int)($existing['credits_used_today'] ?? 0) : 0;
 
-        if (!$isCookieFetch && $existing && $prevDay === $todayPkt && ($now - $prevLast) < 60) {
-            return ['cookieFetches1h' => $prevCookie1h, 'slotsHitCount' => count($prevSlots)];
+        if (!$isCookieFetch && $creditsUsedDelta <= 0 && $existing && $prevDay === $todayPkt && ($now - $prevLast) < 45) {
+            return ['cookieFetches1h' => $prevCookie1h, 'cookieFetches5m' => $prevCookie5m, 'slotsHitCount' => count($prevSlots1h ?: $prevSlots)];
         }
 
         if ($prevDay !== $todayPkt) {
             $minutesToday = 1;
             $cookie24h = 0;
             $slotsHit = [];
+            $creditsToday = 0;
             $firstSeen = $now;
         } else {
             $gap = max(0, $now - $prevLast);
@@ -210,23 +361,62 @@ public const ADMIN_PASSWORD = 'admin@123';
             $minutesToday = ($gap >= 50 && $gap <= 600) ? ($prevMinutes + max(1, min(2, (int)round($gap / 60)))) : ($gap > 600 ? $prevMinutes + 1 : max(1, $prevMinutes));
             $cookie24h = (int)($existing['cookie_fetches_24h'] ?? 0);
             $slotsHit = $prevSlots;
+            $creditsToday = $prevCreditsToday;
             $firstSeen = (int)($existing['first_seen_at'] ?? $now);
+        }
+        if ($creditsUsedDelta > 0) {
+            $creditsToday += $creditsUsedDelta;
         }
         if ($prevWindowStart <= 0 || ($now - $prevWindowStart) >= 3600) {
             $windowStart = $now;
             $cookie1h = 0;
+            $slotsHit1h = [];
+            $rapidBurst = 0;
         } else {
             $windowStart = $prevWindowStart;
             $cookie1h = $prevCookie1h;
+            $slotsHit1h = $prevSlots1h;
+            $rapidBurst = $prevRapidBurst;
         }
+        if ($prevWin5mStart <= 0 || ($now - $prevWin5mStart) >= 300) {
+            $win5mStart = $now;
+            $cookie5m = 0;
+        } else {
+            $win5mStart = $prevWin5mStart;
+            $cookie5m = $prevCookie5m;
+        }
+        $lastFetchAt = $prevLastFetchAt;
+        $lastSlot = $prevLastSlot;
         if ($isCookieFetch) {
             $cookie1h++;
             $cookie24h++;
-            if ($slotNum >= 1 && $slotNum <= 15 && !in_array($slotNum, $slotsHit, true)) {
-                $slotsHit[] = $slotNum;
-                sort($slotsHit);
+            $cookie5m++;
+            if ($slotNum >= 1 && $slotNum <= 15) {
+                if (!in_array($slotNum, $slotsHit, true)) {
+                    $slotsHit[] = $slotNum;
+                    sort($slotsHit);
+                }
+                if (!in_array($slotNum, $slotsHit1h, true)) {
+                    $slotsHit1h[] = $slotNum;
+                    sort($slotsHit1h);
+                }
+            }
+            $fetchGap = $prevLastFetchAt > 0 ? ($now - $prevLastFetchAt) : 9999;
+            if ($slotNum >= 1 && $slotNum <= 10 && $prevLastSlot >= 1 && $prevLastSlot <= 10 && $slotNum !== $prevLastSlot && $fetchGap <= 8) {
+                $rapidBurst++;
+            } elseif ($fetchGap <= 2 && $cookie5m >= 6) {
+                $rapidBurst++;
+            }
+            $lastFetchAt = $now;
+            if ($slotNum > 0) {
+                $lastSlot = $slotNum;
             }
         }
+        $prevClientType = (string)($existing['client_type'] ?? '');
+        $finalClientType = ($clientType === 'desktop' || $clientType === 'extension')
+            ? $clientType
+            : ($prevClientType !== '' ? $prevClientType : $clientType);
+        $finalDeskVer = $desktopVer !== '' ? $desktopVer : ($finalClientType === 'desktop' ? (string)($existing['desktop_version'] ?? '') : '');
         $map[$activityKey] = [
             'activity_key' => $activityKey,
             'user_id' => $uid,
@@ -237,15 +427,25 @@ public const ADMIN_PASSWORD = 'admin@123';
             'ip' => $ip,
             'device_id' => $deviceId !== '' ? $deviceId : (string)($existing['device_id'] ?? ''),
             'ext_version' => $extVer !== '' ? $extVer : (string)($existing['ext_version'] ?? ''),
+            'client_type' => $finalClientType,
+            'desktop_version' => $finalDeskVer,
             'first_seen_at' => $firstSeen,
             'last_seen_at' => $now,
             'active_day' => $todayPkt,
             'active_minutes_today' => $minutesToday,
+            'cookie_fetches_5m' => $cookie5m,
+            'cookie_5m_window_start' => $win5mStart,
+            'last_cookie_fetch_at' => $lastFetchAt,
+            'last_cookie_slot' => $lastSlot,
+            'rapid_burst_hits' => $rapidBurst,
             'cookie_fetches_1h' => $cookie1h,
             'cookie_window_start' => $windowStart,
             'cookie_fetches_24h' => $cookie24h,
             'slots_hit' => $slotsHit,
             'slots_hit_json' => json_encode($slotsHit, JSON_UNESCAPED_SLASHES) ?: '[]',
+            'slots_hit_1h' => $slotsHit1h,
+            'slots_hit_1h_json' => json_encode($slotsHit1h, JSON_UNESCAPED_SLASHES) ?: '[]',
+            'credits_used_today' => $creditsToday,
             'endpoint_last' => $endpoint,
         ];
         $cutoff = $now - 48 * 3600;
@@ -255,7 +455,7 @@ public const ADMIN_PASSWORD = 'admin@123';
             }
         }
         @file_put_contents($file, json_encode($map, JSON_UNESCAPED_SLASHES), LOCK_EX);
-        return ['cookieFetches1h' => $cookie1h, 'slotsHitCount' => count($slotsHit)];
+        return ['cookieFetches1h' => $cookie1h, 'cookieFetches5m' => $cookie5m, 'slotsHitCount' => count($slotsHit1h)];
     }
 
     public static function readLiveActivityRows(int $sinceUnix = 0): array

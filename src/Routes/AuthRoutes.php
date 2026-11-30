@@ -715,8 +715,14 @@ final class AuthRoutes
             $fresh = Db::findUserByIdMysql($uid);
             $nextCredits = $fresh ? max(0, (int)($fresh['credits'] ?? 0)) : max(0, $current - $amount);
             $nextTotal = ($fresh && (int)($fresh['creditsTotal'] ?? 0) > 0) ? (int)$fresh['creditsTotal'] : $total;
+            $deductedAmt = min($current, $amount);
+            Helpers::recordLiveActivity($fresh ?: $user, [
+                'endpoint' => '/user/deduct-credits',
+                'isCookieFetch' => false,
+                'creditsUsedDelta' => $deductedAmt,
+            ]);
             Http::json([
-                'success' => true, 'deducted' => min($current, $amount),
+                'success' => true, 'deducted' => $deductedAmt,
                 'credits' => $nextCredits, 'creditsTotal' => $nextTotal,
             ]);
         }
@@ -751,9 +757,16 @@ final class AuthRoutes
         $users[$idx]['updatedAt'] = Db::isoNow();
         Db::writeUsers($users);
 
+        $deductedAmt = min($current, $amount);
+        Helpers::recordLiveActivity($users[$idx], [
+            'endpoint' => '/user/deduct-credits',
+            'isCookieFetch' => false,
+            'creditsUsedDelta' => $deductedAmt,
+        ]);
+
         Http::json([
             'success' => true,
-            'deducted' => min($current, $amount),
+            'deducted' => $deductedAmt,
             'credits' => $nextCredits,
             'creditsTotal' => $total,
         ]);
