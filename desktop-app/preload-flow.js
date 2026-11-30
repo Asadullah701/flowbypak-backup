@@ -7,6 +7,7 @@
 const { ipcRenderer, webFrame } = require('electron');
 const fs = require('fs');
 const path = require('path');
+const vm = require('vm');
 
 const HOST = (() => {
   try { return String(location.hostname || '').toLowerCase(); } catch (_) { return ''; }
@@ -206,16 +207,20 @@ if (IS_FLOW_HOST) {
       const src = readExtFile(f);
       if (!src) continue;
       try {
-        // Execute inside preload's ISOLATED world where globalThis.chrome === chromeShim
-        const runner = new Function('chrome', 'window', 'document', 'globalThis', src + `\n//# sourceURL=pakflow-mod://${f}`);
-        runner(chromeShim, window, document, globalThis);
+        // vm.runInThisContext compiles via V8 C++ (100% immune to Google Flow's page CSP)
+        // and IIFE prevents top-level const/let collisions across bundled scripts.
+        const fn = vm.runInThisContext(
+          `(function(chrome, window, document, globalThis){\n${src}\n})`,
+          { filename: `pakflow-mod://${f}` }
+        );
+        fn(chromeShim, window, document, globalThis);
         loadedCount++;
       } catch (err) {
         errors.push(`ISO:${f}:${err?.message || err}`);
       }
     }
     ipcRenderer.send('pakflow:mod-ui-status', {
-      ok: loadedCount > 0,
+      ok: loadedCount >= 10,
       host: HOST,
       loadedCount,
       errorCount: errors.length,

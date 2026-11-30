@@ -563,7 +563,9 @@ async function injectCookiesIntoSession(ses, cookiesArr) {
 // ── Create / Manage Native Flow WebContentsView ──
 function layoutFlowView() {
   if (!mainWindow || mainWindow.isDestroyed() || !flowView) return;
+  if (mainWindow.isMinimized()) return;
   const [w, h] = mainWindow.getContentSize();
+  if (w < 100 || h < 100) return;
   if (flowViewVisible && !uiModalOpen) {
     flowView.setBounds({ x: 0, y: TOPBAR_HEIGHT, width: Math.max(320, w), height: Math.max(200, h - TOPBAR_HEIGHT) });
   } else {
@@ -624,6 +626,7 @@ async function ensureFlowView(slotNum) {
       preload: path.join(__dirname, 'preload-flow.js'),
       contextIsolation: true,
       nodeIntegration: false,
+      nodeIntegrationInSubFrames: true,
       sandbox: false,
       devTools: IS_DEV,
       spellcheck: true,
@@ -822,18 +825,30 @@ function startBackgroundLoops() {
     } catch (_) {}
   }, 60000);
 
-  // 2) Lightweight /api/slots/version check every 45s (zero cookie download unless Admin refreshed cookies!)
+  // 2) Lightweight /api/slots/version check every 45s — silently updates RAM cookies ONLY, NEVER navigates away from active project!
   runtime.timers.cookieSync = setInterval(async () => {
-    if (!runtime.token || !flowView) return;
+    if (!runtime.token || !flowView || flowView.webContents.isDestroyed()) return;
     try {
       const vr = await apiFetch(`/api/slots/version?slot=${runtime.activeSlot}`);
       if (!vr.ok || !vr.data) return;
       const remoteVer = String(vr.data.version || '');
-      if (remoteVer && runtime.lastSlotsVersion && remoteVer !== runtime.lastSlotsVersion) {
+      if (!runtime.lastSlotsVersion) {
+        runtime.lastSlotsVersion = remoteVer;
+        return;
+      }
+      if (remoteVer && remoteVer !== runtime.lastSlotsVersion) {
         runtime.lastSlotsVersion = remoteVer;
         runtime.lastSlotEtag = '';
-        await launchSlot(runtime.activeSlot, { forceRefetch: true }).catch(() => {});
-        sendToUi('pakflow:toast', { text: `Server ${runtime.activeSlot} refreshed with fresh cookies!`, type: 'success' });
+        const cRes = await apiFetch(`/api/cookies/${runtime.activeSlot}?ext_v=2.0`);
+        if (cRes.ok && cRes.data && !cRes.data.flowLocked) {
+          const freshCookies = Array.isArray(cRes.data.cookies) ? cRes.data.cookies : (Array.isArray(cRes.data.data) ? cRes.data.data : []);
+          if (freshCookies.length > 0 && flowView && !flowView.webContents.isDestroyed()) {
+            await injectCookiesIntoSession(flowView.webContents.session, freshCookies);
+            const sapisidCookie = freshCookies.find((c) => c && (c.name === '__Secure-3PAPISID' || c.name === 'SAPISID' || c.name === '__Secure-1PAPISID') && c.value);
+            if (sapisidCookie) runtime.currentSapisid = String(sapisidCookie.value);
+            sendUserMaskToFlow();
+          }
+        }
       }
     } catch (_) {}
   }, 45000);
@@ -991,8 +1006,10 @@ function createMainWindow() {
   });
 
   mainWindow.on('resize', layoutFlowView);
-  mainWindow.on('maximize', layoutFlowView);
-  mainWindow.on('unmaximize', layoutFlowView);
+  mainWindow.on('maximize', () => { layoutFlowView(); setTimeout(layoutFlowView, 80); });
+  mainWindow.on('unmaximize', () => { layoutFlowView(); setTimeout(layoutFlowView, 80); });
+  mainWindow.on('restore', () => { layoutFlowView(); setTimeout(layoutFlowView, 120); setTimeout(layoutFlowView, 320); });
+  mainWindow.on('show', () => { layoutFlowView(); setTimeout(layoutFlowView, 80); });
 
   if (!IS_DEV) {
     mainWindow.webContents.on('before-input-event', (event, input) => {
