@@ -51,6 +51,20 @@ if (IS_FLOW_HOST) {
     }
   }
 
+  // 1b) Stamp SAPISID bridge attribute & sessionStorage cache immediately (before Google Flow boots!)
+  function syncSapisidEarly() {
+    try {
+      const raw = typeof storeCache.pf_flow_sapisid_str === 'string' ? storeCache.pf_flow_sapisid_str.trim() : '';
+      if (raw) {
+        if (document.documentElement) {
+          document.documentElement.setAttribute('data-pf-sapisid', raw);
+        }
+        try { sessionStorage.setItem('__pf_sapisid_cache', raw); } catch (_) {}
+      }
+    } catch (_) {}
+  }
+  syncSapisidEarly();
+
   // Receive live updates from main process (credits change, slot switch, user refresh)
   ipcRenderer.on('pakflow:ext-storage-push', (_e, patch) => {
     if (!patch || typeof patch !== 'object') return;
@@ -59,6 +73,9 @@ if (IS_FLOW_HOST) {
       const oldVal = storeCache[k];
       storeCache[k] = v;
       changes[k] = { oldValue: oldVal, newValue: v };
+    }
+    if (Object.prototype.hasOwnProperty.call(patch, 'pf_flow_sapisid_str')) {
+      syncSapisidEarly();
     }
     emitStorageChanges(changes);
   });
@@ -173,6 +190,9 @@ if (IS_FLOW_HOST) {
 
   // 4) Inject MAIN-world scripts immediately via webFrame.executeJavaScript (100% identical to manifest world: "MAIN")
   const mainWorldFiles = [];
+  if (HOST === 'flow.google.com' || HOST === 'labs.google' || HOST.endsWith('.labs.google')) {
+    mainWorldFiles.push('mobile-desktop-shim.js');
+  }
   if (HOST === 'flow.google.com') mainWorldFiles.push('flow-main.js');
   if (HOST === 'flow.google.com' || HOST === 'labs.google' || HOST.endsWith('.labs.google')) {
     mainWorldFiles.push('credit-tracker-main.js');
@@ -243,9 +263,11 @@ if (IS_FLOW_HOST) {
 
   // Run immediately if documentElement already exists, otherwise on earliest DOM event
   if (document.documentElement) {
+    syncSapisidEarly();
     injectCssSafe();
   }
   window.addEventListener('DOMContentLoaded', () => {
+    syncSapisidEarly();
     injectCssSafe();
     runIsolatedBundle();
   }, { once: true });

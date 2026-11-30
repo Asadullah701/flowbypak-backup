@@ -1,6 +1,6 @@
 {
   "name": "pakflow-desktop",
-  "version": "1.0.6",
+  "version": "1.0.7",
   "description": "PakFlow — Official High-Speed Desktop Studio for Google Flow AI",
   "author": "Flow by Pak",
   "main": "main.js",
