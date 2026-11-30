@@ -3004,31 +3004,33 @@ final class AdminRoutes
             $verdict = 'NORMAL';
             $verdictLabel = 'NORMAL USER';
 
-            if ($slotsCnt >= 7) {
+            // Normal users frequently switch between servers when a slot is busy —
+            // server switching alone with normal pull volume is NOT cookie theft!
+            if ($slotsCnt >= 6 && $c1h >= 60) {
+                $score += 75;
+                $reasons[] = "Bulk scraped {$slotsCnt} servers at {$c1h} pulls/1h (#" . implode(', #', $slotsList) . ')';
+            } elseif ($slotsCnt >= 5 && $isBlankExt && $c1h >= 25) {
                 $score += 70;
-                $reasons[] = "Scraped {$slotsCnt} servers (#" . implode(', #', $slotsList) . ')';
-            } elseif ($slotsCnt >= 5 && ($isBlankExt || $c1h >= 80)) {
-                $score += 65;
-                $reasons[] = "Scraped {$slotsCnt} servers (#" . implode(', #', $slotsList) . ')';
-            } elseif ($slotsCnt >= 5) {
-                $score += 30;
-                $reasons[] = "Switched {$slotsCnt} servers today (#" . implode(', #', $slotsList) . ')';
+                $reasons[] = "No-ext script scraped {$slotsCnt} servers ({$c1h}/1h)";
+            } elseif ($slotsCnt >= 4 && $c1h >= 50) {
+                $score += 35;
+                $reasons[] = "High multi-server rate: {$slotsCnt} servers · {$c1h} pulls/1h";
             }
 
             if ($c1h >= 180) {
-                $score += 65;
+                $score += 70;
                 $reasons[] = "Extreme bot flood: {$c1h} pulls/1h";
             } elseif ($isOldSpoofExt && $c1h >= 40) {
-                $score += 55;
+                $score += 65;
                 $reasons[] = "Old/spoofed ext v{$extVer} bot ({$c1h} pulls/1h)";
-            } elseif ($c1h >= 120 && $slotsCnt >= 2) {
-                $score += 45;
-                $reasons[] = "Heavy multi-slot polling ({$c1h} pulls/1h)";
+            } elseif ($c1h >= 120 && $slotsCnt >= 3) {
+                $score += 65;
+                $reasons[] = "Rapid multi-slot harvest ({$c1h} pulls/1h across {$slotsCnt} servers)";
             }
 
-            if ($isBlankExt && ($slotsCnt >= 4 || $c1h >= 120)) {
-                $score += 45;
-                $reasons[] = 'No extension header (custom script)';
+            if ($isBlankExt && $c1h >= 30) {
+                $score += 40;
+                $reasons[] = "No extension header ({$c1h} pulls/1h)";
             }
 
             if ($isModdedExt) {
@@ -3046,19 +3048,22 @@ final class AdminRoutes
                 $reasons[] = "Switched {$ipCnt} IPs today";
             }
 
-            if ($minToday >= 360) {
-                $score += 35;
+            if ($minToday >= 360 && $c1h >= 40) {
+                $score += 30;
                 $reasons[] = 'Always-on ' . round($minToday / 60, 1) . 'h today';
-            } elseif ($minToday >= 240 && $slotsCnt >= 4) {
-                $score += 20;
-                $reasons[] = 'Long session ' . round($minToday / 60, 1) . 'h today';
             }
 
-            if ($slotsCnt >= 7 || ($slotsCnt >= 5 && ($isBlankExt || $c1h >= 80)) || ($slotsCnt >= 4 && $isBlankExt && $c1h >= 40)) {
+            $isThief = ($slotsCnt >= 6 && $c1h >= 60)
+                || ($slotsCnt >= 5 && $isBlankExt && $c1h >= 25)
+                || ($slotsCnt >= 4 && $isBlankExt && $c1h >= 40)
+                || ($c1h >= 120 && $slotsCnt >= 3);
+            $isBot = ($c1h >= 180) || ($isOldSpoofExt && $c1h >= 40);
+
+            if ($isThief) {
                 $verdict = 'THIEF';
                 $verdictLabel = 'COOKIE THIEF';
                 $confirmedThievesIds[$uid] = true;
-            } elseif ($c1h >= 180 || ($isOldSpoofExt && $c1h >= 40)) {
+            } elseif ($isBot) {
                 $verdict = 'BOT';
                 $verdictLabel = 'BOT FLOOD';
                 $confirmedThievesIds[$uid] = true;
@@ -3070,7 +3075,7 @@ final class AdminRoutes
                     $verdictLabel = 'SAME IP (' . $sharedCnt . ')';
                 } elseif ($ipCnt >= 3) {
                     $verdictLabel = 'MULTI-IP (' . $ipCnt . ')';
-                } elseif ($minToday >= 360) {
+                } elseif ($minToday >= 360 && $c1h >= 40) {
                     $verdictLabel = '24/7 ALWAYS-ON';
                 } else {
                     $verdictLabel = 'WATCHLIST';
@@ -3078,14 +3083,18 @@ final class AdminRoutes
                 $suspiciousIds[$uid] = true;
             } else {
                 $verdict = 'NORMAL';
-                $verdictLabel = $isBlankExt && $c1h > 0 ? 'NORMAL (OLD EXT)' : 'NORMAL USER';
+                $verdictLabel = $slotsCnt >= 3 ? 'NORMAL (SWITCHED)' : ($isBlankExt && $c1h > 0 ? 'NORMAL (OLD EXT)' : 'NORMAL USER');
             }
 
             $primaryReason = !empty($reasons)
                 ? implode(' · ', array_slice($reasons, 0, 2))
                 : ($slotsCnt <= 1
                     ? ('1 server · ' . ($extVer !== '' ? "ext v{$extVer}" : 'single slot'))
-                    : ("{$slotsCnt} servers · " . ($extVer !== '' ? "ext v{$extVer}" : 'normal')));
+                    : ("Switched {$slotsCnt} servers · " . ($extVer !== '' ? "ext v{$extVer}" : 'normal')));
+
+            $uObjFull = $usersById[$uid] ?? null;
+            $uSnap = ($uObjFull && is_array($uObjFull['suspensionSnapshot'] ?? null)) ? $uObjFull['suspensionSnapshot'] : null;
+            $isSuspRow = ($agg['status'] === 'suspended');
 
             $userVerdictMap[$uid] = [
                 'verdict' => $verdict,
@@ -3093,14 +3102,16 @@ final class AdminRoutes
                 'verdictReason' => $primaryReason,
                 'riskScore' => $score,
                 'reasons' => $reasons,
+                'suspensionSnapshot' => $uSnap,
             ];
 
-            if ($verdict !== 'NORMAL') {
+            if ($verdict !== 'NORMAL' || $isSuspRow) {
                 $harvesterSuspects[] = [
                     'userId' => $uid,
                     'email' => $agg['email'],
                     'plan' => $agg['plan'],
                     'status' => $agg['status'],
+                    'isSuspended' => $isSuspRow,
                     'maxDevices' => $agg['maxDevices'],
                     'resellerId' => $agg['resellerId'],
                     'resellerName' => $agg['resellerName'],
@@ -3115,33 +3126,149 @@ final class AdminRoutes
                     'lastSeenAt' => $agg['lastSeenAt'],
                     'lastSeenAgoSec' => max(0, $now - (int)$agg['lastSeenAt']),
                     'riskScore' => $score,
-                    'riskLevel' => ($verdict === 'THIEF' || $verdict === 'BOT') ? 'CRITICAL' : ($score >= 45 ? 'HIGH' : 'MEDIUM'),
+                    'riskLevel' => ($verdict === 'THIEF' || $verdict === 'BOT' || $isSuspRow) ? 'CRITICAL' : ($score >= 45 ? 'HIGH' : 'MEDIUM'),
                     'verdict' => $verdict,
-                    'verdictLabel' => $verdictLabel,
+                    'verdictLabel' => $isSuspRow && $verdict === 'NORMAL' ? 'SUSPENDED' : $verdictLabel,
                     'verdictReason' => $primaryReason,
                     'reasons' => $reasons,
+                    'suspensionSnapshot' => $uSnap,
                 ];
             }
         }
+
+        // Also include ALL suspended users even if they went offline >24h ago so their frozen history ALWAYS stays at the top!
+        $suspectIdsSeen = [];
+        foreach ($harvesterSuspects as $hs) {
+            $suspectIdsSeen[(int)$hs['userId']] = true;
+        }
+        $liveIdsSeen = [];
+        foreach ($liveActiveTable as $lt) {
+            $liveIdsSeen[(int)$lt['userId']] = true;
+        }
+
+        foreach ($users as $u) {
+            if (!is_array($u) || !isset($u['id'])) {
+                continue;
+            }
+            $stLow = strtolower((string)($u['status'] ?? 'active'));
+            $isSusp = ($stLow === 'suspended' || !empty($u['isLocked']));
+            if (!$isSusp) {
+                continue;
+            }
+            $uid = (int)$u['id'];
+            $snap = is_array($u['suspensionSnapshot'] ?? null) ? $u['suspensionSnapshot'] : null;
+            $hasRes = isset($u['resellerId']) && $u['resellerId'] !== null && $u['resellerId'] !== '';
+            $rid = $hasRes ? (int)$u['resellerId'] : null;
+            $rName = $rid !== null && isset($resellersById[$rid])
+                ? (string)($resellersById[$rid]['name'] ?? '')
+                : ((string)($u['resellerName'] ?? '') ?: ($rid !== null ? "Reseller #$rid" : 'Direct / Admin'));
+            $snapC1h = (int)($snap['cookieFetches1h'] ?? 0);
+            $snapC24h = (int)($snap['cookieFetches24h'] ?? 0);
+            $snapSlots = is_array($snap['slotsHit'] ?? null) ? array_values(array_map('intval', $snap['slotsHit'])) : [];
+            $snapIps = is_array($snap['ips'] ?? null) ? array_values($snap['ips']) : (!empty($snap['lastIp']) ? [(string)$snap['lastIp']] : []);
+            $snapExt = (string)($snap['extVersion'] ?? '');
+            $snapMin = (int)($snap['activeMinutesToday'] ?? 0);
+            $snapTs = (int)($snap['suspendedAtTs'] ?? (!empty($u['updatedAt']) ? (strtotime((string)$u['updatedAt']) ?: 0) : 0));
+            $snapReason = trim((string)($snap['reason'] ?? 'Suspended by admin'));
+
+            if (!isset($suspectIdsSeen[$uid])) {
+                $suspectIdsSeen[$uid] = true;
+                $harvesterSuspects[] = [
+                    'userId' => $uid,
+                    'email' => (string)($u['email'] ?? ''),
+                    'plan' => (string)($u['plan'] ?? 'pro'),
+                    'status' => 'suspended',
+                    'isSuspended' => true,
+                    'maxDevices' => max(1, (int)($u['maxDevices'] ?? 1)),
+                    'resellerId' => $rid,
+                    'resellerName' => $rName,
+                    'ips' => $snapIps,
+                    'ipCount' => count($snapIps),
+                    'deviceCount' => 0,
+                    'activeMinutesToday' => $snapMin,
+                    'cookieFetches1h' => $snapC1h,
+                    'cookieFetches24h' => $snapC24h,
+                    'slotsHit' => $snapSlots,
+                    'extVersion' => $snapExt,
+                    'lastSeenAt' => $snapTs,
+                    'lastSeenAgoSec' => $snapTs > 0 ? max(0, $now - $snapTs) : 0,
+                    'riskScore' => 100,
+                    'riskLevel' => 'CRITICAL',
+                    'verdict' => 'SUSPENDED',
+                    'verdictLabel' => 'SUSPENDED',
+                    'verdictReason' => $snapReason,
+                    'reasons' => [$snapReason],
+                    'suspensionSnapshot' => $snap,
+                ];
+            }
+            if (!isset($liveIdsSeen[$uid])) {
+                $liveIdsSeen[$uid] = true;
+                $liveActiveTable[] = [
+                    'userId' => $uid,
+                    'email' => (string)($u['email'] ?? ''),
+                    'plan' => (string)($u['plan'] ?? 'pro'),
+                    'status' => 'suspended',
+                    'isSuspended' => true,
+                    'maxDevices' => max(1, (int)($u['maxDevices'] ?? 1)),
+                    'resellerId' => $rid,
+                    'resellerName' => $rName,
+                    'ip' => $snapIps[0] ?? '—',
+                    'deviceId' => '',
+                    'extVersion' => $snapExt,
+                    'activeMinutesToday' => $snapMin,
+                    'cookieFetches1h' => $snapC1h,
+                    'cookieFetches24h' => $snapC24h,
+                    'slotsHit' => $snapSlots,
+                    'endpointLast' => '',
+                    'lastSeenAt' => $snapTs,
+                    'lastSeenAgoSec' => $snapTs > 0 ? max(0, $now - $snapTs) : 0,
+                    'verdict' => 'SUSPENDED',
+                    'verdictLabel' => 'SUSPENDED',
+                    'verdictReason' => $snapReason,
+                    'riskScore' => 100,
+                    'suspensionSnapshot' => $snap,
+                ];
+            }
+        }
+
+        // ALWAYS sort Suspended users to the VERY TOP (newest suspended first), then Thieves/Bots, Watchlist, Normal!
         usort($harvesterSuspects, static function (array $a, array $b): int {
-            $rank = ['THIEF' => 3, 'BOT' => 3, 'SUSPICIOUS' => 2, 'NORMAL' => 1];
+            $sa = !empty($a['isSuspended']) || strtolower((string)($a['status'] ?? '')) === 'suspended' ? 1 : 0;
+            $sb = !empty($b['isSuspended']) || strtolower((string)($b['status'] ?? '')) === 'suspended' ? 1 : 0;
+            if ($sb !== $sa) return $sb <=> $sa;
+            if ($sa === 1 && $sb === 1) {
+                $ta = (int)($a['suspensionSnapshot']['suspendedAtTs'] ?? ($a['lastSeenAt'] ?? 0));
+                $tb = (int)($b['suspensionSnapshot']['suspendedAtTs'] ?? ($b['lastSeenAt'] ?? 0));
+                if ($tb !== $ta) return $tb <=> $ta;
+            }
+            $rank = ['THIEF' => 3, 'BOT' => 3, 'SUSPICIOUS' => 2, 'SUSPENDED' => 2, 'NORMAL' => 1];
             $ra = $rank[$a['verdict'] ?? 'NORMAL'] ?? 1;
             $rb = $rank[$b['verdict'] ?? 'NORMAL'] ?? 1;
             if ($rb !== $ra) return $rb <=> $ra;
             return ((int)$b['riskScore']) <=> ((int)$a['riskScore']);
         });
-        $harvesterSuspects = array_slice($harvesterSuspects, 0, 80);
+        $harvesterSuspects = array_slice($harvesterSuspects, 0, 150);
 
-        // Enrich liveActiveTable & multiAccountIps with exact verdicts
+        // Enrich liveActiveTable & multiAccountIps with exact verdicts + suspensionSnapshot
         foreach ($liveActiveTable as $li => $lt) {
-            $vInfo = $userVerdictMap[(int)$lt['userId']] ?? [
-                'verdict' => 'NORMAL', 'verdictLabel' => 'NORMAL USER', 'verdictReason' => 'Normal activity', 'riskScore' => 0, 'reasons' => [],
-            ];
-            $liveActiveTable[$li]['verdict'] = $vInfo['verdict'];
-            $liveActiveTable[$li]['verdictLabel'] = $vInfo['verdictLabel'];
-            $liveActiveTable[$li]['verdictReason'] = $vInfo['verdictReason'];
-            $liveActiveTable[$li]['riskScore'] = $vInfo['riskScore'];
+            if (!isset($lt['verdict'])) {
+                $vInfo = $userVerdictMap[(int)$lt['userId']] ?? [
+                    'verdict' => 'NORMAL', 'verdictLabel' => 'NORMAL USER', 'verdictReason' => 'Normal activity', 'riskScore' => 0, 'reasons' => [], 'suspensionSnapshot' => null,
+                ];
+                $liveActiveTable[$li]['verdict'] = $vInfo['verdict'];
+                $liveActiveTable[$li]['verdictLabel'] = $vInfo['verdictLabel'];
+                $liveActiveTable[$li]['verdictReason'] = $vInfo['verdictReason'];
+                $liveActiveTable[$li]['riskScore'] = $vInfo['riskScore'];
+                $liveActiveTable[$li]['suspensionSnapshot'] = $vInfo['suspensionSnapshot'];
+                $liveActiveTable[$li]['isSuspended'] = (strtolower((string)($lt['status'] ?? '')) === 'suspended');
+            }
         }
+        usort($liveActiveTable, static function (array $a, array $b): int {
+            $sa = !empty($a['isSuspended']) || strtolower((string)($a['status'] ?? '')) === 'suspended' ? 1 : 0;
+            $sb = !empty($b['isSuspended']) || strtolower((string)($b['status'] ?? '')) === 'suspended' ? 1 : 0;
+            if ($sb !== $sa) return $sb <=> $sa;
+            return ((int)($b['lastSeenAt'] ?? 0)) <=> ((int)($a['lastSeenAt'] ?? 0));
+        });
         foreach ($multiAccountIps as $ci => $cl) {
             foreach ($cl['accounts'] as $ai => $acc) {
                 $vInfo = $userVerdictMap[(int)$acc['userId']] ?? [
@@ -3190,6 +3317,81 @@ final class AdminRoutes
         ]);
     }
 
+    private static function captureUserSuspensionSnapshot(int $userId, string $reason = ''): array
+    {
+        $now = time();
+        $pktOffset = 5 * 3600;
+        $todayPkt = gmdate('Y-m-d', $now + $pktOffset);
+        $rows = Helpers::readLiveActivityRows($now - 24 * 3600);
+        $ips = [];
+        $slots = [];
+        $c1h = 0;
+        $c24h = 0;
+        $minToday = 0;
+        $extVer = '';
+        $lastSeen = 0;
+        foreach ($rows as $row) {
+            if ((int)($row['user_id'] ?? 0) !== $userId) {
+                continue;
+            }
+            $ip = trim((string)($row['ip'] ?? ''));
+            if ($ip !== '') {
+                $ips[$ip] = true;
+            }
+            $ls = (int)($row['last_seen_at'] ?? 0);
+            if ($ls > $lastSeen) {
+                $lastSeen = $ls;
+                if (!empty($row['ext_version'])) {
+                    $extVer = trim((string)$row['ext_version']);
+                }
+            }
+            $slotsHit = [];
+            if (!empty($row['slots_hit_json'])) {
+                $dec = json_decode((string)$row['slots_hit_json'], true);
+                if (is_array($dec)) {
+                    $slotsHit = $dec;
+                }
+            } elseif (is_array($row['slots_hit'] ?? null)) {
+                $slotsHit = $row['slots_hit'];
+            }
+            foreach ($slotsHit as $sn) {
+                $snInt = (int)$sn;
+                if ($snInt > 0) {
+                    $slots[$snInt] = true;
+                }
+            }
+            $cWin = (int)($row['cookie_window_start'] ?? 0);
+            if ($cWin > 0 && ($now - $cWin) < 3600) {
+                $c1h += (int)($row['cookie_fetches_1h'] ?? 0);
+            }
+            if ((string)($row['active_day'] ?? '') === $todayPkt) {
+                $c24h += (int)($row['cookie_fetches_24h'] ?? 0);
+                $minToday += (int)($row['active_minutes_today'] ?? 0);
+            }
+        }
+        $slotList = array_map('intval', array_keys($slots));
+        sort($slotList);
+        $ipList = array_keys($ips);
+        $cleanReason = trim($reason) !== ''
+            ? mb_substr(trim($reason), 0, 220)
+            : ($c1h > 0
+                ? "Suspended at {$c1h} cookie pulls/hr · " . count($slotList) . ' server(s)'
+                : 'Suspended by admin');
+        return [
+            'suspendedAt' => Db::isoNow(),
+            'suspendedAtTs' => $now,
+            'cookieFetches1h' => $c1h,
+            'cookieFetches24h' => $c24h,
+            'slotsHit' => $slotList,
+            'slotsCount' => count($slotList),
+            'activeMinutesToday' => $minToday,
+            'ips' => $ipList,
+            'lastIp' => $ipList[0] ?? '',
+            'extVersion' => $extVer,
+            'reason' => $cleanReason,
+        ];
+    }
+
     private static function adminReportsSuspendUser(): void
     {
         $body = Http::body();
@@ -3220,10 +3422,16 @@ final class AdminRoutes
             $user['status'] = 'active';
             $user['isLocked'] = false;
         } else {
+            $reason = trim((string)($body['reason'] ?? ''));
+            $snap = self::captureUserSuspensionSnapshot($userId, $reason);
             $user['status'] = 'suspended';
             $user['isLocked'] = true;
             $user['sessionVersion'] = ((int)($user['sessionVersion'] ?? 1)) + 1;
             $user['activeDeviceSessions'] = [];
+            $user['suspensionSnapshot'] = $snap;
+            $hist = is_array($user['suspensionHistory'] ?? null) ? $user['suspensionHistory'] : [];
+            array_unshift($hist, $snap);
+            $user['suspensionHistory'] = array_slice($hist, 0, 5);
         }
         $user['updatedAt'] = Db::isoNow();
         if ($useMysqlFast) {
@@ -3239,9 +3447,10 @@ final class AdminRoutes
             'success' => true,
             'message' => $action === 'unsuspend'
                 ? "Account {$user['email']} re-activated."
-                : "Account {$user['email']} suspended & logged out on all devices.",
+                : "Account {$user['email']} suspended & history snapshot saved ({$user['suspensionSnapshot']['cookieFetches1h']} pulls/hr).",
             'userId' => $userId,
             'status' => $user['status'],
+            'suspensionSnapshot' => $user['suspensionSnapshot'] ?? null,
         ]);
     }
 
@@ -3314,10 +3523,15 @@ final class AdminRoutes
                 if (!$u) {
                     continue;
                 }
+                $snap = self::captureUserSuspensionSnapshot($uid, "Same-IP cluster suspend (IP {$ip})");
                 $u['status'] = 'suspended';
                 $u['isLocked'] = true;
                 $u['sessionVersion'] = ((int)($u['sessionVersion'] ?? 1)) + 1;
                 $u['activeDeviceSessions'] = [];
+                $u['suspensionSnapshot'] = $snap;
+                $hist = is_array($u['suspensionHistory'] ?? null) ? $u['suspensionHistory'] : [];
+                array_unshift($hist, $snap);
+                $u['suspensionHistory'] = array_slice($hist, 0, 5);
                 $u['updatedAt'] = Db::isoNow();
                 Db::upsertSingleUser($u);
                 Helpers::purgeActiveClientSessionsForUser($u['id'], (string)($u['email'] ?? ''));
@@ -3328,10 +3542,15 @@ final class AdminRoutes
             $changed = false;
             foreach ($users as $i => $u) {
                 if (isset($targetUserIds[(int)($u['id'] ?? 0)])) {
+                    $snap = self::captureUserSuspensionSnapshot((int)$u['id'], "Same-IP cluster suspend (IP {$ip})");
                     $users[$i]['status'] = 'suspended';
                     $users[$i]['isLocked'] = true;
                     $users[$i]['sessionVersion'] = ((int)($u['sessionVersion'] ?? 1)) + 1;
                     $users[$i]['activeDeviceSessions'] = [];
+                    $users[$i]['suspensionSnapshot'] = $snap;
+                    $hist = is_array($u['suspensionHistory'] ?? null) ? $u['suspensionHistory'] : [];
+                    array_unshift($hist, $snap);
+                    $users[$i]['suspensionHistory'] = array_slice($hist, 0, 5);
                     $users[$i]['updatedAt'] = Db::isoNow();
                     Helpers::purgeActiveClientSessionsForUser($u['id'], (string)($u['email'] ?? ''));
                     $suspendedEmails[] = (string)($u['email'] ?? '');

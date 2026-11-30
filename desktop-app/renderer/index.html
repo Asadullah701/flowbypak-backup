@@ -139,6 +139,49 @@
     </div>
   </div>
 
+  <!-- IN-APP UPDATES & VERSION CONTROL POPUP MODAL -->
+  <div id="updateModal" class="modal-backdrop hidden">
+    <div class="modal-card" style="max-width:460px;">
+      <div class="modal-head">
+        <div>
+          <h2 id="updateModalTitle">App Updates &amp; Version Control</h2>
+          <p id="updateModalSub">Current version: <strong id="updCurVer">v1.0.9</strong></p>
+        </div>
+        <button id="closeUpdateModalBtn" type="button" class="icon-btn">✕</button>
+      </div>
+
+      <div class="modal-body" style="display:flex;flex-direction:column;gap:12px;">
+        <div id="updStatusCard" class="toggle-row" style="flex-direction:column;align-items:stretch;gap:8px;">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+            <strong id="updStatusHeading" style="font-size:13px;">You are up to date</strong>
+            <span id="updStatusPill" class="pill pill-purple">v1.0.9</span>
+          </div>
+          <span id="updStatusMsg" style="font-size:12px;color:var(--muted);">PakFlow checks automatically for fast in-app hot-patches &amp; delta updates (no uninstall needed).</span>
+          <div id="updProgressWrap" class="hidden" style="width:100%;height:7px;border-radius:999px;background:rgba(255,255,255,0.1);overflow:hidden;">
+            <div id="updProgressBar" style="width:0%;height:100%;background:linear-gradient(90deg,#8b5cf6,#10b981);transition:width .25s ease;"></div>
+          </div>
+        </div>
+
+        <label class="toggle-row" style="cursor:pointer;">
+          <div>
+            <strong>Auto-Update (Recommended)</strong>
+            <span>Automatically download new updates in the background. Turn OFF to update manually.</span>
+          </div>
+          <input id="autoUpdateToggle" type="checkbox" class="toggle-cb" checked />
+        </label>
+      </div>
+
+      <div class="modal-foot">
+        <button id="updCheckBtn" type="button" class="btn-secondary">Check Now</button>
+        <div style="display:flex;gap:8px;">
+          <button id="updDownloadBtn" type="button" class="btn-primary-sm hidden">Download Update</button>
+          <button id="updRestartBtn" type="button" class="btn-primary-sm hidden" style="background:linear-gradient(135deg,#10b981,#059669);">Restart &amp; Apply (3s)</button>
+          <button id="updLaterBtn" type="button" class="btn-ghost-sm">Later</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <!-- TOAST -->
   <div id="toast" class="toast hidden"></div>
 

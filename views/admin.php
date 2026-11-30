@@ -1356,14 +1356,15 @@
           <!-- Easy Color-Coded Reading Guide -->
           <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 14px;margin-bottom:14px;border-radius:12px;background:rgba(255,255,255,0.025);border:1px solid var(--border);font-size:12px;">
             <strong style="color:var(--text-primary);">Quick Guide:</strong>
-            <span style="display:inline-flex;align-items:center;gap:6px;"><span class="badge badge-rose">THIEF / BOT</span> <span style="color:var(--text-muted);">5+ servers scraped, 180+ pulls/hr, or fake v1.5 bot → <strong>Suspend</strong></span></span>
-            <span style="display:inline-flex;align-items:center;gap:6px;"><span class="badge badge-amber">WATCHLIST</span> <span style="color:var(--text-muted);">Same IP (2+), modded ext v1.9.4, or 3+ IPs → <strong>Check</strong></span></span>
-            <span style="display:inline-flex;align-items:center;gap:6px;"><span class="badge badge-emerald">NORMAL USER</span> <span style="color:var(--text-muted);">1–3 servers (even heavy work up to ~110/hr on 1 slot) → <strong>Genuine (Safe)</strong></span></span>
+            <span style="display:inline-flex;align-items:center;gap:6px;"><span class="badge badge-rose">SUSPENDED (TOP)</span> <span style="color:var(--text-muted);">Always pinned on top with frozen cookie/hr history</span></span>
+            <span style="display:inline-flex;align-items:center;gap:6px;"><span class="badge badge-rose">THIEF / BOT</span> <span style="color:var(--text-muted);">60+/hr across 6+ servers, 180+/hr flood, or script bot</span></span>
+            <span style="display:inline-flex;align-items:center;gap:6px;"><span class="badge badge-amber">WATCHLIST</span> <span style="color:var(--text-muted);">Same IP (2+), 3+ IPs, or 50+/hr multi-slot</span></span>
+            <span style="display:inline-flex;align-items:center;gap:6px;"><span class="badge badge-emerald">NORMAL</span> <span style="color:var(--text-muted);">Normal server switching when busy is safe &amp; not flagged</span></span>
           </div>
 
           <!-- Reports Subtabs -->
           <div id="reportsSubtabs" class="subtabs" style="margin-bottom:14px;">
-            <button type="button" class="subtab-btn active" data-reptab="radar">Thieves, Bots &amp; Same-IP Radar</button>
+            <button type="button" class="subtab-btn active" data-reptab="radar">Thieves, Bots &amp; Suspended History</button>
             <button type="button" class="subtab-btn" data-reptab="live">Live Online Users</button>
             <button type="button" class="subtab-btn" data-reptab="daily">Daily Reports (New / Expired)</button>
             <button type="button" class="subtab-btn" data-reptab="devices">Reseller Device Audit</button>
@@ -1372,20 +1373,44 @@
           <!-- SUBTAB 1: THIEVES, BOTS & SAME-IP RADAR -->
           <div id="reptab-radar" class="reptab-pane">
             <div class="card" style="margin-bottom:16px;border-color:rgba(239,68,68,0.42);">
-              <div class="card-head">
+              <div class="card-head" style="margin-bottom:10px;">
                 <div>
-                  <h3 class="card-title" style="color:#fca5a5;">1. Confirmed Cookie Thieves, Bots &amp; Watchlist</h3>
-                  <p class="card-desc">Automatically ranked worst-first. Normal 1-server paying users are excluded here so you only see real threats.</p>
+                  <h3 class="card-title" style="color:#fca5a5;">1. Suspended History, Confirmed Cookie Thieves &amp; Watchlist</h3>
+                  <p class="card-desc">Suspended accounts stay pinned at the top with their frozen cookie-pulls/hr snapshot saved at suspension time.</p>
                 </div>
+                <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                  <select id="repHarvMinPulls" class="select" style="width:auto;min-width:118px;">
+                    <option value="0" selected>Pulls: Any</option>
+                    <option value="20">20+ pulls/1h</option>
+                    <option value="50">50+ pulls/1h</option>
+                    <option value="100">100+ pulls/1h</option>
+                  </select>
+                  <select id="repHarvSortSelect" class="select" style="width:auto;min-width:154px;">
+                    <option value="suspended_first" selected>Sort: Suspended First</option>
+                    <option value="pulls">Sort: Highest Pulls/1h</option>
+                    <option value="slots">Sort: Most Servers</option>
+                    <option value="latest">Sort: Most Recent</option>
+                  </select>
+                  <div class="search-box" style="max-width:220px;">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+                    <input id="repHarvSearchInput" class="input" type="search" placeholder="Email, IP, reseller..." />
+                  </div>
+                </div>
+              </div>
+              <div id="repHarvFilterPills" style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:12px;">
+                <button type="button" class="btn btn-primary btn-xs" data-harv-filter="all">All (0)</button>
+                <button type="button" class="btn btn-ghost btn-xs" data-harv-filter="suspended" style="border-color:rgba(244,63,94,0.55);color:#fda4af;">Suspended (0)</button>
+                <button type="button" class="btn btn-ghost btn-xs" data-harv-filter="threats" style="border-color:rgba(239,68,68,0.45);color:#fca5a5;">Thieves &amp; Bots (0)</button>
+                <button type="button" class="btn btn-ghost btn-xs" data-harv-filter="suspicious" style="border-color:rgba(245,158,11,0.45);color:#fcd34d;">Watchlist (0)</button>
               </div>
               <div class="table-wrap">
                 <table>
                   <thead>
                     <tr>
                       <th>Account &amp; Origin</th>
-                      <th>Verdict &amp; Why Flagged</th>
-                      <th>Servers Scraped</th>
-                      <th>Cookie Pulls &amp; Online</th>
+                      <th>Verdict &amp; Frozen Suspension History</th>
+                      <th>Servers Touched</th>
+                      <th>Cookie Pulls/1h &amp; Online</th>
                       <th>IP &amp; Ext</th>
                       <th>Actions</th>
                     </tr>
@@ -1415,23 +1440,36 @@
             <div class="card">
               <div class="card-head" style="margin-bottom:10px;">
                 <div>
-                  <h3 class="card-title">Active Sessions Right Now</h3>
-                  <p class="card-desc">Color-coded by verdict so you can tell confirmed thieves/bots apart from normal customers in 1 glance.</p>
+                  <h3 class="card-title">Active Sessions &amp; Suspended Monitor</h3>
+                  <p class="card-desc">Suspended users pinned at top with their saved pull rate; server-switching customers are clearly separated from real scrapers.</p>
                 </div>
                 <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-                  <select id="repLiveSortSelect" class="select" style="width:auto;min-width:142px;">
-                    <option value="threats" selected>Sort: Threats First</option>
+                  <select id="repLiveSourceFilter" class="select" style="width:auto;min-width:120px;">
+                    <option value="all" selected>Source: All</option>
+                    <option value="direct">Direct / Admin</option>
+                    <option value="reseller">Reseller</option>
+                  </select>
+                  <select id="repLiveMinPulls" class="select" style="width:auto;min-width:118px;">
+                    <option value="0" selected>Pulls: Any</option>
+                    <option value="10">10+ pulls/1h</option>
+                    <option value="25">25+ pulls/1h</option>
+                    <option value="50">50+ pulls/1h</option>
+                  </select>
+                  <select id="repLiveSortSelect" class="select" style="width:auto;min-width:152px;">
+                    <option value="threats" selected>Sort: Suspended + Threats</option>
                     <option value="latest">Sort: Latest Active</option>
                     <option value="pulls">Sort: Highest Pulls/1h</option>
+                    <option value="slots">Sort: Most Servers</option>
                   </select>
-                  <div class="search-box" style="max-width:240px;">
+                  <div class="search-box" style="max-width:220px;">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
                     <input id="repLiveSearchInput" class="input" type="search" placeholder="Email, IP or reseller..." />
                   </div>
                 </div>
               </div>
               <div id="repLiveFilterPills" style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:12px;">
-                <button type="button" class="btn btn-primary btn-xs" data-live-filter="all">All Live (0)</button>
+                <button type="button" class="btn btn-primary btn-xs" data-live-filter="all">All (0)</button>
+                <button type="button" class="btn btn-ghost btn-xs" data-live-filter="suspended" style="border-color:rgba(244,63,94,0.55);color:#fda4af;">Suspended (0)</button>
                 <button type="button" class="btn btn-ghost btn-xs" data-live-filter="threats" style="border-color:rgba(239,68,68,0.45);color:#fca5a5;">Thieves &amp; Bots (0)</button>
                 <button type="button" class="btn btn-ghost btn-xs" data-live-filter="suspicious" style="border-color:rgba(245,158,11,0.45);color:#fcd34d;">Watchlist (0)</button>
                 <button type="button" class="btn btn-ghost btn-xs" data-live-filter="normal" style="border-color:rgba(16,185,129,0.4);color:#6ee7b7;">Normal Users (0)</button>
@@ -5057,42 +5095,8 @@
         }
       }
 
-      // 2. Confirmed Thieves, Bots & Watchlist
-      const suspects = Array.isArray(data.harvesterSuspects) ? data.harvesterSuspects : [];
-      const harvBody = $('repHarvestersBody');
-      if (harvBody) {
-        if (!suspects.length) {
-          harvBody.innerHTML = '<tr><td colspan="6" class="empty-state" style="color:#34d399;">All clear! No cookie thieves, bot floods, or watchlist accounts detected.</td></tr>';
-        } else {
-          harvBody.innerHTML = suspects.map((s) => {
-            const isSusp = String(s.status || '').toLowerCase() === 'suspended';
-            const isRed = s.verdict === 'THIEF' || s.verdict === 'BOT';
-            const vCls = isRed ? 'badge-rose' : 'badge-amber';
-            const rowBg = isRed ? 'background:rgba(239,68,68,0.06);' : 'background:rgba(245,158,11,0.04);';
-            const reasonsHtml = (s.reasons || []).map((r) => '<span class="badge badge-muted" style="font-size:10.5px;margin:3px 4px 0 0;">' + esc(r) + '</span>').join('');
-            const slotsArr = Array.isArray(s.slotsHit) ? s.slotsHit : [];
-            const slotsStr = slotsArr.length ? ('#' + slotsArr.join(', #')) : '—';
-            const extTag = s.extVersion
-              ? '<span class="badge ' + (s.extVersion === '1.5' || /^\d+\.\d+\.\d+/.test(s.extVersion) ? 'badge-rose' : 'badge-muted') + '" style="font-size:10px;margin-top:3px;">ext v' + esc(s.extVersion) + '</span>'
-              : '<span class="badge badge-rose" style="font-size:10px;margin-top:3px;">NO EXT (Script)</span>';
-            return (
-              '<tr style="' + rowBg + '">' +
-                '<td><div class="user-cell-name">' + esc(s.email || ('User #' + s.userId)) + '</div><div class="user-cell-email">' + esc(s.resellerName || 'Direct / Admin') + ' · ' + esc(String(s.plan || '').toUpperCase()) + (isSusp ? ' · <strong style="color:#f87171;">SUSPENDED</strong>' : '') + '</div></td>' +
-                '<td><span class="badge ' + vCls + '" style="font-weight:800;">' + esc(s.verdictLabel || s.riskLevel) + '</span><div style="margin-top:2px;">' + reasonsHtml + '</div></td>' +
-                '<td><div style="font-family:var(--font-mono);font-weight:800;color:' + (slotsArr.length >= 4 ? '#f87171' : '#fbbf24') + ';">' + slotsArr.length + ' server(s)</div><div style="font-size:11px;color:var(--text-muted);font-family:var(--font-mono);">' + esc(slotsStr) + '</div></td>' +
-                '<td style="font-family:var(--font-mono);font-size:12px;"><strong style="color:' + (Number(s.cookieFetches1h || 0) >= 80 ? '#f87171' : '#fff') + ';">' + Number(s.cookieFetches1h || 0).toLocaleString() + '/1h</strong><div style="font-size:11px;color:var(--text-muted);">Online: ' + formatMinutesHm(s.activeMinutesToday) + ' · ' + formatAgoSec(s.lastSeenAgoSec) + '</div></td>' +
-                '<td style="font-family:var(--font-mono);font-size:11.5px;"><div>' + esc((s.ips || []).slice(0, 2).join(', ')) + (s.ipCount > 2 ? (' +' + (s.ipCount - 2)) : '') + '</div>' + extTag + '</td>' +
-                '<td><div class="actions-cell">' +
-                  (isSusp
-                    ? '<button type="button" class="btn btn-ghost btn-xs" data-rep-act="unsuspend" data-uid="' + s.userId + '" data-email="' + esc(s.email) + '">Unsuspend</button>'
-                    : '<button type="button" class="btn btn-danger btn-xs" data-rep-act="suspend" data-uid="' + s.userId + '" data-email="' + esc(s.email) + '">Suspend</button>') +
-                  '<button type="button" class="btn btn-ghost btn-xs" data-rep-act="logout" data-uid="' + s.userId + '" data-email="' + esc(s.email) + '">Kick</button>' +
-                '</div></td>' +
-              '</tr>'
-            );
-          }).join('');
-        }
-      }
+      // 2. Suspended History, Confirmed Thieves, Bots & Watchlist (interactive filterable!)
+      renderRepHarvestersTable();
 
       // 3. Live Active Users Table
       renderRepLiveUsersTable();
@@ -5187,7 +5191,132 @@
       }
     }
 
+    let repHarvFilterMode = 'all';
     let repLiveFilterMode = 'all';
+
+    function formatSuspendSnapshotHtml(snap) {
+      if (!snap || typeof snap !== 'object') return '';
+      const when = snap.suspendedAt ? new Date(snap.suspendedAt).toLocaleString() : '';
+      const c1h = Number(snap.cookieFetches1h || 0);
+      const c24h = Number(snap.cookieFetches24h || 0);
+      const sl = Array.isArray(snap.slotsHit) ? snap.slotsHit : [];
+      const slStr = sl.length ? ('#' + sl.join(', #')) : '0 slots';
+      const ipStr = snap.lastIp || (Array.isArray(snap.ips) && snap.ips[0]) || '';
+      return (
+        '<div style="margin-top:5px;padding:5px 8px;border-radius:7px;background:rgba(244,63,94,0.12);border:1px solid rgba(244,63,94,0.35);font-size:11px;line-height:1.4;color:#fecdd3;">' +
+          '<strong>Frozen at Suspend:</strong> ' + c1h + ' pulls/1h · ' + c24h + '/24h · ' + esc(slStr) +
+          (ipStr ? (' · IP ' + esc(ipStr)) : '') +
+          (when ? ('<div style="font-size:10px;color:#fda4af;opacity:0.85;">' + esc(when) + (snap.reason ? (' — ' + esc(snap.reason)) : '') + '</div>') : '') +
+        '</div>'
+      );
+    }
+
+    function renderRepHarvestersTable() {
+      const data = state.reportsData;
+      const harvBody = $('repHarvestersBody');
+      if (!data || !harvBody) return;
+      const allSuspects = Array.isArray(data.harvesterSuspects) ? data.harvesterSuspects : [];
+
+      let cSusp = 0, cThreats = 0, cWatch = 0;
+      allSuspects.forEach((s) => {
+        const isSuspended = Boolean(s.isSuspended) || String(s.status || '').toLowerCase() === 'suspended';
+        if (isSuspended) cSusp++;
+        if (s.verdict === 'THIEF' || s.verdict === 'BOT') cThreats++;
+        else if (s.verdict === 'SUSPICIOUS') cWatch++;
+      });
+
+      const pillsWrap = $('repHarvFilterPills');
+      if (pillsWrap) {
+        pillsWrap.querySelectorAll('button[data-harv-filter]').forEach((b) => {
+          const f = b.dataset.harvFilter;
+          const active = f === repHarvFilterMode;
+          b.classList.toggle('btn-primary', active);
+          b.classList.toggle('btn-ghost', !active);
+          if (f === 'all') b.textContent = 'All (' + allSuspects.length + ')';
+          else if (f === 'suspended') b.textContent = 'Suspended (' + cSusp + ')';
+          else if (f === 'threats') b.textContent = 'Thieves & Bots (' + cThreats + ')';
+          else if (f === 'suspicious') b.textContent = 'Watchlist (' + cWatch + ')';
+        });
+      }
+
+      const q = ($('repHarvSearchInput')?.value || '').trim().toLowerCase();
+      const minPulls = Number($('repHarvMinPulls')?.value || 0);
+      const sortBy = $('repHarvSortSelect')?.value || 'suspended_first';
+
+      let list = allSuspects.filter((s) => {
+        const isSuspended = Boolean(s.isSuspended) || String(s.status || '').toLowerCase() === 'suspended';
+        const effectivePulls = Math.max(Number(s.cookieFetches1h || 0), Number(s.suspensionSnapshot?.cookieFetches1h || 0));
+        if (repHarvFilterMode === 'suspended' && !isSuspended) return false;
+        if (repHarvFilterMode === 'threats' && !(s.verdict === 'THIEF' || s.verdict === 'BOT')) return false;
+        if (repHarvFilterMode === 'suspicious' && s.verdict !== 'SUSPICIOUS') return false;
+        if (minPulls > 0 && effectivePulls < minPulls) return false;
+        if (!q) return true;
+        const hay = ((s.email || '') + ' ' + (s.resellerName || '') + ' ' + (s.ips || []).join(' ') + ' ' + (s.verdictLabel || '') + ' ' + (s.verdictReason || '')).toLowerCase();
+        return hay.includes(q);
+      });
+
+      const vRank = { THIEF: 4, BOT: 4, SUSPICIOUS: 2, SUSPENDED: 3, NORMAL: 1 };
+      list = list.slice().sort((a, b) => {
+        const sa = (Boolean(a.isSuspended) || String(a.status || '').toLowerCase() === 'suspended') ? 1 : 0;
+        const sb = (Boolean(b.isSuspended) || String(b.status || '').toLowerCase() === 'suspended') ? 1 : 0;
+        if (sortBy === 'suspended_first' && sb !== sa) return sb - sa;
+        if (sortBy === 'suspended_first' && sa === 1 && sb === 1) {
+          return Number(b.suspensionSnapshot?.suspendedAtTs || b.lastSeenAt || 0) - Number(a.suspensionSnapshot?.suspendedAtTs || a.lastSeenAt || 0);
+        }
+        const pa = Math.max(Number(a.cookieFetches1h || 0), Number(a.suspensionSnapshot?.cookieFetches1h || 0));
+        const pb = Math.max(Number(b.cookieFetches1h || 0), Number(b.suspensionSnapshot?.cookieFetches1h || 0));
+        if (sortBy === 'pulls') return pb - pa;
+        if (sortBy === 'slots') return (b.slotsHit?.length || 0) - (a.slotsHit?.length || 0);
+        if (sortBy === 'latest') return Number(b.lastSeenAt || 0) - Number(a.lastSeenAt || 0);
+        const ra = vRank[a.verdict || 'NORMAL'] || 1;
+        const rb = vRank[b.verdict || 'NORMAL'] || 1;
+        if (rb !== ra) return rb - ra;
+        return pb - pa;
+      });
+
+      if (!list.length) {
+        harvBody.innerHTML = '<tr><td colspan="6" class="empty-state" style="color:#34d399;">All clear! No matching suspended accounts, cookie thieves, or watchlist alerts.</td></tr>';
+        return;
+      }
+
+      harvBody.innerHTML = list.map((s) => {
+        const isSusp = Boolean(s.isSuspended) || String(s.status || '').toLowerCase() === 'suspended';
+        const isRed = isSusp || s.verdict === 'THIEF' || s.verdict === 'BOT';
+        const vCls = isRed ? 'badge-rose' : 'badge-amber';
+        const rowBg = isSusp
+          ? 'background:rgba(244,63,94,0.11);border-left:3px solid #f43f5e;'
+          : (isRed ? 'background:rgba(239,68,68,0.06);' : 'background:rgba(245,158,11,0.04);');
+        const reasonsHtml = (s.reasons || []).map((r) => '<span class="badge badge-muted" style="font-size:10.5px;margin:3px 4px 0 0;">' + esc(r) + '</span>').join('');
+        const snapHtml = isSusp ? formatSuspendSnapshotHtml(s.suspensionSnapshot) : '';
+        const slotsArr = Array.isArray(s.slotsHit) && s.slotsHit.length ? s.slotsHit : (Array.isArray(s.suspensionSnapshot?.slotsHit) ? s.suspensionSnapshot.slotsHit : []);
+        const slotsStr = slotsArr.length ? ('#' + slotsArr.join(', #')) : '—';
+        const dispPulls = isSusp && Number(s.cookieFetches1h || 0) === 0 && s.suspensionSnapshot
+          ? Number(s.suspensionSnapshot.cookieFetches1h || 0)
+          : Number(s.cookieFetches1h || 0);
+        const dispPulls24 = isSusp && Number(s.cookieFetches24h || 0) === 0 && s.suspensionSnapshot
+          ? Number(s.suspensionSnapshot.cookieFetches24h || 0)
+          : Number(s.cookieFetches24h || 0);
+        const extVal = s.extVersion || s.suspensionSnapshot?.extVersion || '';
+        const extTag = extVal
+          ? '<span class="badge ' + (extVal === '1.5' || /^\d+\.\d+\.\d+/.test(extVal) ? 'badge-rose' : 'badge-muted') + '" style="font-size:10px;margin-top:3px;">ext v' + esc(extVal) + '</span>'
+          : '<span class="badge badge-muted" style="font-size:10px;margin-top:3px;">No ext_v</span>';
+        return (
+          '<tr style="' + rowBg + '">' +
+            '<td><div class="user-cell-name">' + esc(s.email || ('User #' + s.userId)) + '</div><div class="user-cell-email">' + esc(s.resellerName || 'Direct / Admin') + ' · ' + esc(String(s.plan || '').toUpperCase()) + (isSusp ? ' · <strong style="color:#fb7185;">SUSPENDED</strong>' : '') + '</div></td>' +
+            '<td>' + (isSusp ? '<span class="badge badge-rose" style="font-weight:800;margin-right:4px;">SUSPENDED</span>' : '') + '<span class="badge ' + vCls + '" style="font-weight:800;">' + esc(s.verdictLabel || s.riskLevel) + '</span><div style="margin-top:2px;">' + reasonsHtml + '</div>' + snapHtml + '</td>' +
+            '<td><div style="font-family:var(--font-mono);font-weight:800;color:' + (slotsArr.length >= 6 ? '#f87171' : '#fbbf24') + ';">' + slotsArr.length + ' server(s)</div><div style="font-size:11px;color:var(--text-muted);font-family:var(--font-mono);">' + esc(slotsStr) + '</div></td>' +
+            '<td style="font-family:var(--font-mono);font-size:12px;"><strong style="color:' + (dispPulls >= 60 ? '#f87171' : '#fff') + ';">' + dispPulls.toLocaleString() + '/1h</strong><div style="font-size:11px;color:var(--text-muted);">24h: ' + dispPulls24.toLocaleString() + ' · Online: ' + formatMinutesHm(s.activeMinutesToday) + '</div></td>' +
+            '<td style="font-family:var(--font-mono);font-size:11.5px;"><div>' + esc((s.ips || []).slice(0, 2).join(', ') || '—') + (s.ipCount > 2 ? (' +' + (s.ipCount - 2)) : '') + '</div>' + extTag + '</td>' +
+            '<td><div class="actions-cell">' +
+              (isSusp
+                ? '<button type="button" class="btn btn-ghost btn-xs" data-rep-act="unsuspend" data-uid="' + s.userId + '" data-email="' + esc(s.email) + '">Unsuspend</button>'
+                : '<button type="button" class="btn btn-danger btn-xs" data-rep-act="suspend" data-uid="' + s.userId + '" data-email="' + esc(s.email) + '">Suspend</button>') +
+              '<button type="button" class="btn btn-ghost btn-xs" data-rep-act="logout" data-uid="' + s.userId + '" data-email="' + esc(s.email) + '">Kick</button>' +
+            '</div></td>' +
+          '</tr>'
+        );
+      }).join('');
+    }
 
     function renderRepLiveUsersTable() {
       const data = state.reportsData;
@@ -5195,12 +5324,13 @@
       if (!data || !body) return;
       const allLive = Array.isArray(data.liveActiveUsers) ? data.liveActiveUsers : [];
 
-      // Update counts on filter pills
-      let cThreats = 0, cSusp = 0, cNorm = 0, cNoExt = 0;
+      let cSuspended = 0, cThreats = 0, cSusp = 0, cNorm = 0, cNoExt = 0;
       allLive.forEach((u) => {
+        const isS = Boolean(u.isSuspended) || String(u.status || '').toLowerCase() === 'suspended';
+        if (isS) cSuspended++;
         if (u.verdict === 'THIEF' || u.verdict === 'BOT') cThreats++;
         else if (u.verdict === 'SUSPICIOUS') cSusp++;
-        else cNorm++;
+        else if (!isS) cNorm++;
         if (!u.extVersion) cNoExt++;
       });
       const pillsWrap = $('repLiveFilterPills');
@@ -5210,7 +5340,8 @@
           const active = f === repLiveFilterMode;
           b.classList.toggle('btn-primary', active);
           b.classList.toggle('btn-ghost', !active);
-          if (f === 'all') b.textContent = 'All Live (' + allLive.length + ')';
+          if (f === 'all') b.textContent = 'All (' + allLive.length + ')';
+          else if (f === 'suspended') b.textContent = 'Suspended (' + cSuspended + ')';
           else if (f === 'threats') b.textContent = 'Thieves & Bots (' + cThreats + ')';
           else if (f === 'suspicious') b.textContent = 'Watchlist (' + cSusp + ')';
           else if (f === 'normal') b.textContent = 'Normal Users (' + cNorm + ')';
@@ -5219,19 +5350,34 @@
       }
 
       const q = ($('repLiveSearchInput')?.value || '').trim().toLowerCase();
+      const srcFilter = $('repLiveSourceFilter')?.value || 'all';
+      const minPulls = Number($('repLiveMinPulls')?.value || 0);
+
       let list = allLive.filter((u) => {
+        const isS = Boolean(u.isSuspended) || String(u.status || '').toLowerCase() === 'suspended';
+        const effectivePulls = Math.max(Number(u.cookieFetches1h || 0), Number(u.suspensionSnapshot?.cookieFetches1h || 0));
+        if (repLiveFilterMode === 'suspended' && !isS) return false;
         if (repLiveFilterMode === 'threats' && !(u.verdict === 'THIEF' || u.verdict === 'BOT')) return false;
         if (repLiveFilterMode === 'suspicious' && u.verdict !== 'SUSPICIOUS') return false;
-        if (repLiveFilterMode === 'normal' && u.verdict !== 'NORMAL') return false;
+        if (repLiveFilterMode === 'normal' && (u.verdict !== 'NORMAL' || isS)) return false;
         if (repLiveFilterMode === 'noext' && u.extVersion) return false;
+        if (srcFilter === 'direct' && u.resellerId !== null && u.resellerId !== undefined) return false;
+        if (srcFilter === 'reseller' && (u.resellerId === null || u.resellerId === undefined)) return false;
+        if (minPulls > 0 && effectivePulls < minPulls) return false;
         if (!q) return true;
         return ((u.email || '') + ' ' + (u.ip || '') + ' ' + (u.resellerName || '') + ' ' + (u.plan || '') + ' ' + (u.verdictLabel || '')).toLowerCase().includes(q);
       });
 
       const sortBy = $('repLiveSortSelect')?.value || 'threats';
-      const vRank = { THIEF: 4, BOT: 3, SUSPICIOUS: 2, NORMAL: 1 };
+      const vRank = { SUSPENDED: 5, THIEF: 4, BOT: 3, SUSPICIOUS: 2, NORMAL: 1 };
       list = list.slice().sort((a, b) => {
+        const sa = (Boolean(a.isSuspended) || String(a.status || '').toLowerCase() === 'suspended') ? 1 : 0;
+        const sb = (Boolean(b.isSuspended) || String(b.status || '').toLowerCase() === 'suspended') ? 1 : 0;
         if (sortBy === 'threats') {
+          if (sb !== sa) return sb - sa;
+          if (sa === 1 && sb === 1) {
+            return Number(b.suspensionSnapshot?.suspendedAtTs || b.lastSeenAt || 0) - Number(a.suspensionSnapshot?.suspendedAtTs || a.lastSeenAt || 0);
+          }
           const ra = vRank[a.verdict || 'NORMAL'] || 1;
           const rb = vRank[b.verdict || 'NORMAL'] || 1;
           if (rb !== ra) return rb - ra;
@@ -5239,7 +5385,12 @@
           return (b.cookieFetches1h || 0) - (a.cookieFetches1h || 0);
         }
         if (sortBy === 'pulls') {
-          return (b.cookieFetches1h || 0) - (a.cookieFetches1h || 0);
+          const pa = Math.max(Number(a.cookieFetches1h || 0), Number(a.suspensionSnapshot?.cookieFetches1h || 0));
+          const pb = Math.max(Number(b.cookieFetches1h || 0), Number(b.suspensionSnapshot?.cookieFetches1h || 0));
+          return pb - pa;
+        }
+        if (sortBy === 'slots') {
+          return (b.slotsHit?.length || 0) - (a.slotsHit?.length || 0);
         }
         return (b.lastSeenAt || 0) - (a.lastSeenAt || 0);
       });
@@ -5249,25 +5400,29 @@
         return;
       }
       body.innerHTML = list.map((u) => {
-        const isSusp = String(u.status || '').toLowerCase() === 'suspended';
-        const isThreat = u.verdict === 'THIEF' || u.verdict === 'BOT';
+        const isSusp = Boolean(u.isSuspended) || String(u.status || '').toLowerCase() === 'suspended';
+        const isThreat = isSusp || u.verdict === 'THIEF' || u.verdict === 'BOT';
         const isWatch = u.verdict === 'SUSPICIOUS';
         const vCls = isThreat ? 'badge-rose' : (isWatch ? 'badge-amber' : 'badge-emerald');
-        const rowStyle = isThreat
-          ? 'background:rgba(239,68,68,0.07);'
-          : (isWatch ? 'background:rgba(245,158,11,0.045);' : '');
-        const slotsArr = Array.isArray(u.slotsHit) ? u.slotsHit : [];
+        const rowStyle = isSusp
+          ? 'background:rgba(244,63,94,0.11);border-left:3px solid #f43f5e;'
+          : (isThreat ? 'background:rgba(239,68,68,0.07);' : (isWatch ? 'background:rgba(245,158,11,0.045);' : ''));
+        const slotsArr = Array.isArray(u.slotsHit) && u.slotsHit.length ? u.slotsHit : (Array.isArray(u.suspensionSnapshot?.slotsHit) ? u.suspensionSnapshot.slotsHit : []);
         const slotsStr = slotsArr.length ? ('#' + slotsArr.join(', #')) : '—';
+        const dispPulls = isSusp && Number(u.cookieFetches1h || 0) === 0 && u.suspensionSnapshot
+          ? Number(u.suspensionSnapshot.cookieFetches1h || 0)
+          : Number(u.cookieFetches1h || 0);
+        const snapMini = isSusp ? formatSuspendSnapshotHtml(u.suspensionSnapshot) : '';
         const extBadge = u.extVersion
           ? '<div style="font-size:10.5px;color:' + (u.extVersion === '1.5' || /^\d+\.\d+\.\d+/.test(u.extVersion) ? '#f87171;font-weight:700;' : 'var(--text-muted);') + '">ext v' + esc(u.extVersion) + '</div>'
-          : '<div style="font-size:10.5px;color:' + (slotsArr.length >= 2 || Number(u.cookieFetches1h || 0) >= 60 ? '#f87171;font-weight:700;' : '#fbbf24;') + '">No ext_v</div>';
+          : '<div style="font-size:10.5px;color:var(--text-muted);">No ext_v</div>';
         return (
           '<tr style="' + rowStyle + '">' +
-            '<td><span class="badge ' + vCls + '" style="font-weight:800;">' + esc(u.verdictLabel || 'NORMAL USER') + '</span><div style="font-size:10.5px;color:var(--text-muted);margin-top:3px;max-width:190px;line-height:1.3;">' + esc(u.verdictReason || '') + '</div></td>' +
-            '<td><div class="user-cell-name">' + esc(u.email || ('User #' + u.userId)) + '</div><div class="user-cell-email">' + esc(u.resellerName || 'Direct / Admin') + ' · ' + esc(String(u.plan || '').toUpperCase()) + (u.maxDevices > 1 ? (' · ' + u.maxDevices + ' Dev') : '') + (isSusp ? ' · <strong style="color:#f87171;">SUSPENDED</strong>' : '') + '</div></td>' +
+            '<td><span class="badge ' + vCls + '" style="font-weight:800;">' + esc(isSusp ? 'SUSPENDED' : (u.verdictLabel || 'NORMAL USER')) + '</span><div style="font-size:10.5px;color:var(--text-muted);margin-top:3px;max-width:220px;line-height:1.3;">' + esc(u.verdictReason || '') + '</div>' + snapMini + '</td>' +
+            '<td><div class="user-cell-name">' + esc(u.email || ('User #' + u.userId)) + '</div><div class="user-cell-email">' + esc(u.resellerName || 'Direct / Admin') + ' · ' + esc(String(u.plan || '').toUpperCase()) + (u.maxDevices > 1 ? (' · ' + u.maxDevices + ' Dev') : '') + (isSusp ? ' · <strong style="color:#fb7185;">SUSPENDED</strong>' : '') + '</div></td>' +
             '<td style="font-family:var(--font-mono);font-size:12px;">' + esc(u.ip) + extBadge + '</td>' +
-            '<td style="font-family:var(--font-mono);font-size:12px;"><strong style="color:' + (slotsArr.length >= 4 ? '#f87171' : (slotsArr.length >= 3 ? '#fbbf24' : '#34d399')) + ';">' + slotsArr.length + ' slot(s)</strong><div style="font-size:10.5px;color:var(--text-muted);">' + esc(slotsStr) + '</div></td>' +
-            '<td style="font-family:var(--font-mono);font-size:12px;"><strong style="color:' + (Number(u.cookieFetches1h || 0) >= 80 ? '#f87171' : 'var(--text-primary)') + ';">' + Number(u.cookieFetches1h || 0).toLocaleString() + '/1h</strong><div style="font-size:10.5px;color:var(--text-muted);">Online: ' + formatMinutesHm(u.activeMinutesToday) + '</div></td>' +
+            '<td style="font-family:var(--font-mono);font-size:12px;"><strong style="color:' + (slotsArr.length >= 6 ? '#f87171' : (slotsArr.length >= 3 ? '#60a5fa' : '#34d399')) + ';">' + slotsArr.length + ' slot(s)</strong><div style="font-size:10.5px;color:var(--text-muted);">' + esc(slotsStr) + '</div></td>' +
+            '<td style="font-family:var(--font-mono);font-size:12px;"><strong style="color:' + (dispPulls >= 60 ? '#f87171' : 'var(--text-primary)') + ';">' + dispPulls.toLocaleString() + '/1h</strong><div style="font-size:10.5px;color:var(--text-muted);">Online: ' + formatMinutesHm(u.activeMinutesToday) + '</div></td>' +
             '<td style="font-family:var(--font-mono);font-size:11.5px;color:#34d399;">' + formatAgoSec(u.lastSeenAgoSec) + '</td>' +
             '<td><div class="actions-cell">' +
               (isSusp
@@ -5280,6 +5435,18 @@
       }).join('');
     }
 
+    if ($('repHarvFilterPills')) {
+      $('repHarvFilterPills').addEventListener('click', (e) => {
+        const b = e.target.closest('button[data-harv-filter]');
+        if (!b) return;
+        repHarvFilterMode = b.dataset.harvFilter || 'all';
+        renderRepHarvestersTable();
+      });
+    }
+    if ($('repHarvSortSelect')) $('repHarvSortSelect').addEventListener('change', renderRepHarvestersTable);
+    if ($('repHarvMinPulls')) $('repHarvMinPulls').addEventListener('change', renderRepHarvestersTable);
+    if ($('repHarvSearchInput')) $('repHarvSearchInput').addEventListener('input', renderRepHarvestersTable);
+
     if ($('repLiveFilterPills')) {
       $('repLiveFilterPills').addEventListener('click', (e) => {
         const b = e.target.closest('button[data-live-filter]');
@@ -5289,6 +5456,8 @@
       });
     }
     if ($('repLiveSortSelect')) $('repLiveSortSelect').addEventListener('change', renderRepLiveUsersTable);
+    if ($('repLiveSourceFilter')) $('repLiveSourceFilter').addEventListener('change', renderRepLiveUsersTable);
+    if ($('repLiveMinPulls')) $('repLiveMinPulls').addEventListener('change', renderRepLiveUsersTable);
 
     if ($('repRefreshBtn')) $('repRefreshBtn').addEventListener('click', () => loadReportsView(false));
     if ($('repWindowSelect')) $('repWindowSelect').addEventListener('change', () => loadReportsView(false));

@@ -45,8 +45,11 @@ if (!gotLock) {
   app.quit();
 }
 
-// Enable smooth hardware video decoding & standard desktop browser flags
+// Enable smooth hardware video decoding, GPU rasterization & standard desktop browser flags
 app.commandLine.appendSwitch('enable-features', 'PlatformHEVCDecoderSupport,VaapiVideoDecoder');
+app.commandLine.appendSwitch('enable-gpu-rasterization');
+app.commandLine.appendSwitch('enable-zero-copy');
+app.commandLine.appendSwitch('ignore-gpu-blocklist');
 app.commandLine.appendSwitch('disable-background-timer-throttling');
 app.commandLine.appendSwitch('disable-blink-features', 'AutomationControlled');
 
@@ -88,6 +91,8 @@ const runtime = {
   },
   adminProxies: [], // Full credentials kept ONLY in main process RAM; UI only sees id/name/country
   allowCustomProxy: false,
+  autoUpdate: true, // Default ON; user can toggle ON/OFF in Updates popup
+  hotPatchVersion: '',
   myProjectsByEmail: {},
   updateState: {
     status: 'idle', // idle | checking | available | downloading | downloaded | error
@@ -138,6 +143,10 @@ function stateFilePath() {
   return path.join(app.getPath('userData'), 'pakflow-vault.bin');
 }
 
+function hotPatchDir() {
+  return path.join(app.getPath('userData'), 'hot-patch');
+}
+
 function saveVaultState() {
   try {
     const payload = JSON.stringify({
@@ -146,6 +155,8 @@ function saveVaultState() {
       proxy: runtime.proxy,
       activeSlot: runtime.activeSlot,
       activeMode: runtime.activeMode,
+      autoUpdate: runtime.autoUpdate !== false,
+      hotPatchVersion: runtime.hotPatchVersion || '',
       myProjectsByEmail: runtime.myProjectsByEmail || {},
     });
     const f = stateFilePath();
@@ -186,6 +197,12 @@ function loadVaultState() {
       }
       if (parsed.activeMode === 'nano_banana' || parsed.activeMode === 'google_flow') {
         runtime.activeMode = parsed.activeMode;
+      }
+      if (typeof parsed.autoUpdate === 'boolean') {
+        runtime.autoUpdate = parsed.autoUpdate;
+      }
+      if (typeof parsed.hotPatchVersion === 'string') {
+        runtime.hotPatchVersion = parsed.hotPatchVersion;
       }
       if (parsed.myProjectsByEmail && typeof parsed.myProjectsByEmail === 'object') {
         runtime.myProjectsByEmail = parsed.myProjectsByEmail;
@@ -305,6 +322,7 @@ function buildExtStorageSnapshot() {
     pf_projects_owner_email: email,
     pf_active_account_hash: runtime.currentAccountHash || '',
     pf_flow_sapisid_str: runtime.currentSapisid || '',
+    pf_hot_patch_dir: hotPatchDir(),
     flowSessionDetached: false,
     pf_flow_lock_state: { locked: false },
   });
@@ -714,14 +732,28 @@ async function ensureFlowView(_slotNum) {
   );
 
   // 2) Mirror Chrome Extension DNR rules 78103, 78104, 78108 + consistent Chrome Client Hints:
-  // Deliver exact deduplicated Cookie header ONLY to Flow/Labs/API/media domains (leaving www.google.com clean!)
+  // Scoped strictly to Google/Flow/Labs/API/Media domains (zero IPC overhead on unrelated static CDNs!).
   flowSes.webRequest.onBeforeSendHeaders(
-    { urls: ['https://*/*'] },
+    {
+      urls: [
+        'https://flow.google.com/*',
+        'https://aisandbox-pa.googleapis.com/*',
+        'https://ogs.google.com/*',
+        'https://clients6.google.com/*',
+        'https://www.google.com/*',
+        'https://*.googleusercontent.com/*',
+        'https://googleusercontent.com/*',
+        'https://*.ggpht.com/*',
+        'https://ggpht.com/*',
+        'https://labs.google/*',
+        'https://*.labs.google/*',
+      ],
+    },
     (details, callback) => {
       const headers = details.requestHeaders || {};
       const urlStr = String(details.url || '').toLowerCase();
 
-      // Keep Sec-CH-UA Client Hints 100% consistent with User-Agent (never leak mismatched Chromium-only hint)
+      // Keep Sec-CH-UA Client Hints 100% consistent with User-Agent
       for (const k of Object.keys(headers)) {
         const lk = k.toLowerCase();
         if (lk === 'sec-ch-ua') headers[k] = secChUa;
@@ -841,25 +873,10 @@ async function ensureFlowView(_slotNum) {
 
   const wc = flowView.webContents;
 
-  // Also inject Flow privacy & My Projects CSS natively on every navigation commit/dom-ready
-  const extDirPath = path.join(__dirname, 'flow-mod-ext');
-  const cachedProjCss = fs.existsSync(path.join(extDirPath, 'projects-ui.css'))
-    ? fs.readFileSync(path.join(extDirPath, 'projects-ui.css'), 'utf8')
-    : '';
-  const cachedAppCss = fs.existsSync(path.join(extDirPath, 'flow-appearance.css'))
-    ? fs.readFileSync(path.join(extDirPath, 'flow-appearance.css'), 'utf8')
-    : '';
+  // Preload-flow.js injects CSS synchronously at document_start BEFORE first paint;
+  // on dom-ready we only sync latest user mask/credits cleanly.
   wc.on('dom-ready', () => {
-    try {
-      const u = wc.getURL() || '';
-      if (/^https?:\/\/(?:flow\.google\.com|labs\.google|[^/]+\.labs\.google)/i.test(u)) {
-        if (cachedProjCss) wc.insertCSS(cachedProjCss).catch(() => {});
-        if (/^https?:\/\/flow\.google\.com/i.test(u) && cachedAppCss) {
-          wc.insertCSS(cachedAppCss).catch(() => {});
-        }
-      }
-      sendUserMaskToFlow();
-    } catch (_) {}
+    try { sendUserMaskToFlow(); } catch (_) {}
   });
 
   // Hard security: block DevTools shortcuts and Google Admin account/billing pages
@@ -1095,10 +1112,50 @@ async function handleForcedLogout(reason) {
   sendToUi('pakflow:state-sync', getPublicUiState());
 }
 
-// ── Zero-Uninstall Auto-Updater (`electron-updater`) ──
+// ── Lightweight In-App Hot-Patch (~50KB instant Flow UI/Mod update without full .exe!) ──
+async function checkAndApplyHotPatch(dApp) {
+  try {
+    if (!dApp || typeof dApp !== 'object') return false;
+    const remotePatchVer = String(dApp.hotPatchVersion || '').trim();
+    const filesMap = dApp.hotPatchFiles && typeof dApp.hotPatchFiles === 'object' ? dApp.hotPatchFiles : null;
+    if (!remotePatchVer || !filesMap || remotePatchVer === runtime.hotPatchVersion) return false;
+    const allowedNames = new Set([
+      'projects-ui.js', 'projects-ui.css', 'flow-appearance.css', 'account-display.js',
+      'credit-tracker-main.js', 'credit-tracker-bridge.js', 'mobile-desktop-shim.js',
+      'flow-main.js', 'flow-redirect.js', 'nano-flow-helper.js', 'about-refresh.js', 'error-shield.js',
+    ]);
+    const dir = hotPatchDir();
+    fs.mkdirSync(dir, { recursive: true });
+    let appliedCount = 0;
+    for (const [fname, url] of Object.entries(filesMap)) {
+      const cleanName = path.basename(String(fname || ''));
+      if (!allowedNames.has(cleanName) || !/^https:\/\//i.test(String(url || ''))) continue;
+      const resp = await net.fetch(String(url), { cache: 'no-store' });
+      if (!resp.ok) continue;
+      const txt = await resp.text();
+      if (txt && txt.length > 20 && txt.length < 2 * 1024 * 1024) {
+        fs.writeFileSync(path.join(dir, cleanName), txt, 'utf8');
+        appliedCount++;
+      }
+    }
+    if (appliedCount > 0) {
+      runtime.hotPatchVersion = remotePatchVer;
+      saveVaultState();
+      sendToUi('pakflow:toast', { text: `Instant Patch ${remotePatchVer} applied (${appliedCount} file(s)) — refreshing workspace...`, type: 'success' });
+      sendToUi('pakflow:state-sync', getPublicUiState());
+      if (flowView && !flowView.webContents.isDestroyed()) {
+        flowView.webContents.reload();
+      }
+      return true;
+    }
+  } catch (_) {}
+  return false;
+}
+
+// ── Zero-Uninstall Delta Auto-Updater (`electron-updater`) + User Auto-Update Toggle ──
 async function initAutoUpdater() {
   if (!autoUpdater || !app.isPackaged) return;
-  autoUpdater.autoDownload = true;
+  autoUpdater.autoDownload = runtime.autoUpdate !== false;
   autoUpdater.autoInstallOnAppQuit = true;
 
   autoUpdater.on('checking-for-update', () => {
@@ -1106,12 +1163,16 @@ async function initAutoUpdater() {
     sendToUi('pakflow:update-state', runtime.updateState);
   });
   autoUpdater.on('update-available', (info) => {
+    const ver = String(info?.version || '');
+    const autoDl = runtime.autoUpdate !== false;
     runtime.updateState = {
-      status: 'downloading',
-      version: String(info?.version || ''),
+      status: autoDl ? 'downloading' : 'available',
+      version: ver,
       percent: 0,
       forceUpdate: runtime.updateState.forceUpdate,
-      message: `Downloading v${info?.version || ''} in background...`,
+      message: autoDl
+        ? `Downloading delta update v${ver} in background...`
+        : `New version v${ver} is available! Click Download Update to install.`,
     };
     sendToUi('pakflow:update-state', runtime.updateState);
   });
@@ -1123,12 +1184,13 @@ async function initAutoUpdater() {
     sendToUi('pakflow:update-state', runtime.updateState);
   });
   autoUpdater.on('update-downloaded', (info) => {
+    const ver = String(info?.version || runtime.updateState.version || '');
     runtime.updateState = {
       status: 'downloaded',
-      version: String(info?.version || runtime.updateState.version || ''),
+      version: ver,
       percent: 100,
       forceUpdate: runtime.updateState.forceUpdate,
-      message: `Update v${info?.version || ''} ready! Click Restart to update (3s, no uninstall).`,
+      message: `Update v${ver} ready! Click Restart & Apply (takes 3s, no uninstall).`,
     };
     sendToUi('pakflow:update-state', runtime.updateState);
   });
@@ -1143,16 +1205,19 @@ async function initAutoUpdater() {
 
   const runCheck = async () => {
     try {
-      // Dynamically fetch Admin-configured feed URL (supports GitHub Releases OR flowbypak.com/downloads/desktop/)
+      autoUpdater.autoDownload = runtime.autoUpdate !== false;
       const cfg = await apiFetch('/api/desktop/config');
       if (cfg.ok && cfg.data?.desktopApp) {
         const dApp = cfg.data.desktopApp;
         runtime.updateState.forceUpdate = Boolean(dApp.forceUpdate);
+        await checkAndApplyHotPatch(dApp);
         if (dApp.updateFeedUrl && /^https?:\/\//i.test(String(dApp.updateFeedUrl))) {
           autoUpdater.setFeedURL({ provider: 'generic', url: String(dApp.updateFeedUrl) });
         }
       }
-      await autoUpdater.checkForUpdates().catch(() => {});
+      if (runtime.autoUpdate !== false || runtime.updateState.forceUpdate) {
+        await autoUpdater.checkForUpdates().catch(() => {});
+      }
     } catch (_) {}
   };
 
@@ -1163,6 +1228,9 @@ async function initAutoUpdater() {
 function getPublicUiState() {
   return {
     appVersion: APP_VERSION,
+    isDev: IS_DEV,
+    autoUpdate: runtime.autoUpdate !== false,
+    hotPatchVersion: runtime.hotPatchVersion || '',
     authenticated: Boolean(runtime.token && runtime.user),
     user: runtime.user,
     slots: runtime.slots.map((s) => ({
@@ -1353,12 +1421,47 @@ ipcMain.handle('pakflow:set-modal-open', (_e, isOpen) => {
   return { ok: true };
 });
 
-ipcMain.handle('pakflow:check-update-now', async () => {
+ipcMain.handle('pakflow:set-auto-update', (_e, enabled) => {
+  runtime.autoUpdate = Boolean(enabled);
+  if (autoUpdater) {
+    autoUpdater.autoDownload = runtime.autoUpdate;
+  }
+  saveVaultState();
+  sendToUi('pakflow:state-sync', getPublicUiState());
+  return { ok: true, autoUpdate: runtime.autoUpdate, state: getPublicUiState() };
+});
+
+ipcMain.handle('pakflow:download-update-now', async () => {
   if (!autoUpdater || !app.isPackaged) {
-    return { ok: true, status: 'up-to-date', version: APP_VERSION, message: `Running v${APP_VERSION}` };
+    return { ok: false, error: 'Packaged app required for delta download.' };
   }
   try {
+    runtime.updateState = Object.assign({}, runtime.updateState, {
+      status: 'downloading',
+      percent: 0,
+      message: `Downloading update v${runtime.updateState.version || ''}...`,
+    });
+    sendToUi('pakflow:update-state', runtime.updateState);
+    await autoUpdater.downloadUpdate();
+    return { ok: true };
+  } catch (err) {
+    return { ok: false, error: err?.message || 'Download failed.' };
+  }
+});
+
+ipcMain.handle('pakflow:check-update-now', async () => {
+  try {
     const cfg = await apiFetch('/api/desktop/config').catch(() => ({ ok: false }));
+    if (cfg.ok && cfg.data?.desktopApp) {
+      const patched = await checkAndApplyHotPatch(cfg.data.desktopApp);
+      if (patched) {
+        return { ok: true, status: 'hot-patched', version: APP_VERSION, message: `Instant patch ${runtime.hotPatchVersion} applied!` };
+      }
+    }
+    if (!autoUpdater || !app.isPackaged) {
+      return { ok: true, status: 'up-to-date', version: APP_VERSION, message: `Running v${APP_VERSION}` };
+    }
+    autoUpdater.autoDownload = runtime.autoUpdate !== false;
     const feedUrl = (cfg.ok && cfg.data?.desktopApp?.updateFeedUrl && /^https?:\/\//i.test(String(cfg.data.desktopApp.updateFeedUrl)))
       ? String(cfg.data.desktopApp.updateFeedUrl)
       : 'https://github.com/pakrizwan69/flow/releases/latest/download/';
@@ -1366,7 +1469,14 @@ ipcMain.handle('pakflow:check-update-now', async () => {
     const res = await autoUpdater.checkForUpdates();
     const remoteVer = String(res?.updateInfo?.version || APP_VERSION);
     if (remoteVer && remoteVer !== APP_VERSION) {
-      return { ok: true, status: 'available', version: remoteVer, message: `Downloading update v${remoteVer}...` };
+      return {
+        ok: true,
+        status: 'available',
+        version: remoteVer,
+        message: runtime.autoUpdate !== false
+          ? `Downloading update v${remoteVer}...`
+          : `New version v${remoteVer} available!`,
+      };
     }
     return { ok: true, status: 'up-to-date', version: APP_VERSION, message: `You are on the latest version (v${APP_VERSION})` };
   } catch (err) {

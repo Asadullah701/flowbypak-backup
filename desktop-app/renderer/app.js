@@ -52,9 +52,20 @@ function renderState(st) {
         const disabled = !s.isActive || !s.hasCookies ? ' disabled' : '';
         const selected = Number(s.slotNumber) === Number(st.activeSlot) ? ' selected' : '';
         const statusTag = s.isActive && s.hasCookies ? '' : ' (Empty)';
-        return `<option value="${s.slotNumber}"${selected}${disabled}>${esc(s.name || ('Server ' + s.slotNumber))}${statusTag}</option>`;
+        return `<option value="${s.slotNumber}"${selected}${disabled}>Server ${s.slotNumber}${statusTag}</option>`;
       })
       .join('');
+  }
+
+  // Hide Mod UI badge completely for normal users; show ONLY in debug (--pakflow-dev) mode
+  if ($('modUiPill') && !st.isDev) {
+    $('modUiPill').style.display = 'none';
+  }
+  if ($('autoUpdateToggle')) {
+    $('autoUpdateToggle').checked = st.autoUpdate !== false;
+  }
+  if ($('updCurVer') && st.appVersion) {
+    $('updCurVer').textContent = 'v' + st.appVersion + (st.hotPatchVersion ? (' · Patch ' + st.hotPatchVersion) : '');
   }
 
   const px = st.proxy || {};
@@ -78,17 +89,99 @@ function renderState(st) {
   }
 }
 
+let lastAutoPopupUpdateKey = '';
+
+function openUpdateModal() {
+  if (!$('updateModal')) return;
+  closeProxyModal();
+  $('updateModal').classList.remove('hidden');
+  api.setModalOpen(true);
+  renderUpdateModalContent(appState?.updateState || { status: 'idle' });
+}
+
+function closeUpdateModal() {
+  if (!$('updateModal')) return;
+  $('updateModal').classList.add('hidden');
+  const proxyStillOpen = $('proxyModal') && !$('proxyModal').classList.contains('hidden');
+  api.setModalOpen(Boolean(proxyStillOpen));
+}
+
+function renderUpdateModalContent(upd) {
+  if (!$('updateModal')) return;
+  const st = upd || { status: 'idle' };
+  const curVer = appState?.appVersion ? ('v' + appState.appVersion) : '';
+  if ($('updCurVer')) {
+    $('updCurVer').textContent = curVer + (appState?.hotPatchVersion ? (' · Patch ' + appState.hotPatchVersion) : '');
+  }
+  if ($('autoUpdateToggle')) {
+    $('autoUpdateToggle').checked = appState?.autoUpdate !== false;
+  }
+  const heading = $('updStatusHeading');
+  const pill = $('updStatusPill');
+  const msg = $('updStatusMsg');
+  const progWrap = $('updProgressWrap');
+  const progBar = $('updProgressBar');
+  const dlBtn = $('updDownloadBtn');
+  const restartBtn = $('updRestartBtn');
+
+  dlBtn?.classList.add('hidden');
+  restartBtn?.classList.add('hidden');
+  progWrap?.classList.add('hidden');
+
+  if (st.status === 'downloaded') {
+    if (heading) heading.textContent = `Update v${st.version || ''} Ready!`;
+    if (pill) pill.textContent = `v${st.version || ''} Ready`;
+    if (msg) msg.textContent = st.message || 'Restart PakFlow to apply the update cleanly in 3 seconds (no uninstall needed).';
+    if (progWrap && progBar) { progWrap.classList.remove('hidden'); progBar.style.width = '100%'; }
+    restartBtn?.classList.remove('hidden');
+  } else if (st.status === 'downloading') {
+    const pct = Math.max(0, Math.min(100, Number(st.percent || 0)));
+    if (heading) heading.textContent = `Downloading Update v${st.version || ''}...`;
+    if (pill) pill.textContent = `${pct}%`;
+    if (msg) msg.textContent = st.message || 'Downloading delta patch in background. You can keep working while it finishes.';
+    if (progWrap && progBar) { progWrap.classList.remove('hidden'); progBar.style.width = pct + '%'; }
+  } else if (st.status === 'available') {
+    if (heading) heading.textContent = `New Version v${st.version || ''} Available`;
+    if (pill) pill.textContent = `v${st.version || ''}`;
+    if (msg) msg.textContent = st.message || 'Auto-Update is OFF. Click Download Update whenever you are ready.';
+    dlBtn?.classList.remove('hidden');
+  } else if (st.status === 'checking') {
+    if (heading) heading.textContent = 'Checking for updates...';
+    if (pill) pill.textContent = curVer || 'Checking';
+    if (msg) msg.textContent = 'Checking PakFlow server for instant hot-patches & new releases...';
+  } else {
+    if (heading) heading.textContent = 'You are up to date';
+    if (pill) pill.textContent = curVer || 'Latest';
+    if (msg) msg.textContent = 'PakFlow checks automatically for fast in-app hot-patches & delta updates (no uninstall needed).';
+  }
+}
+
 function renderUpdatePill(upd) {
   const btn = $('updateReadyBtn');
-  if (!btn || !upd) return;
-  if (upd.status === 'downloaded') {
-    btn.textContent = `Update v${upd.version || ''} Ready · Restart`;
-    btn.classList.remove('hidden');
-  } else if (upd.status === 'downloading') {
-    btn.textContent = `Downloading v${upd.version || ''} (${upd.percent || 0}%)`;
-    btn.classList.remove('hidden');
-  } else {
-    btn.classList.add('hidden');
+  if (!upd) return;
+  if (btn) {
+    if (upd.status === 'downloaded') {
+      btn.textContent = `Update v${upd.version || ''} Ready · Restart`;
+      btn.classList.remove('hidden');
+    } else if (upd.status === 'downloading') {
+      btn.textContent = `Updating v${upd.version || ''} (${upd.percent || 0}%)`;
+      btn.classList.remove('hidden');
+    } else if (upd.status === 'available') {
+      btn.textContent = `New v${upd.version || ''} Available`;
+      btn.classList.remove('hidden');
+    } else {
+      btn.classList.add('hidden');
+    }
+  }
+  renderUpdateModalContent(upd);
+
+  // Auto-open update popup once when a new version becomes available or downloaded
+  if ((upd.status === 'available' || upd.status === 'downloaded') && upd.version) {
+    const popupKey = `${upd.status}:${upd.version}`;
+    if (popupKey !== lastAutoPopupUpdateKey && appState?.authenticated) {
+      lastAutoPopupUpdateKey = popupKey;
+      openUpdateModal();
+    }
   }
 }
 
@@ -180,23 +273,54 @@ $('logoutBtn').addEventListener('click', async () => {
   showToast('Signed out cleanly');
 });
 $('updateReadyBtn').addEventListener('click', () => {
-  if (appState?.updateState?.status === 'downloaded') {
-    api.installUpdate();
-  }
+  openUpdateModal();
 });
 if ($('verCheckBtn')) {
-  $('verCheckBtn').addEventListener('click', async () => {
-    const btn = $('verCheckBtn');
-    const prev = btn.textContent;
-    btn.textContent = 'Checking...';
+  $('verCheckBtn').addEventListener('click', () => {
+    openUpdateModal();
+  });
+}
+if ($('closeUpdateModalBtn')) $('closeUpdateModalBtn').addEventListener('click', closeUpdateModal);
+if ($('updLaterBtn')) $('updLaterBtn').addEventListener('click', closeUpdateModal);
+if ($('updCheckBtn')) {
+  $('updCheckBtn').addEventListener('click', async () => {
+    const btn = $('updCheckBtn');
     btn.disabled = true;
+    btn.textContent = 'Checking...';
     try {
       const res = await api.checkUpdateNow();
-      if (res.ok) showToast(res.message || 'Checked for updates', res.status === 'available' ? 'success' : 'info');
+      if (res.ok) showToast(res.message || 'Checked for updates', res.status === 'available' || res.status === 'hot-patched' ? 'success' : 'info');
       else showToast(res.error || 'Could not check updates', 'error');
     } finally {
       btn.disabled = false;
-      btn.textContent = appState?.appVersion ? ('v' + appState.appVersion) : prev;
+      btn.textContent = 'Check Now';
+    }
+  });
+}
+if ($('updDownloadBtn')) {
+  $('updDownloadBtn').addEventListener('click', async () => {
+    const btn = $('updDownloadBtn');
+    btn.disabled = true;
+    try {
+      const res = await api.downloadUpdateNow();
+      if (!res.ok) showToast(res.error || 'Could not start download', 'error');
+    } finally {
+      btn.disabled = false;
+    }
+  });
+}
+if ($('updRestartBtn')) {
+  $('updRestartBtn').addEventListener('click', () => {
+    api.installUpdate();
+  });
+}
+if ($('autoUpdateToggle')) {
+  $('autoUpdateToggle').addEventListener('change', async () => {
+    const enabled = Boolean($('autoUpdateToggle').checked);
+    const res = await api.setAutoUpdate(enabled);
+    if (res.ok) {
+      if (res.state) appState = res.state;
+      showToast(enabled ? 'Auto-Update turned ON' : 'Auto-Update turned OFF (manual mode)', 'success');
     }
   });
 }
@@ -204,6 +328,7 @@ $('openWebPortalBtn').addEventListener('click', () => api.openExternal('https://
 
 // ── Proxy Modal ──
 async function openProxyModal() {
+  if ($('updateModal')) $('updateModal').classList.add('hidden');
   $('proxyModal').classList.remove('hidden');
   api.setModalOpen(true);
   renderProxyModalList();
@@ -215,7 +340,8 @@ async function openProxyModal() {
 
 function closeProxyModal() {
   $('proxyModal').classList.add('hidden');
-  api.setModalOpen(false);
+  const updStillOpen = $('updateModal') && !$('updateModal').classList.contains('hidden');
+  api.setModalOpen(Boolean(updStillOpen));
 }
 
 $('proxyBtn').addEventListener('click', openProxyModal);
@@ -318,19 +444,23 @@ api.onFlowStatus((st) => {
   if (st.error) showToast('Flow load error: ' + st.error, 'error');
   if (st.modUi && $('modUiPill')) {
     const p = $('modUiPill');
-    p.style.display = 'inline-flex';
-    if (st.modUi.ok) {
-      p.textContent = 'Mod UI: ON (' + (st.modUi.loadedCount || 0) + ')';
-      p.style.background = 'rgba(16,185,129,0.22)';
-      p.style.color = '#6ee7b7';
-      p.style.borderColor = 'rgba(52,211,153,0.5)';
-      p.title = 'All PakFlow Flow UI & Credit scripts active';
+    if (!appState?.isDev) {
+      p.style.display = 'none';
     } else {
-      p.textContent = 'Mod UI: ERR (' + (st.modUi.loadedCount || 0) + ')';
-      p.style.background = 'rgba(239,68,68,0.25)';
-      p.style.color = '#fca5a5';
-      p.style.borderColor = 'rgba(248,113,113,0.55)';
-      p.title = st.modUi.errorCount ? ('Warnings: ' + (st.modUi.errors || []).join(' | ')) : 'Mod UI issue';
+      p.style.display = 'inline-flex';
+      if (st.modUi.ok) {
+        p.textContent = 'Mod UI: ON (' + (st.modUi.loadedCount || 0) + ')';
+        p.style.background = 'rgba(16,185,129,0.22)';
+        p.style.color = '#6ee7b7';
+        p.style.borderColor = 'rgba(52,211,153,0.5)';
+        p.title = 'All PakFlow Flow UI & Credit scripts active';
+      } else {
+        p.textContent = 'Mod UI: ERR (' + (st.modUi.loadedCount || 0) + ')';
+        p.style.background = 'rgba(239,68,68,0.25)';
+        p.style.color = '#fca5a5';
+        p.style.borderColor = 'rgba(248,113,113,0.55)';
+        p.title = st.modUi.errorCount ? ('Warnings: ' + (st.modUi.errors || []).join(' | ')) : 'Mod UI issue';
+      }
     }
   }
 });

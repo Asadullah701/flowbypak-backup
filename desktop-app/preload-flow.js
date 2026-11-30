@@ -16,24 +16,7 @@ const IS_FLOW_HOST = HOST === 'flow.google.com' || HOST === 'labs.google' || HOS
 
 if (IS_FLOW_HOST) {
   const EXT_DIR = path.join(__dirname, 'flow-mod-ext');
-  const readExtFile = (name) => {
-    try {
-      const p = path.join(EXT_DIR, name);
-      return fs.existsSync(p) ? fs.readFileSync(p, 'utf8') : '';
-    } catch (_) {
-      return '';
-    }
-  };
-  const readExtDataUrl = (name) => {
-    try {
-      const p = path.join(EXT_DIR, name);
-      if (!fs.existsSync(p)) return '';
-      const buf = fs.readFileSync(p);
-      return 'data:image/png;base64,' + buf.toString('base64');
-    } catch (_) {
-      return '';
-    }
-  };
+  const fileTextCache = new Map();
 
   // 1) Synchronous initial storage snapshot from Electron Main Process (available BEFORE any script runs!)
   let storeCache = {};
@@ -41,6 +24,44 @@ if (IS_FLOW_HOST) {
     const snap = ipcRenderer.sendSync('pakflow:ext-storage-init');
     if (snap && typeof snap === 'object') storeCache = Object.assign({}, snap);
   } catch (_) {}
+
+  const HOT_PATCH_DIR = typeof storeCache.pf_hot_patch_dir === 'string' && storeCache.pf_hot_patch_dir
+    ? storeCache.pf_hot_patch_dir
+    : '';
+
+  const readExtFile = (name) => {
+    if (fileTextCache.has(name)) return fileTextCache.get(name);
+    try {
+      if (HOT_PATCH_DIR) {
+        const hp = path.join(HOT_PATCH_DIR, name);
+        if (fs.existsSync(hp)) {
+          const val = fs.readFileSync(hp, 'utf8');
+          fileTextCache.set(name, val);
+          return val;
+        }
+      }
+      const p = path.join(EXT_DIR, name);
+      const val = fs.existsSync(p) ? fs.readFileSync(p, 'utf8') : '';
+      fileTextCache.set(name, val);
+      return val;
+    } catch (_) {
+      return '';
+    }
+  };
+  const readExtDataUrl = (name) => {
+    const key = '__b64_' + name;
+    if (fileTextCache.has(key)) return fileTextCache.get(key);
+    try {
+      const p = path.join(EXT_DIR, name);
+      if (!fs.existsSync(p)) return '';
+      const buf = fs.readFileSync(p);
+      const val = 'data:image/png;base64,' + buf.toString('base64');
+      fileTextCache.set(key, val);
+      return val;
+    } catch (_) {
+      return '';
+    }
+  };
 
   const changeListeners = new Set();
 
@@ -278,7 +299,10 @@ if (IS_FLOW_HOST) {
     }
   } catch (_) {}
 
+  let isoRan = false;
   function runIsolatedBundle() {
+    if (isoRan) return;
+    isoRan = true;
     injectCssSafe();
     for (const f of isolatedFiles) {
       const src = readExtFile(f);
@@ -307,14 +331,41 @@ if (IS_FLOW_HOST) {
     }
   }
 
-  // Run immediately if documentElement already exists, otherwise on earliest DOM event
-  if (document.documentElement) {
+  // Zero-Flash Early Injection:
+  // Stamp Flow privacy cover + CSS the instant <html> appears (BEFORE first paint!),
+  // and run the isolated mod bundle as soon as <html>/<body> exists instead of waiting for slow DOMContentLoaded!
+  function applyPrePaintShield() {
+    if (!document.documentElement) return false;
     syncSapisidEarly();
     injectCssSafe();
+    try {
+      const p = String(location.pathname || '/');
+      if (window === window.top && ((HOST === 'flow.google.com' && (p === '/' || p === '')) || (HOST.endsWith('labs.google') && /^\/fx\/tools\/flow\/?$/i.test(p)))) {
+        document.documentElement.setAttribute('data-pakflow-flow-home', 'true');
+      }
+    } catch (_) {}
+    return true;
+  }
+
+  if (applyPrePaintShield()) {
+    if (document.body) {
+      runIsolatedBundle();
+    }
+  }
+  if (!isoRan) {
+    try {
+      const earlyObs = new MutationObserver(() => {
+        applyPrePaintShield();
+        if (document.body) {
+          earlyObs.disconnect();
+          runIsolatedBundle();
+        }
+      });
+      earlyObs.observe(document, { childList: true, subtree: true });
+    } catch (_) {}
   }
   window.addEventListener('DOMContentLoaded', () => {
-    syncSapisidEarly();
-    injectCssSafe();
+    applyPrePaintShield();
     runIsolatedBundle();
   }, { once: true });
 }
