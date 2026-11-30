@@ -1290,7 +1290,7 @@ final class Db
                 'blockBlankExtVersion' => false,
                 'multiSlotScrapeGuard' => 'alert',
                 'maxSlotsPerHour' => 4,
-                'maxCookieFetchesPerHour' => 80,
+                'maxCookieFetchesPerHour' => 180,
             ],
             'serverShuffle' => [
                 'enabled' => false,

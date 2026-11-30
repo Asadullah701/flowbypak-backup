@@ -527,7 +527,7 @@ final class CookieSlotRoutes
             return;
         }
         $maxSlots = max(2, (int)($policy['maxSlotsPerHour'] ?? 4));
-        $maxFetches = max(20, (int)($policy['maxCookieFetchesPerHour'] ?? 80));
+        $maxFetches = max(60, (int)($policy['maxCookieFetchesPerHour'] ?? 180));
         if ((int)($stats['slotsHitCount'] ?? 0) > $maxSlots || (int)($stats['cookieFetches1h'] ?? 0) > $maxFetches) {
             Http::json([
                 'success' => false,

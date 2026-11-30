@@ -1692,7 +1692,7 @@ final class AdminRoutes
             'blockBlankExtVersion' => array_key_exists('blockBlankExtVersion', $body) ? (bool)$body['blockBlankExtVersion'] : (bool)($cur['blockBlankExtVersion'] ?? false),
             'multiSlotScrapeGuard' => $rawGuard,
             'maxSlotsPerHour' => array_key_exists('maxSlotsPerHour', $body) ? max(2, min(15, (int)$body['maxSlotsPerHour'])) : (int)($cur['maxSlotsPerHour'] ?? 4),
-            'maxCookieFetchesPerHour' => array_key_exists('maxCookieFetchesPerHour', $body) ? max(20, min(500, (int)$body['maxCookieFetchesPerHour'])) : (int)($cur['maxCookieFetchesPerHour'] ?? 80),
+            'maxCookieFetchesPerHour' => array_key_exists('maxCookieFetchesPerHour', $body) ? max(60, min(500, (int)$body['maxCookieFetchesPerHour'])) : (int)($cur['maxCookieFetchesPerHour'] ?? 180),
             'updatedAt' => Db::isoNow(),
         ];
         $settings['accessPolicy'] = $next;
@@ -2887,15 +2887,18 @@ final class AdminRoutes
                 $reasons[] = "Pulled 4 servers (#" . implode(', #', $slotsList) . ')';
             }
 
-            if ($c1h >= 80) {
+            if ($c1h >= 180) {
                 $score += 65;
-                $reasons[] = "Bot flood: {$c1h} pulls/1h";
-            } elseif ($isOldSpoofExt && $c1h >= 30) {
+                $reasons[] = "Extreme bot flood: {$c1h} pulls/1h";
+            } elseif ($isOldSpoofExt && $c1h >= 40) {
                 $score += 55;
-                $reasons[] = "Old/spoofed ext v{$extVer} ({$c1h} pulls/1h)";
+                $reasons[] = "Old/spoofed ext v{$extVer} bot ({$c1h} pulls/1h)";
+            } elseif ($c1h >= 120 && $slotsCnt >= 2) {
+                $score += 45;
+                $reasons[] = "Heavy multi-slot polling ({$c1h} pulls/1h)";
             }
 
-            if ($isBlankExt && ($slotsCnt >= 2 || $c1h >= 60)) {
+            if ($isBlankExt && ($slotsCnt >= 3 || $c1h >= 120)) {
                 $score += 45;
                 $reasons[] = 'No extension header (custom script)';
             }
@@ -2927,7 +2930,7 @@ final class AdminRoutes
                 $verdict = 'THIEF';
                 $verdictLabel = 'COOKIE THIEF';
                 $confirmedThievesIds[$uid] = true;
-            } elseif ($c1h >= 80 || ($isOldSpoofExt && $c1h >= 30)) {
+            } elseif ($c1h >= 180 || ($isOldSpoofExt && $c1h >= 40)) {
                 $verdict = 'BOT';
                 $verdictLabel = 'BOT FLOOD';
                 $confirmedThievesIds[$uid] = true;

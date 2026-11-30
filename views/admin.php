@@ -1356,9 +1356,9 @@
           <!-- Easy Color-Coded Reading Guide -->
           <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 14px;margin-bottom:14px;border-radius:12px;background:rgba(255,255,255,0.025);border:1px solid var(--border);font-size:12px;">
             <strong style="color:var(--text-primary);">Quick Guide:</strong>
-            <span style="display:inline-flex;align-items:center;gap:6px;"><span class="badge badge-rose">THIEF / BOT</span> <span style="color:var(--text-muted);">5+ servers scraped, 80+ pulls/hr, or fake v1.5 bot → <strong>Suspend</strong></span></span>
+            <span style="display:inline-flex;align-items:center;gap:6px;"><span class="badge badge-rose">THIEF / BOT</span> <span style="color:var(--text-muted);">5+ servers scraped, 180+ pulls/hr, or fake v1.5 bot → <strong>Suspend</strong></span></span>
             <span style="display:inline-flex;align-items:center;gap:6px;"><span class="badge badge-amber">WATCHLIST</span> <span style="color:var(--text-muted);">Same IP (2+), modded ext v1.9.4, or 3+ IPs → <strong>Check</strong></span></span>
-            <span style="display:inline-flex;align-items:center;gap:6px;"><span class="badge badge-emerald">NORMAL USER</span> <span style="color:var(--text-muted);">1–2 servers on v1.7–v1.9 → <strong>Genuine (Safe)</strong></span></span>
+            <span style="display:inline-flex;align-items:center;gap:6px;"><span class="badge badge-emerald">NORMAL USER</span> <span style="color:var(--text-muted);">1–3 servers (even heavy work up to ~110/hr on 1 slot) → <strong>Genuine (Safe)</strong></span></span>
           </div>
 
           <!-- Reports Subtabs -->
