@@ -68,6 +68,7 @@ const runtime = {
   lastSlotsVersion: '',
   lastSlotEtag: '',
   cookieHash: '',
+  currentSapisid: '',
   proxy: {
     enabled: false,
     selectedAdminId: '',
@@ -246,19 +247,28 @@ function getCurrentUserProjects() {
   return Array.isArray(arr) ? arr : [];
 }
 
+function buildFlowSyncPayload() {
+  return {
+    userId: runtime.user?.id || null,
+    email: runtime.user?.email || '',
+    name: runtime.user?.name || '',
+    plan: runtime.user?.plan || 'pro',
+    credits: runtime.user?.credits ?? 0,
+    creditsTotal: runtime.user?.creditsTotal ?? 0,
+    daysRemaining: runtime.user?.daysRemaining ?? 0,
+    activeSlot: runtime.activeSlot,
+    token: runtime.token || '',
+    sapisid: runtime.currentSapisid || '',
+    apiBase: API_BASE,
+    projects: getCurrentUserProjects(),
+    savedProjectsBlob: runtime.myProjectsByEmail['__blob_' + String(runtime.user?.email || '').toLowerCase()] || null,
+  };
+}
+
 function sendUserMaskToFlow() {
   try {
     if (flowView && flowView.webContents && !flowView.webContents.isDestroyed()) {
-      flowView.webContents.send('pakflow:user-meta', {
-        email: runtime.user?.email || '',
-        name: runtime.user?.name || '',
-        plan: runtime.user?.plan || 'pro',
-        credits: runtime.user?.credits ?? 0,
-        creditsTotal: runtime.user?.creditsTotal ?? 0,
-        daysRemaining: runtime.user?.daysRemaining ?? 0,
-        activeSlot: runtime.activeSlot,
-        projects: getCurrentUserProjects(),
-      });
+      flowView.webContents.send('pakflow:user-meta', buildFlowSyncPayload());
     }
   } catch (_) {}
 }
@@ -548,6 +558,25 @@ async function ensureFlowView(slotNum) {
   const cleanUa = `Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${chromeVer} Safari/537.36`;
   flowSes.setUserAgent(cleanUa);
 
+  // Load bundled PakFlow Flow UI & Credits Engine (exact web extension UI, 1x video, Lite/Priority routing, My Projects, black privacy cover)
+  try {
+    const extDir = app.isPackaged
+      ? path.join(process.resourcesPath, 'app.asar.unpacked', 'flow-mod-ext')
+      : path.join(__dirname, 'flow-mod-ext');
+    if (fs.existsSync(extDir)) {
+      const existingExts = (flowSes.extensions && typeof flowSes.extensions.getAllExtensions === 'function')
+        ? flowSes.extensions.getAllExtensions()
+        : (typeof flowSes.getAllExtensions === 'function' ? flowSes.getAllExtensions() : []);
+      if (!existingExts.some((e) => e && e.name === 'PakFlow Desktop Engine')) {
+        if (flowSes.extensions && typeof flowSes.extensions.loadExtension === 'function') {
+          await flowSes.extensions.loadExtension(extDir, { allowFileAccess: false });
+        } else if (typeof flowSes.loadExtension === 'function') {
+          await flowSes.loadExtension(extDir, { allowFileAccess: false });
+        }
+      }
+    }
+  } catch (_) {}
+
   // Native Downloads → ~/Downloads/PakFlow/
   flowSes.on('will-download', (_ev, item) => {
     try {
@@ -706,6 +735,10 @@ async function launchSlot(slotNum, opts = {}) {
   if (injected <= 0) {
     throw new Error('Failed to inject session cookies into secure workspace.');
   }
+
+  // Extract SAPISID for credit-tracker / Flow UI parity
+  const sapisidCookie = cookies.find((c) => c && (c.name === '__Secure-3PAPISID' || c.name === 'SAPISID' || c.name === '__Secure-1PAPISID') && c.value);
+  runtime.currentSapisid = sapisidCookie ? String(sapisidCookie.value) : '';
 
   runtime.cookieHash = crypto.createHash('md5').update(JSON.stringify(cookies.map((c) => [c.name, c.value]))).digest('hex');
   if (versionTs > 0) runtime.lastSlotsVersion = String(versionTs);
@@ -1113,6 +1146,22 @@ ipcMain.handle('pakflow:proxy-select-admin', async (_e, proxyId) => {
   }
   sendToUi('pakflow:state-sync', getPublicUiState());
   return { ok: true, state: getPublicUiState() };
+});
+
+ipcMain.handle('pakflow:get-flow-sync-payload', () => buildFlowSyncPayload());
+
+ipcMain.on('pakflow:flow-credits-updated', (_e, nextCredits) => {
+  if (runtime.user && typeof nextCredits === 'number' && Number.isFinite(nextCredits)) {
+    runtime.user.credits = Math.max(0, Math.round(nextCredits));
+    sendToUi('pakflow:state-sync', getPublicUiState());
+  }
+});
+
+ipcMain.on('pakflow:flow-projects-blob-save', (_e, blob) => {
+  const em = String(runtime.user?.email || '').toLowerCase();
+  if (!em || !blob || typeof blob !== 'object') return;
+  runtime.myProjectsByEmail['__blob_' + em] = blob;
+  saveVaultState();
 });
 
 ipcMain.handle('pakflow:flow-projects-get', () => getCurrentUserProjects());
