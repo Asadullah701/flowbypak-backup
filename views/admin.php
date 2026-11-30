@@ -1357,8 +1357,8 @@
           <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 14px;margin-bottom:14px;border-radius:12px;background:rgba(255,255,255,0.025);border:1px solid var(--border);font-size:12px;">
             <strong style="color:var(--text-primary);">Quick Guide:</strong>
             <span style="display:inline-flex;align-items:center;gap:6px;"><span class="badge badge-rose">SUSPENDED (TOP)</span> <span style="color:var(--text-muted);">Always pinned on top with frozen cookie/hr history</span></span>
-            <span style="display:inline-flex;align-items:center;gap:6px;"><span class="badge badge-rose">THIEF / BOT</span> <span style="color:var(--text-muted);">60+/hr across 6+ servers, 180+/hr flood, or script bot</span></span>
-            <span style="display:inline-flex;align-items:center;gap:6px;"><span class="badge badge-amber">WATCHLIST</span> <span style="color:var(--text-muted);">Same IP (2+), 3+ IPs, or 50+/hr multi-slot</span></span>
+            <span style="display:inline-flex;align-items:center;gap:6px;"><span class="badge badge-rose">THIEF / BOT</span> <span style="color:var(--text-muted);">60+/hr across 6+ servers, 120+/hr across 3+ servers, or no-ext script</span></span>
+            <span style="display:inline-flex;align-items:center;gap:6px;"><span class="badge badge-amber">WATCHLIST / OLD EXT</span> <span style="color:var(--text-muted);">Old v1.5 polling 1 server (ask to update — NOT a thief!), Same IP (2+), or 3+ IPs</span></span>
             <span style="display:inline-flex;align-items:center;gap:6px;"><span class="badge badge-emerald">NORMAL</span> <span style="color:var(--text-muted);">Normal server switching when busy is safe &amp; not flagged</span></span>
           </div>
 

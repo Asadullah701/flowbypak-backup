@@ -3004,32 +3004,39 @@ final class AdminRoutes
             $verdict = 'NORMAL';
             $verdictLabel = 'NORMAL USER';
 
-            // Normal users frequently switch between servers when a slot is busy —
-            // server switching alone with normal pull volume is NOT cookie theft!
+            // IMPORTANT: Old extensions (v1.5 / v1.6) had NO ETag/version-check caching and re-fetched the SAME
+            // 1 server every few seconds (300-600 pulls/hr on 1 slot). That is OLD EXTENSION POLLING, NOT cookie theft!
+            // A real cookie thief scrapes MANY DIFFERENT servers (6+ slots) or uses blank/script requests or multi-IP farms.
+            $isOldUncachedExt = (!$isBlankExt && version_compare($extVer, '1.7', '<'));
+            $isSingleServerPolling = ($slotsCnt <= 2 && $ipCnt <= 1 && $sharedCnt <= 1);
+
             if ($slotsCnt >= 6 && $c1h >= 60) {
-                $score += 75;
-                $reasons[] = "Bulk scraped {$slotsCnt} servers at {$c1h} pulls/1h (#" . implode(', #', $slotsList) . ')';
+                $score += 80;
+                $reasons[] = "Scraped {$slotsCnt} different servers at {$c1h} pulls/1h (#" . implode(', #', $slotsList) . ')';
             } elseif ($slotsCnt >= 5 && $isBlankExt && $c1h >= 25) {
-                $score += 70;
+                $score += 75;
                 $reasons[] = "No-ext script scraped {$slotsCnt} servers ({$c1h}/1h)";
             } elseif ($slotsCnt >= 4 && $c1h >= 50) {
                 $score += 35;
                 $reasons[] = "High multi-server rate: {$slotsCnt} servers · {$c1h} pulls/1h";
             }
 
-            if ($c1h >= 180) {
-                $score += 70;
-                $reasons[] = "Extreme bot flood: {$c1h} pulls/1h";
-            } elseif ($isOldSpoofExt && $c1h >= 40) {
-                $score += 65;
-                $reasons[] = "Old/spoofed ext v{$extVer} bot ({$c1h} pulls/1h)";
+            if ($c1h >= 180 && $slotsCnt >= 3) {
+                $score += 75;
+                $reasons[] = "Multi-server bot flood: {$c1h} pulls/1h across {$slotsCnt} servers";
             } elseif ($c1h >= 120 && $slotsCnt >= 3) {
                 $score += 65;
                 $reasons[] = "Rapid multi-slot harvest ({$c1h} pulls/1h across {$slotsCnt} servers)";
+            } elseif ($c1h >= 180 && $isSingleServerPolling) {
+                // High pulls on 1-2 servers from a single IP = old extension polling loop (NOT a thief!)
+                $score += 25;
+                $reasons[] = $isOldUncachedExt
+                    ? "Old ext v{$extVer} polling same {$slotsCnt} server(s) ({$c1h}/1h) — needs update, NOT a thief"
+                    : "High single-server polling ({$c1h}/1h on {$slotsCnt} server) — likely multi-tab/old cache";
             }
 
             if ($isBlankExt && $c1h >= 30) {
-                $score += 40;
+                $score += 45;
                 $reasons[] = "No extension header ({$c1h} pulls/1h)";
             }
 
@@ -3048,7 +3055,7 @@ final class AdminRoutes
                 $reasons[] = "Switched {$ipCnt} IPs today";
             }
 
-            if ($minToday >= 360 && $c1h >= 40) {
+            if ($minToday >= 360 && $c1h >= 40 && $slotsCnt >= 3) {
                 $score += 30;
                 $reasons[] = 'Always-on ' . round($minToday / 60, 1) . 'h today';
             }
@@ -3057,7 +3064,7 @@ final class AdminRoutes
                 || ($slotsCnt >= 5 && $isBlankExt && $c1h >= 25)
                 || ($slotsCnt >= 4 && $isBlankExt && $c1h >= 40)
                 || ($c1h >= 120 && $slotsCnt >= 3);
-            $isBot = ($c1h >= 180) || ($isOldSpoofExt && $c1h >= 40);
+            $isBot = ($c1h >= 180 && ($slotsCnt >= 3 || $isBlankExt || $ipCnt >= 2));
 
             if ($isThief) {
                 $verdict = 'THIEF';
@@ -3069,21 +3076,21 @@ final class AdminRoutes
                 $confirmedThievesIds[$uid] = true;
             } elseif ($score >= 25) {
                 $verdict = 'SUSPICIOUS';
-                if ($isModdedExt) {
+                if ($c1h >= 180 && $isSingleServerPolling) {
+                    $verdictLabel = $isOldUncachedExt ? ('OLD EXT v' . $extVer) : 'HIGH POLL (1 SLOT)';
+                } elseif ($isModdedExt) {
                     $verdictLabel = 'MODIFIED EXT';
                 } elseif ($sharedCnt >= 2) {
                     $verdictLabel = 'SAME IP (' . $sharedCnt . ')';
                 } elseif ($ipCnt >= 3) {
                     $verdictLabel = 'MULTI-IP (' . $ipCnt . ')';
-                } elseif ($minToday >= 360 && $c1h >= 40) {
-                    $verdictLabel = '24/7 ALWAYS-ON';
                 } else {
                     $verdictLabel = 'WATCHLIST';
                 }
                 $suspiciousIds[$uid] = true;
             } else {
                 $verdict = 'NORMAL';
-                $verdictLabel = $slotsCnt >= 3 ? 'NORMAL (SWITCHED)' : ($isBlankExt && $c1h > 0 ? 'NORMAL (OLD EXT)' : 'NORMAL USER');
+                $verdictLabel = $slotsCnt >= 3 ? 'NORMAL (SWITCHED)' : ($isOldUncachedExt ? ('NORMAL (OLD v' . $extVer . ')') : 'NORMAL USER');
             }
 
             $primaryReason = !empty($reasons)
