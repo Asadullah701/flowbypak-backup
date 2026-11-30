@@ -3964,6 +3964,10 @@ $__pfExtZipName = 'PakFlow_v' . $__pfExtSafeVer . '.zip';
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
               <span id="heroExtBtnText">Download Extension (v<?= $__pfExtSafeVer ?>)</span>
             </a>
+            <a href="/downloads/desktop" download class="btn-ext-sec" id="heroDesktopAppBtn" style="display:none;border-color:rgba(139,92,246,0.55);background:rgba(139,92,246,0.2);color:#f3e8ff;">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="2" y="3" width="20" height="14" rx="2" ry="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
+              <span id="heroDesktopAppText">Download Desktop App</span>
+            </a>
             <a href="/downloads/mobile-app" download class="btn-ext-sec" id="heroMobileAppBtn" style="display:none;border-color:rgba(16,185,129,0.45);background:rgba(16,185,129,0.16);color:#ecfdf5;">
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="5" y="2" width="14" height="20" rx="2" ry="2"/><line x1="12" y1="18" x2="12.01" y2="18"/></svg>
               <span id="heroMobileAppText">Download Mobile App</span>
@@ -4350,6 +4354,30 @@ $__pfExtZipName = 'PakFlow_v' . $__pfExtSafeVer . '.zip';
           if (!res.ok) return;
           const data = await res.json();
           applyPublicDemoConfig(data && data.demoConfig ? data.demoConfig : null);
+          const deskApp = data && data.desktopApp ? data.desktopApp : null;
+          const heroDeskBtn = document.getElementById('heroDesktopAppBtn');
+          const heroDeskTxt = document.getElementById('heroDesktopAppText');
+          if (heroDeskBtn) {
+            const deskUrl = deskApp && deskApp.downloadUrl ? String(deskApp.downloadUrl).trim() : '';
+            if (deskApp && deskApp.enabled && deskUrl) {
+              heroDeskBtn.style.display = 'inline-flex';
+              heroDeskBtn.setAttribute('href', deskUrl);
+              if (/^https?:\/\//i.test(deskUrl)) {
+                heroDeskBtn.removeAttribute('download');
+                heroDeskBtn.setAttribute('target', '_blank');
+                heroDeskBtn.setAttribute('rel', 'noopener noreferrer');
+              } else {
+                heroDeskBtn.setAttribute('download', deskApp.fileName || 'PakFlow-Setup.exe');
+                heroDeskBtn.removeAttribute('target');
+              }
+              if (heroDeskTxt) {
+                const dv = deskApp.version ? (' (v' + String(deskApp.version).replace(/^v/i, '') + ')') : '';
+                heroDeskTxt.textContent = 'Download Desktop App' + dv;
+              }
+            } else {
+              heroDeskBtn.style.display = 'none';
+            }
+          }
           const mobApp = data && data.mobileApp ? data.mobileApp : null;
           const heroMobBtn = document.getElementById('heroMobileAppBtn');
           const heroMobTxt = document.getElementById('heroMobileAppText');

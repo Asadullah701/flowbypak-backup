@@ -1,0 +1,71 @@
+{
+  "name": "pakflow-desktop",
+  "version": "1.0.0",
+  "description": "PakFlow — Official High-Speed Desktop Studio for Google Flow AI",
+  "author": "Flow by Pak",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "dev": "electron . --pakflow-dev",
+    "build:win": "electron-builder --win --x64",
+    "build:mac": "electron-builder --mac"
+  },
+  "dependencies": {
+    "electron-updater": "^6.3.9"
+  },
+  "devDependencies": {
+    "electron": "^35.1.5",
+    "electron-builder": "^25.1.8"
+  },
+  "build": {
+    "appId": "com.flowbypak.desktop",
+    "productName": "PakFlow",
+    "copyright": "Copyright © 2026 Flow by Pak",
+    "asar": true,
+    "compression": "maximum",
+    "directories": {
+      "output": "dist",
+      "buildResources": "assets"
+    },
+    "files": [
+      "main.js",
+      "preload-ui.js",
+      "preload-flow.js",
+      "renderer/**/*",
+      "assets/**/*",
+      "package.json"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": ["x64"]
+        }
+      ],
+      "icon": "assets/icon.png",
+      "artifactName": "PakFlow-Setup-${version}.${ext}"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "deleteAppDataOnUninstall": false,
+      "differentialPackage": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "PakFlow"
+    },
+    "mac": {
+      "target": ["dmg", "zip"],
+      "category": "public.app-category.video",
+      "icon": "assets/icon.png",
+      "artifactName": "PakFlow-${version}-${arch}.${ext}"
+    },
+    "publish": [
+      {
+        "provider": "generic",
+        "url": "https://flowbypak.com/downloads/desktop/"
+      }
+    ]
+  }
+}

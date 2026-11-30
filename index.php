@@ -130,6 +130,40 @@ if (($method === 'GET' || $method === 'HEAD') && str_starts_with($reqPath, '/dow
 
     $rel = substr($reqPath, strlen('/downloads/'));
     $exactBase = basename($rel);
+    // Desktop App Installer & Auto-Updater Feed (/downloads/desktop & /downloads/desktop/<file>)
+    $isDesktopAppReq = ($reqPath === '/downloads/desktop' || str_starts_with($reqPath, '/downloads/desktop/'));
+    if ($isDesktopAppReq) {
+        $deskDir = __DIR__ . DIRECTORY_SEPARATOR . 'data' . DIRECTORY_SEPARATOR . 'desktop_app';
+        $subRel = $reqPath === '/downloads/desktop' ? '' : ltrim(substr($reqPath, strlen('/downloads/desktop/')), '/');
+        $targetDesk = null;
+        if ($subRel !== '') {
+            $cand = $safeResolve($deskDir, basename($subRel));
+            if ($cand !== null) {
+                $targetDesk = $cand;
+            }
+        }
+        if ($targetDesk === null && $subRel === '' && is_dir($deskDir)) {
+            $installers = array_merge(
+                glob($deskDir . DIRECTORY_SEPARATOR . '*.exe') ?: [],
+                glob($deskDir . DIRECTORY_SEPARATOR . '*.dmg') ?: []
+            );
+            if (!empty($installers)) {
+                usort($installers, static fn($a, $b) => ((@filemtime($b) ?: 0) <=> (@filemtime($a) ?: 0)));
+                $targetDesk = $installers[0];
+            }
+        }
+        if ($targetDesk !== null && is_file($targetDesk) && is_readable($targetDesk)) {
+            $bName = basename($targetDesk);
+            $extLow = strtolower(pathinfo($bName, PATHINFO_EXTENSION));
+            $mime = $extLow === 'yml' || $extLow === 'yaml'
+                ? 'text/yaml; charset=utf-8'
+                : ($extLow === 'blockmap' ? 'application/octet-stream' : 'application/octet-stream');
+            $dispName = ($extLow === 'yml' || $extLow === 'yaml' || $extLow === 'blockmap') ? null : $bName;
+            Http::sendFile($targetDesk, $mime, $dispName, 'no-cache, must-revalidate');
+        }
+        Http::json(['success' => false, 'error' => 'DesktopAppNotFound', 'message' => 'Desktop App release file has not been uploaded yet.'], 404);
+    }
+
     $isMobileAppReq = ($reqPath === '/downloads/mobile-app' || str_ends_with(strtolower($exactBase), '.apk'));
     if ($isMobileAppReq) {
         $mobDir = __DIR__ . DIRECTORY_SEPARATOR . 'data' . DIRECTORY_SEPARATOR . 'mobile_app';

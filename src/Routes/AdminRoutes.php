@@ -252,7 +252,7 @@ final class AdminRoutes
                 }));
             }
             $merged = array_merge($current, $sanitized);
-            foreach (['windowsApp', 'broadcast', 'plans', 'planDurations', 'demoConfig', 'mobileApp', 'maintenance', 'toolsVisibility', 'extensions'] as $k) {
+            foreach (['windowsApp', 'broadcast', 'plans', 'planDurations', 'demoConfig', 'mobileApp', 'desktopApp', 'maintenance', 'toolsVisibility', 'extensions'] as $k) {
                 if (is_array($current[$k] ?? null) || is_array($update[$k] ?? null)) {
                     $merged[$k] = array_merge($current[$k] ?? [], is_array($update[$k] ?? null) ? $update[$k] : []);
                 }
@@ -373,6 +373,23 @@ final class AdminRoutes
             Helpers::requireAdmin();
             self::uploadMobileAppApk();
             return true;
+        }
+        if ($method === 'POST' && $path === '/admin/desktop-app/upload') {
+            Helpers::requireAdmin();
+            self::uploadDesktopAppFile();
+            return true;
+        }
+        if ($method === 'GET' && $path === '/desktop/config') {
+            header('Cache-Control: no-store, no-cache, must-revalidate');
+            $settings = Db::readSettings();
+            $defaults = Db::defaultSettings();
+            Http::json([
+                'success' => true,
+                'desktopApp' => array_merge(
+                    $defaults['desktopApp'] ?? [],
+                    is_array($settings['desktopApp'] ?? null) ? $settings['desktopApp'] : []
+                ),
+            ]);
         }
         if ($method === 'PUT' && $path === '/admin/controls/access-policy') {
             Helpers::requireAdmin();
@@ -1608,6 +1625,10 @@ final class AdminRoutes
                 $defaults['mobileApp'] ?? ['enabled' => false, 'version' => '1.0', 'downloadUrl' => ''],
                 is_array($settings['mobileApp'] ?? null) ? $settings['mobileApp'] : []
             ),
+            'desktopApp' => array_merge(
+                $defaults['desktopApp'] ?? ['enabled' => false, 'version' => '1.0.0', 'downloadUrl' => '/downloads/desktop'],
+                is_array($settings['desktopApp'] ?? null) ? $settings['desktopApp'] : []
+            ),
             'toolsVisibility' => [
                 'chatgpt' => false,
                 'supergrok' => false,
@@ -2449,6 +2470,69 @@ final class AdminRoutes
             'success' => true,
             'message' => "Android APK v{$cleanVer} ({$sizeLabel}) uploaded and enabled on User Portal!",
             'mobileApp' => $mobileApp,
+        ]);
+    }
+
+    private static function uploadDesktopAppFile(): void
+    {
+        if (empty($_FILES['file']) || !is_array($_FILES['file'])) {
+            Http::json(['success' => false, 'error' => 'Please select a Desktop App file (.exe, .yml, .blockmap, .dmg).'], 400);
+        }
+        $f = $_FILES['file'];
+        if (($f['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK || empty($f['tmp_name']) || !is_uploaded_file((string)$f['tmp_name'])) {
+            Http::json(['success' => false, 'error' => 'File upload failed (check PHP upload_max_filesize / post_max_size for large .exe files, or paste a GitHub Releases link).'], 400);
+        }
+        $origName = basename((string)($f['name'] ?? ''));
+        $ext = strtolower(pathinfo($origName, PATHINFO_EXTENSION));
+        if (!in_array($ext, ['exe', 'yml', 'yaml', 'blockmap', 'dmg', 'zip'], true)) {
+            Http::json(['success' => false, 'error' => 'Allowed desktop release formats: .exe, .yml, .blockmap, .dmg, .zip'], 400);
+        }
+        $safeBase = preg_replace('/[^a-zA-Z0-9._-]/', '_', $origName);
+        if ($safeBase === '' || $safeBase === null) {
+            $safeBase = 'PakFlow-Setup.' . $ext;
+        }
+        $deskDir = dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'data' . DIRECTORY_SEPARATOR . 'desktop_app';
+        if (!is_dir($deskDir)) {
+            @mkdir($deskDir, 0775, true);
+        }
+        $destPath = $deskDir . DIRECTORY_SEPARATOR . $safeBase;
+        if (!@move_uploaded_file((string)$f['tmp_name'], $destPath)) {
+            Http::json(['success' => false, 'error' => 'Failed to save desktop release file on server.'], 500);
+        }
+
+        $bytes = @filesize($destPath) ?: 0;
+        $sizeLabel = $bytes >= 1048576
+            ? (round($bytes / 1048576, 1) . ' MB')
+            : (max(1, (int)round($bytes / 1024)) . ' KB');
+
+        $rawVer = trim((string)($_POST['version'] ?? ''));
+        $cleanVer = ltrim($rawVer, 'vV');
+        if ($cleanVer === '' && preg_match('/(\d+\.\d+\.\d+)/', $safeBase, $vm)) {
+            $cleanVer = $vm[1];
+        }
+
+        $settings = Db::readSettings();
+        $defaults = Db::defaultSettings()['desktopApp'];
+        $cur = array_merge($defaults, is_array($settings['desktopApp'] ?? null) ? $settings['desktopApp'] : []);
+        if ($cleanVer !== '') {
+            $cur['version'] = $cleanVer;
+        }
+        if ($ext === 'exe' || $ext === 'dmg') {
+            $cur['enabled'] = true;
+            $cur['fileName'] = $safeBase;
+            $cur['fileSize'] = $sizeLabel;
+            $cur['downloadUrl'] = '/downloads/desktop/' . rawurlencode($safeBase);
+        }
+        $cur['updatedAt'] = Db::isoNow();
+        $settings['desktopApp'] = $cur;
+        Db::writeSettings($settings);
+
+        Http::json([
+            'success' => true,
+            'message' => "Uploaded {$safeBase} ({$sizeLabel}) for PakFlow Desktop App!",
+            'fileName' => $safeBase,
+            'fileSize' => $sizeLabel,
+            'desktopApp' => $cur,
         ]);
     }
 

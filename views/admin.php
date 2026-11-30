@@ -1629,8 +1629,57 @@
           </div>
         </section>
 
-        <!-- VIEW 6: EXTENSION BUILDER & MOBILE APP RELEASES -->
+        <!-- VIEW 6: EXTENSION BUILDER, DESKTOP & MOBILE APP RELEASES -->
         <section id="view-extension" class="view-pane hidden">
+          <!-- PakFlow Desktop App (Windows / macOS + Zero-Uninstall Auto-Updater) -->
+          <div class="card" style="margin-bottom:16px;border-color:rgba(139,92,246,0.42);">
+            <div class="card-head">
+              <div>
+                <h3 class="card-title">PakFlow Desktop App (Windows / Auto-Updates) <span id="deskAppLivePill" class="badge badge-muted" style="margin-left:8px;">OFF</span></h3>
+                <p id="deskAppLiveMeta" class="card-desc">Publish your Windows .exe + latest.yml + .blockmap (or paste a GitHub Releases URL) — gives users a Desktop App button alongside Web Extension and delivers zero-uninstall auto-updates.</p>
+              </div>
+              <a id="deskAppDownloadLink" href="/downloads/desktop" class="btn btn-ghost btn-sm hidden" target="_blank" rel="noopener noreferrer">Test Download</a>
+            </div>
+            <div class="toggle-row" style="margin-bottom:10px;">
+              <div>
+                <strong>Show "Download Desktop App" Button on User Portal</strong>
+                <span>Gives users the choice to use the fast Desktop App (with built-in Proxy &amp; Auto-Updates) or Web Extension.</span>
+              </div>
+              <input id="deskAppEnabled" type="checkbox" class="switch" />
+            </div>
+            <div class="toggle-row" style="margin-bottom:14px;">
+              <div>
+                <strong>Force Update (Mandatory)</strong>
+                <span>When ON, older Desktop App versions immediately prompt users to restart &amp; install the new version.</span>
+              </div>
+              <input id="deskAppForceUpdate" type="checkbox" class="switch" />
+            </div>
+            <div class="grid-2" style="margin-bottom:10px;">
+              <div class="field">
+                <label for="deskAppVersion">Desktop App Version (e.g. 1.0.0)</label>
+                <input id="deskAppVersion" class="input" type="text" placeholder="1.0.0" value="1.0.0" />
+              </div>
+              <div class="field">
+                <label for="deskAppFile">Upload Release File (.exe, latest.yml, .blockmap)</label>
+                <div style="display:flex;gap:8px;align-items:center;">
+                  <input id="deskAppFile" class="input" type="file" accept=".exe,.yml,.yaml,.blockmap,.dmg,.zip" style="padding:6px 8px;" />
+                  <button id="uploadDeskAppBtn" type="button" class="btn btn-primary" style="white-space:nowrap;">Upload File</button>
+                </div>
+              </div>
+            </div>
+            <div class="grid-2" style="margin-bottom:12px;">
+              <div class="field">
+                <label for="deskAppUrl">Direct Download URL (Installer .exe or GitHub Releases link)</label>
+                <input id="deskAppUrl" class="input" type="text" placeholder="/downloads/desktop or https://github.com/.../releases/latest/download/PakFlow-Setup-1.0.0.exe" />
+              </div>
+              <div class="field">
+                <label for="deskAppFeedUrl">Auto-Update Feed URL (Folder containing latest.yml &amp; .blockmap)</label>
+                <input id="deskAppFeedUrl" class="input" type="text" placeholder="https://flowbypak.com/downloads/desktop/ or https://github.com/.../releases/latest/download/" />
+              </div>
+            </div>
+            <button id="saveDeskAppBtn" type="button" class="btn btn-primary">Save Desktop App Settings</button>
+          </div>
+
           <!-- Android Mobile App (APK) Manager -->
           <div class="card" style="margin-bottom:16px;border-color:rgba(16,185,129,0.34);">
             <div class="card-head">
@@ -3543,6 +3592,84 @@
       finally { btn.disabled = false; }
     });
 
+    function renderDesktopAppSettings(da) {
+      const enabled = Boolean(da && da.enabled);
+      const ver = (da && da.version) ? String(da.version) : '1.0.0';
+      const url = (da && da.downloadUrl) ? String(da.downloadUrl) : '/downloads/desktop';
+      const feedUrl = (da && da.updateFeedUrl) ? String(da.updateFeedUrl) : 'https://flowbypak.com/downloads/desktop/';
+      const fName = (da && da.fileName) ? String(da.fileName) : '';
+      const fSize = (da && da.fileSize) ? String(da.fileSize) : '';
+      if ($('deskAppEnabled')) $('deskAppEnabled').checked = enabled;
+      if ($('deskAppForceUpdate')) $('deskAppForceUpdate').checked = Boolean(da && da.forceUpdate);
+      if ($('deskAppVersion')) $('deskAppVersion').value = ver;
+      if ($('deskAppUrl')) $('deskAppUrl').value = url;
+      if ($('deskAppFeedUrl')) $('deskAppFeedUrl').value = feedUrl;
+      if ($('deskAppLivePill')) {
+        $('deskAppLivePill').textContent = enabled && url ? ('LIVE · v' + ver) : 'OFF';
+        $('deskAppLivePill').className = (enabled && url) ? 'badge badge-emerald' : 'badge badge-muted';
+      }
+      if ($('deskAppLiveMeta')) {
+        $('deskAppLiveMeta').textContent = (fName && fSize)
+          ? ('Active Installer: ' + fName + ' (' + fSize + ') — ' + (enabled ? 'Visible on User Dashboard' : 'Hidden from users'))
+          : (url ? ('Active Link: ' + url) : 'Publish your Windows .exe + latest.yml + .blockmap (or paste a GitHub Releases URL).');
+      }
+      if ($('deskAppDownloadLink')) {
+        $('deskAppDownloadLink').classList.toggle('hidden', !url);
+        if (url) $('deskAppDownloadLink').href = url;
+      }
+    }
+
+    if ($('uploadDeskAppBtn')) {
+      $('uploadDeskAppBtn').addEventListener('click', async () => {
+        const fileIn = $('deskAppFile');
+        const f = fileIn && fileIn.files && fileIn.files[0];
+        if (!f) return showToast('Please choose a Desktop release file (.exe, latest.yml, .blockmap) first', true);
+        const btn = $('uploadDeskAppBtn');
+        btn.disabled = true;
+        btn.textContent = 'Uploading...';
+        try {
+          const fd = new FormData();
+          fd.append('file', f);
+          fd.append('version', ($('deskAppVersion')?.value || '1.0.0').trim() || '1.0.0');
+          const res = await fetch('/api/admin/desktop-app/upload', {
+            method: 'POST',
+            headers: { 'Authorization': 'Bearer ' + getToken() },
+            body: fd,
+          });
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok || !data.success) throw new Error(data.error || data.message || 'Desktop file upload failed');
+          if (state.settings) state.settings.desktopApp = data.desktopApp;
+          renderDesktopAppSettings(data.desktopApp);
+          fileIn.value = '';
+          showToast(data.message || 'Desktop file uploaded!');
+        } catch (err) { showToast(err.message, true); }
+        finally { btn.disabled = false; btn.textContent = 'Upload File'; }
+      });
+    }
+
+    if ($('saveDeskAppBtn')) {
+      $('saveDeskAppBtn').addEventListener('click', async () => {
+        const btn = $('saveDeskAppBtn');
+        btn.disabled = true;
+        try {
+          const cur = (state.settings && state.settings.desktopApp) || {};
+          const next = Object.assign({}, cur, {
+            enabled: Boolean($('deskAppEnabled')?.checked),
+            forceUpdate: Boolean($('deskAppForceUpdate')?.checked),
+            version: ($('deskAppVersion')?.value || '1.0.0').trim() || '1.0.0',
+            downloadUrl: ($('deskAppUrl')?.value || '').trim(),
+            updateFeedUrl: ($('deskAppFeedUrl')?.value || 'https://flowbypak.com/downloads/desktop/').trim(),
+            updatedAt: new Date().toISOString(),
+          });
+          await api('/api/admin/settings', { method: 'PUT', body: JSON.stringify({ desktopApp: next }) });
+          if (state.settings) state.settings.desktopApp = next;
+          renderDesktopAppSettings(next);
+          showToast('Desktop App settings saved!');
+        } catch (err) { showToast(err.message, true); }
+        finally { btn.disabled = false; }
+      });
+    }
+
     function renderMobileAppSettings(ma) {
       const enabled = Boolean(ma && ma.enabled);
       const ver = (ma && ma.version) ? String(ma.version) : '1.0';
@@ -4594,6 +4721,7 @@
       if ($('extWebStoreUrl')) $('extWebStoreUrl').value = flowExt.webStoreUrl || '';
       $('extDirectUrl').value = flowExt.downloadUrl || '';
       $('extInstructions').value = flowExt.instructions || '';
+      renderDesktopAppSettings(st.desktopApp || {});
       renderMobileAppSettings(st.mobileApp || {});
 
       const bc = st.broadcast || {};

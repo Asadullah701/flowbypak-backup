@@ -1,0 +1,64 @@
+name: Build PakFlow Desktop App (Windows & macOS)
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Release version (e.g. 1.0.0)'
+        required: false
+        default: ''
+  push:
+    tags:
+      - 'desktop-v*'
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    name: Build Windows x64 (.exe + Auto-Update Blockmap)
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: desktop-app/package-lock.json
+
+      - name: Set version if provided
+        if: ${{ inputs.version != '' }}
+        working-directory: desktop-app
+        shell: pwsh
+        run: npm version ${{ inputs.version }} --no-git-tag-version
+
+      - name: Install dependencies
+        working-directory: desktop-app
+        run: npm install --no-audit --no-fund
+
+      - name: Build Windows Installer (.exe + latest.yml + .blockmap)
+        working-directory: desktop-app
+        run: npm run build:win
+
+      - name: Upload Windows Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: pakflow-desktop-windows
+          path: |
+            desktop-app/dist/*.exe
+            desktop-app/dist/*.blockmap
+            desktop-app/dist/latest.yml
+
+      - name: Publish to GitHub Release (on desktop-v* tag)
+        if: startsWith(github.ref, 'refs/tags/desktop-v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            desktop-app/dist/*.exe
+            desktop-app/dist/*.blockmap
+            desktop-app/dist/latest.yml
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

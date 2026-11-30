@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PakFlow Desktop Studio</title>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <!-- TOP STUDIO BAR (Shown when logged in) -->
+  <header id="topBar" class="topbar hidden">
+    <div class="tb-left">
+      <img src="../assets/icon.png" alt="PakFlow" class="tb-logo" />
+      <div class="tb-brand">
+        <span class="tb-title">PakFlow</span>
+        <span id="planPill" class="pill pill-purple">PRO</span>
+      </div>
+      <div class="tb-divider"></div>
+      <div class="mode-switch">
+        <button id="modeFlowBtn" type="button" class="mode-btn active">Google Flow</button>
+        <button id="modeNanoBtn" type="button" class="mode-btn">Nano Banana</button>
+      </div>
+      <select id="slotSelect" class="slot-select" title="Switch Flow Server"></select>
+      <button id="reloadBtn" type="button" class="icon-btn" title="Reload Flow">↻</button>
+    </div>
+
+    <div class="tb-right">
+      <button id="updateReadyBtn" type="button" class="pill-btn pill-emerald hidden">Update Ready · Restart</button>
+      <button id="proxyBtn" type="button" class="pill-btn pill-muted" title="Built-in Flow Proxy (Fixes Unusual Activity)">
+        <span id="proxyDot" class="dot dot-off"></span>
+        <span id="proxyBtnLabel">Proxy: OFF</span>
+      </button>
+      <div class="credits-box" title="Your Real PakFlow Account Credits & Remaining Days">
+        <span id="creditsVal" class="credits-num">0 Cr</span>
+        <span id="daysVal" class="days-num">0d</span>
+      </div>
+      <button id="downloadsBtn" type="button" class="icon-btn" title="Open Downloads\PakFlow Folder">↓</button>
+      <button id="logoutBtn" type="button" class="btn-ghost-sm" title="Sign Out">Sign Out</button>
+    </div>
+  </header>
+
+  <!-- FLOW LOADING PLACEHOLDER (Visible underneath WebContentsView while syncing) -->
+  <div id="flowLoadingPane" class="flow-loading hidden">
+    <div class="spinner"></div>
+    <h3 id="flowLoadingTitle">Connecting to Google Flow...</h3>
+    <p id="flowLoadingSub">Injecting secure RAM-only session &amp; checking server health</p>
+  </div>
+
+  <!-- LOGIN VIEW (Exact PakFlow Web Portal Aesthetic) -->
+  <main id="loginView" class="login-wrap">
+    <div class="login-card">
+      <div class="login-brand">
+        <img src="../assets/icon.png" alt="PakFlow" class="login-logo" />
+        <div>
+          <h1>PakFlow Desktop</h1>
+          <p>High-Speed Google Flow AI Studio · <span id="appVerTag">v1.0.0</span></p>
+        </div>
+      </div>
+
+      <div id="loginError" class="alert-error hidden"></div>
+
+      <form id="loginForm" class="login-form">
+        <label class="field-label" for="emailInput">Account Email</label>
+        <input id="emailInput" type="email" class="field-input" placeholder="you@gmail.com" required autocomplete="email" />
+
+        <label class="field-label" for="passwordInput">Password</label>
+        <input id="passwordInput" type="password" class="field-input" placeholder="Enter your PakFlow password" required autocomplete="current-password" />
+
+        <button id="loginSubmitBtn" type="submit" class="btn-primary-full">Sign In &amp; Launch Google Flow</button>
+      </form>
+
+      <div class="login-badges">
+        <span>✓ Same Web Login</span>
+        <span>✓ Built-in Proxy</span>
+        <span>✓ Auto Updates</span>
+      </div>
+
+      <div class="login-foot">
+        <button id="openWebPortalBtn" type="button" class="link-btn">Open flowbypak.com in Browser</button>
+        <button id="openPreLoginProxyBtn" type="button" class="link-btn">Configure Proxy</button>
+      </div>
+    </div>
+  </main>
+
+  <!-- BUILT-IN PROXY MANAGER MODAL -->
+  <div id="proxyModal" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <div class="modal-head">
+        <div>
+          <h2>Flow Proxy Manager</h2>
+          <p>Routes Google Flow through your proxy (fixes "Unusual activity" on ISP IPs) with WebRTC IP-leak protection.</p>
+        </div>
+        <button id="closeProxyModalBtn" type="button" class="icon-btn">✕</button>
+      </div>
+
+      <div class="modal-body">
+        <label class="toggle-row">
+          <div>
+            <strong>Enable Proxy for Google Flow</strong>
+            <span>When ON, only Google Flow traffic uses this proxy. PakFlow login &amp; updates stay fast &amp; direct.</span>
+          </div>
+          <input id="proxyEnabledToggle" type="checkbox" class="toggle-cb" />
+        </label>
+
+        <div class="field-group">
+          <label class="field-label" for="proxyQuickPaste">Quick Paste (Auto-Fill)</label>
+          <div class="row-gap">
+            <input id="proxyQuickPaste" type="text" class="field-input" placeholder="host:port:user:pass  or  http://user:pass@host:port" />
+            <button id="proxyParseBtn" type="button" class="btn-secondary">Parse</button>
+          </div>
+        </div>
+
+        <div class="grid-3">
+          <div>
+            <label class="field-label" for="proxyProtocol">Protocol</label>
+            <select id="proxyProtocol" class="field-input">
+              <option value="http">HTTP</option>
+              <option value="https">HTTPS</option>
+              <option value="socks5">SOCKS5</option>
+            </select>
+          </div>
+          <div>
+            <label class="field-label" for="proxyHost">Proxy Host / IP</label>
+            <input id="proxyHost" type="text" class="field-input" placeholder="geo.iproyal.com" />
+          </div>
+          <div>
+            <label class="field-label" for="proxyPort">Port</label>
+            <input id="proxyPort" type="text" class="field-input" placeholder="12321" />
+          </div>
+        </div>
+
+        <div class="grid-2">
+          <div>
+            <label class="field-label" for="proxyUser">Username (Optional)</label>
+            <input id="proxyUser" type="text" class="field-input" placeholder="Proxy username" />
+          </div>
+          <div>
+            <label class="field-label" for="proxyPass">Password (Optional)</label>
+            <input id="proxyPass" type="password" class="field-input" placeholder="Proxy password" />
+          </div>
+        </div>
+
+        <div id="proxyTestResult" class="test-box hidden"></div>
+      </div>
+
+      <div class="modal-foot">
+        <button id="proxyTestBtn" type="button" class="btn-secondary">Test Proxy IP</button>
+        <div style="display:flex;gap:8px;">
+          <button id="proxyCancelBtn" type="button" class="btn-ghost-sm">Cancel</button>
+          <button id="proxySaveBtn" type="button" class="btn-primary-sm">Save &amp; Apply</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- TOAST -->
+  <div id="toast" class="toast hidden"></div>
+
+  <script src="./app.js"></script>
+</body>
+</html>
