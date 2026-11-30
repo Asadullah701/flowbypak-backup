@@ -15,6 +15,7 @@ contextBridge.exposeInMainWorld('pakflowDesktop', {
   selectAdminProxy: (proxyId) => ipcRenderer.invoke('pakflow:proxy-select-admin', proxyId),
   refreshProxies: () => ipcRenderer.invoke('pakflow:proxy-refresh-admin'),
   installUpdate: () => ipcRenderer.invoke('pakflow:update-install'),
+  checkUpdateNow: () => ipcRenderer.invoke('pakflow:check-update-now'),
   openDownloads: () => ipcRenderer.invoke('pakflow:open-downloads'),
   openExternal: (url) => ipcRenderer.invoke('pakflow:open-external', url),
 

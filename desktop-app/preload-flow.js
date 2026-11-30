@@ -102,42 +102,53 @@ function injectFlowPrivacyCss() {
       cursor: default !important;
     }
 
-    /* PakFlow Branded Homepage Overlay Elements */
+    /* PakFlow Branded Homepage Welcome Header (shows logged-in user's name + credits, zero shared projects) */
     #pakflow-home-ultra-root {
       position: fixed;
-      top: 18px;
-      right: 20px;
+      top: 22px;
+      left: 50%;
+      transform: translateX(-50%);
       z-index: 2147483640;
       display: flex;
       align-items: center;
-      gap: 10px;
-      background: rgba(16, 16, 28, 0.94);
-      border: 1px solid rgba(139, 92, 246, 0.45);
-      border-radius: 999px;
-      padding: 7px 14px;
+      gap: 12px;
+      background: rgba(18, 16, 34, 0.96);
+      border: 1px solid rgba(139, 92, 246, 0.55);
+      border-radius: 16px;
+      padding: 12px 20px;
       color: #f8fafc;
       font-family: "Segoe UI", system-ui, sans-serif;
-      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
+      box-shadow: 0 18px 44px rgba(0, 0, 0, 0.65);
+      max-width: 92vw;
     }
     #pakflow-home-ultra-root .pf-pill-plan {
       background: linear-gradient(135deg, #8b5cf6, #6d28d9);
       color: #fff;
       font-size: 11px;
       font-weight: 800;
-      padding: 3px 9px;
+      padding: 4px 10px;
       border-radius: 999px;
       letter-spacing: 0.04em;
+    }
+    #pakflow-home-ultra-root .pf-pill-name {
+      font-size: 14px;
+      font-weight: 800;
+      color: #ffffff;
     }
     #pakflow-home-ultra-root .pf-pill-credits {
       font-size: 12.5px;
       font-weight: 800;
-      color: #e9d5ff;
+      color: #6ee7b7;
       font-family: Consolas, monospace;
+      background: rgba(16, 185, 129, 0.16);
+      border: 1px solid rgba(16, 185, 129, 0.42);
+      padding: 3px 10px;
+      border-radius: 999px;
     }
     #pakflow-home-ultra-root .pf-pill-email {
       font-size: 11.5px;
       color: #94a3b8;
-      max-width: 185px;
+      max-width: 220px;
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
@@ -276,11 +287,15 @@ function renderPakFlowHomeOverlays() {
     }
     const planLabel = String(userMeta.plan || 'PRO').toUpperCase();
     const crLabel = Number(userMeta.credits ?? 0).toLocaleString() + ' Cr';
+    const userName = String(userMeta.name || (userMeta.email ? String(userMeta.email).split('@')[0] : 'PakFlow User'));
     const emailLabel = String(userMeta.email || '');
     ultraEl.innerHTML =
       '<span class="pf-pill-plan">' + planLabel + '</span>' +
-      '<span class="pf-pill-credits">' + crLabel + '</span>' +
-      (emailLabel ? '<span class="pf-pill-email">' + emailLabel.replace(/</g, '&lt;') + '</span>' : '');
+      '<div style="display:flex;flex-direction:column;gap:1px;">' +
+        '<span class="pf-pill-name">' + userName.replace(/</g, '&lt;') + '</span>' +
+        (emailLabel ? '<span class="pf-pill-email">' + emailLabel.replace(/</g, '&lt;') + '</span>' : '') +
+      '</div>' +
+      '<span class="pf-pill-credits">' + crLabel + '</span>';
   } else if (ultraEl) {
     ultraEl.remove();
   }

@@ -52,6 +52,7 @@ app.commandLine.appendSwitch('disable-background-timer-throttling');
 let mainWindow = null;
 let flowView = null;
 let flowViewVisible = false;
+let uiModalOpen = false;
 let currentFlowPartition = null;
 
 // Runtime state
@@ -514,7 +515,7 @@ async function injectCookiesIntoSession(ses, cookiesArr) {
 function layoutFlowView() {
   if (!mainWindow || mainWindow.isDestroyed() || !flowView) return;
   const [w, h] = mainWindow.getContentSize();
-  if (flowViewVisible) {
+  if (flowViewVisible && !uiModalOpen) {
     flowView.setBounds({ x: 0, y: TOPBAR_HEIGHT, width: Math.max(320, w), height: Math.max(200, h - TOPBAR_HEIGHT) });
   } else {
     flowView.setBounds({ x: 0, y: h + 50, width: 0, height: 0 });
@@ -899,7 +900,7 @@ function createMainWindow() {
     minWidth: 960,
     minHeight: 640,
     backgroundColor: '#07070c',
-    title: 'PakFlow — Google Flow AI Desktop Studio',
+    title: `PakFlow Desktop Studio v${APP_VERSION}`,
     icon: path.join(__dirname, 'assets', 'icon.png'),
     show: false,
     webPreferences: {
@@ -1029,10 +1030,30 @@ ipcMain.handle('pakflow:reload-flow', async (_e, { hard }) => {
 });
 
 ipcMain.handle('pakflow:set-modal-open', (_e, isOpen) => {
-  if (runtime.token && flowView) {
-    setFlowViewVisible(!isOpen);
-  }
+  uiModalOpen = Boolean(isOpen);
+  layoutFlowView();
   return { ok: true };
+});
+
+ipcMain.handle('pakflow:check-update-now', async () => {
+  if (!autoUpdater || !app.isPackaged) {
+    return { ok: true, status: 'up-to-date', version: APP_VERSION, message: `Running v${APP_VERSION}` };
+  }
+  try {
+    const cfg = await apiFetch('/api/desktop/config').catch(() => ({ ok: false }));
+    const feedUrl = (cfg.ok && cfg.data?.desktopApp?.updateFeedUrl && /^https?:\/\//i.test(String(cfg.data.desktopApp.updateFeedUrl)))
+      ? String(cfg.data.desktopApp.updateFeedUrl)
+      : 'https://github.com/pakrizwan69/flow/releases/latest/download/';
+    autoUpdater.setFeedURL({ provider: 'generic', url: feedUrl });
+    const res = await autoUpdater.checkForUpdates();
+    const remoteVer = String(res?.updateInfo?.version || APP_VERSION);
+    if (remoteVer && remoteVer !== APP_VERSION) {
+      return { ok: true, status: 'available', version: remoteVer, message: `Downloading update v${remoteVer}...` };
+    }
+    return { ok: true, status: 'up-to-date', version: APP_VERSION, message: `You are on the latest version (v${APP_VERSION})` };
+  } catch (err) {
+    return { ok: false, error: err?.message || 'Update check failed.' };
+  }
 });
 
 ipcMain.handle('pakflow:proxy-parse', (_e, rawString) => {

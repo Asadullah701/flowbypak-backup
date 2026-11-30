@@ -1282,10 +1282,10 @@ final class Db
             'desktopApp' => [
                 'enabled' => false,
                 'title' => 'PakFlow Desktop App',
-                'version' => '1.0.0',
+                'version' => '1.0.2',
                 'minVersion' => '1.0.0',
-                'downloadUrl' => '/downloads/desktop',
-                'updateFeedUrl' => 'https://flowbypak.com/downloads/desktop/',
+                'downloadUrl' => 'https://github.com/pakrizwan69/flow/releases/latest/download/PakFlow-Setup-1.0.2.exe',
+                'updateFeedUrl' => 'https://github.com/pakrizwan69/flow/releases/latest/download/',
                 'forceUpdate' => false,
                 'releaseNotes' => '',
                 'fileName' => '',

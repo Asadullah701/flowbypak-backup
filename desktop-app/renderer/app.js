@@ -23,6 +23,7 @@ function renderState(st) {
   if (!st) return;
   appState = st;
   if ($('appVerTag') && st.appVersion) $('appVerTag').textContent = 'v' + st.appVersion;
+  if ($('verCheckBtn') && st.appVersion) $('verCheckBtn').textContent = 'v' + st.appVersion;
 
   if (!st.authenticated) {
     $('topBar').classList.add('hidden');
@@ -138,6 +139,7 @@ $('loginForm').addEventListener('submit', async (e) => {
       $('loginError').textContent = res.error || 'Login failed.';
       $('loginError').classList.remove('hidden');
     } else if (res.state) {
+      closeProxyModal();
       renderState(res.state);
       showToast('Welcome to PakFlow Desktop!', 'success');
     }
@@ -182,6 +184,22 @@ $('updateReadyBtn').addEventListener('click', () => {
     api.installUpdate();
   }
 });
+if ($('verCheckBtn')) {
+  $('verCheckBtn').addEventListener('click', async () => {
+    const btn = $('verCheckBtn');
+    const prev = btn.textContent;
+    btn.textContent = 'Checking...';
+    btn.disabled = true;
+    try {
+      const res = await api.checkUpdateNow();
+      if (res.ok) showToast(res.message || 'Checked for updates', res.status === 'available' ? 'success' : 'info');
+      else showToast(res.error || 'Could not check updates', 'error');
+    } finally {
+      btn.disabled = false;
+      btn.textContent = appState?.appVersion ? ('v' + appState.appVersion) : prev;
+    }
+  });
+}
 $('openWebPortalBtn').addEventListener('click', () => api.openExternal('https://flowbypak.com'));
 
 // ── Proxy Modal ──
