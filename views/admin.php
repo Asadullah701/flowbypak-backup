@@ -1677,7 +1677,30 @@
                 <input id="deskAppFeedUrl" class="input" type="text" placeholder="https://flowbypak.com/downloads/desktop/ or https://github.com/.../releases/latest/download/" />
               </div>
             </div>
-            <button id="saveDeskAppBtn" type="button" class="btn btn-primary">Save Desktop App Settings</button>
+            <button id="saveDeskAppBtn" type="button" class="btn btn-primary" style="margin-bottom:16px;">Save Desktop App Settings</button>
+
+            <!-- Admin-Managed Proxy Pool for Desktop App -->
+            <div style="border-top:1px solid var(--border);padding-top:14px;">
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:10px;">
+                <div>
+                  <strong style="font-size:13.5px;color:var(--text-primary);">Desktop App Managed Proxy Pool</strong>
+                  <div style="font-size:11.5px;color:var(--text-muted);margin-top:2px;">Add proxies here — Desktop App customers simply select a proxy name (e.g. USA Fast #1) and connect in 1 click without ever seeing your IP/password.</div>
+                </div>
+                <label style="display:inline-flex;align-items:center;gap:6px;font-size:11.5px;color:var(--text-secondary);cursor:pointer;">
+                  <input id="deskAllowCustomProxy" type="checkbox" style="accent-color:#8b5cf6;" />
+                  <span>Allow customer custom proxy</span>
+                </label>
+              </div>
+              <div style="display:grid;grid-template-columns:1fr 110px 2fr auto;gap:8px;margin-bottom:10px;">
+                <input id="deskNewProxyName" class="input" type="text" placeholder="Label (e.g. USA Fast #1)" />
+                <input id="deskNewProxyCountry" class="input" type="text" placeholder="Country (US)" />
+                <input id="deskNewProxyRaw" class="input" type="text" placeholder="host:port:user:pass  or  socks5://user:pass@host:port" />
+                <button id="deskAddProxyBtn" type="button" class="btn btn-emerald" style="white-space:nowrap;">+ Add Proxy</button>
+              </div>
+              <div id="deskProxiesList" style="display:flex;flex-direction:column;gap:6px;">
+                <div style="font-size:12px;color:var(--text-muted);">No desktop proxies added yet.</div>
+              </div>
+            </div>
           </div>
 
           <!-- Android Mobile App (APK) Manager -->
@@ -3601,9 +3624,11 @@
       const fSize = (da && da.fileSize) ? String(da.fileSize) : '';
       if ($('deskAppEnabled')) $('deskAppEnabled').checked = enabled;
       if ($('deskAppForceUpdate')) $('deskAppForceUpdate').checked = Boolean(da && da.forceUpdate);
+      if ($('deskAllowCustomProxy')) $('deskAllowCustomProxy').checked = Boolean(da && da.allowCustomProxy);
       if ($('deskAppVersion')) $('deskAppVersion').value = ver;
       if ($('deskAppUrl')) $('deskAppUrl').value = url;
       if ($('deskAppFeedUrl')) $('deskAppFeedUrl').value = feedUrl;
+      renderDeskProxiesList(Array.isArray(da && da.proxies) ? da.proxies : []);
       if ($('deskAppLivePill')) {
         $('deskAppLivePill').textContent = enabled && url ? ('LIVE · v' + ver) : 'OFF';
         $('deskAppLivePill').className = (enabled && url) ? 'badge badge-emerald' : 'badge badge-muted';
@@ -3647,6 +3672,124 @@
       });
     }
 
+    function parseAdminProxyString(raw) {
+      const s = String(raw || '').trim();
+      if (!s) return null;
+      let protocol = 'http';
+      let rest = s;
+      const pm = s.match(/^(https?|socks5h?):\/\/(.*)$/i);
+      if (pm) {
+        protocol = pm[1].toLowerCase().startsWith('socks5') ? 'socks5' : pm[1].toLowerCase();
+        rest = pm[2];
+      }
+      rest = rest.replace(/\/.*$/, '');
+      if (rest.includes('@')) {
+        const at = rest.lastIndexOf('@');
+        const auth = rest.slice(0, at);
+        const hp = rest.slice(at + 1).split(':');
+        const ci = auth.indexOf(':');
+        if (hp[0] && hp[1] && /^\d+$/.test(hp[1])) {
+          return {
+            protocol,
+            host: hp[0].trim(),
+            port: hp[1].trim(),
+            username: ci >= 0 ? decodeURIComponent(auth.slice(0, ci)) : decodeURIComponent(auth),
+            password: ci >= 0 ? decodeURIComponent(auth.slice(ci + 1)) : '',
+          };
+        }
+      }
+      const parts = rest.split(':');
+      if (parts.length === 2 && /^\d+$/.test(parts[1])) {
+        return { protocol, host: parts[0].trim(), port: parts[1].trim(), username: '', password: '' };
+      }
+      if (parts.length >= 4 && /^\d+$/.test(parts[1])) {
+        return { protocol, host: parts[0].trim(), port: parts[1].trim(), username: parts[2], password: parts.slice(3).join(':') };
+      }
+      return null;
+    }
+
+    function renderDeskProxiesList(proxies) {
+      const wrap = $('deskProxiesList');
+      if (!wrap) return;
+      if (!proxies || !proxies.length) {
+        wrap.innerHTML = '<div style="font-size:12px;color:var(--text-muted);padding:8px 0;">No desktop proxies added yet. Paste a proxy above to make it available in the Desktop App.</div>';
+        return;
+      }
+      wrap.innerHTML = proxies.map((p, idx) => (
+        '<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 11px;border-radius:10px;background:rgba(255,255,255,0.03);border:1px solid var(--border);">' +
+          '<div style="min-width:0;">' +
+            '<strong style="font-size:12.5px;color:#fff;">' + esc(p.name || ('Proxy #' + (idx + 1))) + (p.country ? (' · ' + esc(p.country)) : '') + '</strong> ' +
+            '<span class="badge ' + (p.enabled ? 'badge-emerald' : 'badge-muted') + '" style="font-size:10px;">' + (p.enabled ? 'ON' : 'OFF') + '</span>' +
+            '<div style="font-size:11px;color:var(--text-muted);font-family:var(--font-mono);margin-top:2px;">' + esc(String(p.protocol || 'http').toUpperCase()) + '://' + esc(p.host) + ':' + esc(p.port) + (p.username ? ' (auth)' : '') + '</div>' +
+          '</div>' +
+          '<div style="display:flex;gap:6px;flex-shrink:0;">' +
+            '<button type="button" class="btn btn-ghost btn-xs" data-dpx-act="toggle" data-idx="' + idx + '">' + (p.enabled ? 'Disable' : 'Enable') + '</button>' +
+            '<button type="button" class="btn btn-danger btn-xs" data-dpx-act="del" data-idx="' + idx + '">Delete</button>' +
+          '</div>' +
+        '</div>'
+      )).join('');
+    }
+
+    async function persistDesktopProxies(nextProxies) {
+      const cur = (state.settings && state.settings.desktopApp) || {};
+      const next = Object.assign({}, cur, {
+        proxies: nextProxies,
+        allowCustomProxy: Boolean($('deskAllowCustomProxy')?.checked),
+        updatedAt: new Date().toISOString(),
+      });
+      await api('/api/admin/settings', { method: 'PUT', body: JSON.stringify({ desktopApp: next }) });
+      if (state.settings) state.settings.desktopApp = next;
+      renderDesktopAppSettings(next);
+    }
+
+    if ($('deskAddProxyBtn')) {
+      $('deskAddProxyBtn').addEventListener('click', async () => {
+        const name = ($('deskNewProxyName')?.value || '').trim();
+        const country = ($('deskNewProxyCountry')?.value || '').trim();
+        const raw = ($('deskNewProxyRaw')?.value || '').trim();
+        const parsed = parseAdminProxyString(raw);
+        if (!parsed) return showToast('Invalid proxy format. Use host:port:user:pass or http://user:pass@host:port', true);
+        const cur = (state.settings && state.settings.desktopApp) || {};
+        const list = Array.isArray(cur.proxies) ? cur.proxies.slice() : [];
+        list.push({
+          id: 'px_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+          name: name || (country ? (country + ' Proxy #' + (list.length + 1)) : ('PakFlow Proxy #' + (list.length + 1))),
+          country,
+          protocol: parsed.protocol,
+          host: parsed.host,
+          port: parsed.port,
+          username: parsed.username,
+          password: parsed.password,
+          enabled: true,
+        });
+        try {
+          await persistDesktopProxies(list);
+          $('deskNewProxyName').value = '';
+          $('deskNewProxyCountry').value = '';
+          $('deskNewProxyRaw').value = '';
+          showToast('Desktop proxy added! Users can now connect in 1 click.');
+        } catch (err) { showToast(err.message, true); }
+      });
+    }
+
+    if ($('deskProxiesList')) {
+      $('deskProxiesList').addEventListener('click', async (e) => {
+        const btn = e.target.closest('button[data-dpx-act]');
+        if (!btn) return;
+        const idx = Number(btn.dataset.idx);
+        const act = btn.dataset.dpxAct;
+        const cur = (state.settings && state.settings.desktopApp) || {};
+        const list = Array.isArray(cur.proxies) ? cur.proxies.slice() : [];
+        if (!list[idx]) return;
+        if (act === 'toggle') list[idx].enabled = !list[idx].enabled;
+        else if (act === 'del') list.splice(idx, 1);
+        try {
+          await persistDesktopProxies(list);
+          showToast(act === 'del' ? 'Proxy removed' : 'Proxy updated');
+        } catch (err) { showToast(err.message, true); }
+      });
+    }
+
     if ($('saveDeskAppBtn')) {
       $('saveDeskAppBtn').addEventListener('click', async () => {
         const btn = $('saveDeskAppBtn');
@@ -3656,6 +3799,7 @@
           const next = Object.assign({}, cur, {
             enabled: Boolean($('deskAppEnabled')?.checked),
             forceUpdate: Boolean($('deskAppForceUpdate')?.checked),
+            allowCustomProxy: Boolean($('deskAllowCustomProxy')?.checked),
             version: ($('deskAppVersion')?.value || '1.0.0').trim() || '1.0.0',
             downloadUrl: ($('deskAppUrl')?.value || '').trim(),
             updateFeedUrl: ($('deskAppFeedUrl')?.value || 'https://flowbypak.com/downloads/desktop/').trim(),

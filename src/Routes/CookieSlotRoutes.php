@@ -472,9 +472,11 @@ final class CookieSlotRoutes
         }
 
         if (!empty($access['user']) && is_array($access['user'])) {
+            // Routine /api/slots checks should NOT inflate cookie_fetches_1h for idle/normal users;
+            // only record as a normal 60s heartbeat (direct /api/cookies/* pulls still count 100%).
             Helpers::recordLiveActivity($access['user'], [
                 'endpoint' => '/slots',
-                'isCookieFetch' => $inlinedSlotNum > 0,
+                'isCookieFetch' => false,
                 'slotNumber' => $inlinedSlotNum > 0 ? $inlinedSlotNum : null,
             ]);
         }

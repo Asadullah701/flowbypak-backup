@@ -1290,6 +1290,8 @@ final class Db
                 'releaseNotes' => '',
                 'fileName' => '',
                 'fileSize' => '',
+                'allowCustomProxy' => false,
+                'proxies' => [],
                 'updatedAt' => null,
             ],
             'minExtVersion' => 1.5,

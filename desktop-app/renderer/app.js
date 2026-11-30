@@ -6,6 +6,10 @@ const $ = (id) => document.getElementById(id);
 let appState = null;
 let toastTimer = null;
 
+function esc(v) {
+  return String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+
 function showToast(text, type = 'info') {
   const el = $('toast');
   if (!el) return;
@@ -47,21 +51,20 @@ function renderState(st) {
         const disabled = !s.isActive || !s.hasCookies ? ' disabled' : '';
         const selected = Number(s.slotNumber) === Number(st.activeSlot) ? ' selected' : '';
         const statusTag = s.isActive && s.hasCookies ? '' : ' (Empty)';
-        return `<option value="${s.slotNumber}"${selected}${disabled}>${s.name || 'Server ' + s.slotNumber}${statusTag}</option>`;
+        return `<option value="${s.slotNumber}"${selected}${disabled}>${esc(s.name || ('Server ' + s.slotNumber))}${statusTag}</option>`;
       })
       .join('');
   }
 
-  // Proxy button status
   const px = st.proxy || {};
   const proxyBtn = $('proxyBtn');
   const proxyDot = $('proxyDot');
   const proxyLbl = $('proxyBtnLabel');
-  if (px.enabled && px.host) {
+  if (px.enabled) {
     proxyBtn.classList.add('proxy-active');
     proxyDot.className = 'dot dot-on';
-    const tag = px.lastTestedIp ? `${px.lastTestedCountry ? px.lastTestedCountry + ' · ' : ''}${px.lastTestedIp}` : px.host;
-    proxyLbl.textContent = 'Proxy: ON (' + tag + ')';
+    const label = px.selectedAdminName || px.lastTestedCountry || px.host || 'Active';
+    proxyLbl.textContent = 'Proxy: ' + label;
   } else {
     proxyBtn.classList.remove('proxy-active');
     proxyDot.className = 'dot dot-off';
@@ -69,6 +72,9 @@ function renderState(st) {
   }
 
   renderUpdatePill(st.updateState);
+  if (!$('proxyModal').classList.contains('hidden')) {
+    renderProxyModalList();
+  }
 }
 
 function renderUpdatePill(upd) {
@@ -82,6 +88,40 @@ function renderUpdatePill(upd) {
     btn.classList.remove('hidden');
   } else {
     btn.classList.add('hidden');
+  }
+}
+
+function renderProxyModalList() {
+  const wrap = $('adminProxyList');
+  if (!wrap) return;
+  const px = appState?.proxy || {};
+  const list = Array.isArray(appState?.adminProxies) ? appState.adminProxies : [];
+  const isDirect = !px.enabled;
+
+  let html =
+    `<div class="toggle-row" style="border-color:${isDirect ? 'rgba(16,185,129,0.55)' : 'var(--border)'};background:${isDirect ? 'rgba(16,185,129,0.12)' : 'rgba(255,255,255,0.03)'};">` +
+      `<div><strong>Direct Connection (No Proxy)</strong><span>Default — uses your own internet IP directly.</span></div>` +
+      `<button type="button" class="${isDirect ? 'btn-primary-sm' : 'btn-ghost-sm'}" data-select-proxy="direct">${isDirect ? 'Active' : 'Use Direct'}</button>` +
+    `</div>`;
+
+  if (!list.length) {
+    html += `<div style="padding:14px;text-align:center;font-size:12px;color:var(--muted);border:1px dashed var(--border);border-radius:12px;">No proxy servers added by Admin yet. Admin can add proxies anytime from the Admin Panel and they will appear here automatically.</div>`;
+  } else {
+    html += list.map((p) => {
+      const active = Boolean(px.enabled && px.selectedAdminId === p.id);
+      return (
+        `<div class="toggle-row" style="border-color:${active ? 'rgba(16,185,129,0.55)' : 'var(--border)'};background:${active ? 'rgba(16,185,129,0.12)' : 'rgba(255,255,255,0.03)'};">` +
+          `<div><strong>${esc(p.name)}${p.country ? (' · ' + esc(p.country)) : ''}</strong><span>PakFlow Managed ${esc(String(p.protocol || 'http').toUpperCase())} Proxy · WebRTC Protected</span></div>` +
+          `<button type="button" class="${active ? 'btn-primary-sm' : 'btn-secondary'}" data-select-proxy="${esc(p.id)}">${active ? 'Connected ✓' : 'Connect'}</button>` +
+        `</div>`
+      );
+    }).join('');
+  }
+  wrap.innerHTML = html;
+
+  const customSec = $('customProxySection');
+  if (customSec) {
+    customSec.classList.toggle('hidden', !appState?.allowCustomProxy);
   }
 }
 
@@ -144,19 +184,15 @@ $('updateReadyBtn').addEventListener('click', () => {
 });
 $('openWebPortalBtn').addEventListener('click', () => api.openExternal('https://flowbypak.com'));
 
-// ── Proxy Manager Modal ──
-function openProxyModal() {
-  const px = appState?.proxy || {};
-  $('proxyEnabledToggle').checked = Boolean(px.enabled);
-  $('proxyProtocol').value = px.protocol || 'http';
-  $('proxyHost').value = px.host || '';
-  $('proxyPort').value = px.port || '';
-  $('proxyUser').value = px.username || '';
-  $('proxyPass').value = px.hasPassword ? '__KEEP__' : '';
-  $('proxyQuickPaste').value = '';
-  $('proxyTestResult').classList.add('hidden');
+// ── Proxy Modal ──
+async function openProxyModal() {
   $('proxyModal').classList.remove('hidden');
   api.setModalOpen(true);
+  renderProxyModalList();
+  try {
+    const fresh = await api.refreshProxies();
+    if (fresh) renderState(fresh);
+  } catch (_) {}
 }
 
 function closeProxyModal() {
@@ -165,57 +201,76 @@ function closeProxyModal() {
 }
 
 $('proxyBtn').addEventListener('click', openProxyModal);
-$('openPreLoginProxyBtn').addEventListener('click', openProxyModal);
 $('closeProxyModalBtn').addEventListener('click', closeProxyModal);
 $('proxyCancelBtn').addEventListener('click', closeProxyModal);
-
-$('proxyParseBtn').addEventListener('click', async () => {
-  const parsed = await api.parseProxy($('proxyQuickPaste').value);
-  if (!parsed) {
-    showToast('Invalid format. Use host:port:user:pass or http://user:pass@host:port', 'error');
-    return;
-  }
-  $('proxyProtocol').value = parsed.protocol || 'http';
-  $('proxyHost').value = parsed.host || '';
-  $('proxyPort').value = parsed.port || '';
-  $('proxyUser').value = parsed.username || '';
-  $('proxyPass').value = parsed.password || '';
-  $('proxyEnabledToggle').checked = true;
-  showToast('Proxy details parsed! Click Test Proxy IP or Save.', 'success');
+$('proxyRefreshBtn').addEventListener('click', async () => {
+  const fresh = await api.refreshProxies();
+  if (fresh) renderState(fresh);
+  showToast('Proxy list refreshed');
 });
 
-$('proxyTestBtn').addEventListener('click', async () => {
-  const box = $('proxyTestResult');
-  box.className = 'test-box';
-  box.textContent = 'Testing proxy connection...';
-  box.classList.remove('hidden');
-  $('proxyTestBtn').disabled = true;
+$('adminProxyList').addEventListener('click', async (e) => {
+  const btn = e.target.closest('button[data-select-proxy]');
+  if (!btn) return;
+  const id = btn.dataset.selectProxy;
+  btn.disabled = true;
   try {
-    const res = await api.testProxy({
-      protocol: $('proxyProtocol').value,
-      host: $('proxyHost').value.trim(),
-      port: $('proxyPort').value.trim(),
-      username: $('proxyUser').value.trim(),
-      password: $('proxyPass').value === '__KEEP__' ? undefined : $('proxyPass').value,
-    });
-    if (res.ok) {
-      box.className = 'test-box ok';
-      box.textContent = `✓ Connected! Exit IP: ${res.ip} · ${res.country}${res.isp ? ' (' + res.isp + ')' : ''} · ${res.latencyMs}ms`;
+    const res = await api.selectAdminProxy(id);
+    if (!res.ok) {
+      showToast(res.error || 'Could not apply proxy', 'error');
     } else {
-      box.className = 'test-box err';
-      box.textContent = '✕ ' + (res.error || 'Proxy test failed');
+      if (res.state) renderState(res.state);
+      closeProxyModal();
+      showToast(id === 'direct' ? 'Switched to Direct connection' : 'Proxy connected & Flow reloaded!', 'success');
     }
-  } catch (err) {
-    box.className = 'test-box err';
-    box.textContent = '✕ ' + (err.message || 'Proxy test error');
   } finally {
-    $('proxyTestBtn').disabled = false;
+    btn.disabled = false;
   }
 });
 
-$('proxySaveBtn').addEventListener('click', async () => {
-  $('proxySaveBtn').disabled = true;
-  try {
+// Optional Custom Proxy handlers (when enabled by Admin)
+if ($('proxyParseBtn')) {
+  $('proxyParseBtn').addEventListener('click', async () => {
+    const parsed = await api.parseProxy($('proxyQuickPaste').value);
+    if (!parsed) return showToast('Invalid proxy format', 'error');
+    $('proxyProtocol').value = parsed.protocol || 'http';
+    $('proxyHost').value = parsed.host || '';
+    $('proxyPort').value = parsed.port || '';
+    $('proxyUser').value = parsed.username || '';
+    $('proxyPass').value = parsed.password || '';
+    $('proxyEnabledToggle').checked = true;
+    showToast('Proxy parsed!', 'success');
+  });
+}
+if ($('proxyTestBtn')) {
+  $('proxyTestBtn').addEventListener('click', async () => {
+    const box = $('proxyTestResult');
+    box.className = 'test-box';
+    box.textContent = 'Testing custom proxy...';
+    box.classList.remove('hidden');
+    $('proxyTestBtn').disabled = true;
+    try {
+      const res = await api.testProxy({
+        protocol: $('proxyProtocol').value,
+        host: $('proxyHost').value.trim(),
+        port: $('proxyPort').value.trim(),
+        username: $('proxyUser').value.trim(),
+        password: $('proxyPass').value === '__KEEP__' ? undefined : $('proxyPass').value,
+      });
+      if (res.ok) {
+        box.className = 'test-box ok';
+        box.textContent = `✓ Connected! Exit IP: ${res.ip} · ${res.country} · ${res.latencyMs}ms`;
+      } else {
+        box.className = 'test-box err';
+        box.textContent = '✕ ' + (res.error || 'Proxy test failed');
+      }
+    } finally {
+      $('proxyTestBtn').disabled = false;
+    }
+  });
+}
+if ($('proxySaveBtn')) {
+  $('proxySaveBtn').addEventListener('click', async () => {
     const res = await api.saveProxy({
       enabled: $('proxyEnabledToggle').checked,
       protocol: $('proxyProtocol').value,
@@ -224,22 +279,16 @@ $('proxySaveBtn').addEventListener('click', async () => {
       username: $('proxyUser').value.trim(),
       password: $('proxyPass').value,
     });
-    if (!res.ok) {
-      showToast(res.error || 'Could not save proxy', 'error');
-    } else {
-      renderState(res.state);
+    if (!res.ok) showToast(res.error || 'Could not save proxy', 'error');
+    else {
+      if (res.state) renderState(res.state);
       closeProxyModal();
-      showToast(
-        $('proxyEnabledToggle').checked ? 'Proxy enabled & Flow reloaded!' : 'Proxy disabled (Direct mode).',
-        'success'
-      );
+      showToast('Custom proxy applied!', 'success');
     }
-  } finally {
-    $('proxySaveBtn').disabled = false;
-  }
-});
+  });
+}
 
-// ── Main Process Events ──
+// ── Events ──
 api.onStateSync((st) => renderState(st));
 api.onUpdateState((upd) => {
   if (appState) appState.updateState = upd;
@@ -259,5 +308,4 @@ api.onDownloadEvent((ev) => {
   else if (ev.status === 'completed') showToast(`Saved ${ev.filename} to Downloads\\PakFlow`, 'success');
 });
 
-// Boot
 api.bootstrap().then((st) => renderState(st));

@@ -69,6 +69,8 @@ const runtime = {
   cookieHash: '',
   proxy: {
     enabled: false,
+    selectedAdminId: '',
+    selectedAdminName: '',
     protocol: 'http', // 'http' | 'https' | 'socks5'
     host: '',
     port: '',
@@ -77,6 +79,9 @@ const runtime = {
     lastTestedIp: '',
     lastTestedCountry: '',
   },
+  adminProxies: [], // Full credentials kept ONLY in main process RAM; UI only sees id/name/country
+  allowCustomProxy: false,
+  myProjectsByEmail: {},
   updateState: {
     status: 'idle', // idle | checking | available | downloading | downloaded | error
     version: '',
@@ -134,6 +139,7 @@ function saveVaultState() {
       proxy: runtime.proxy,
       activeSlot: runtime.activeSlot,
       activeMode: runtime.activeMode,
+      myProjectsByEmail: runtime.myProjectsByEmail || {},
     });
     const f = stateFilePath();
     if (safeStorage.isEncryptionAvailable()) {
@@ -173,6 +179,9 @@ function loadVaultState() {
       }
       if (parsed.activeMode === 'nano_banana' || parsed.activeMode === 'google_flow') {
         runtime.activeMode = parsed.activeMode;
+      }
+      if (parsed.myProjectsByEmail && typeof parsed.myProjectsByEmail === 'object') {
+        runtime.myProjectsByEmail = parsed.myProjectsByEmail;
       }
     }
   } catch (_) {}
@@ -229,6 +238,13 @@ function sendToUi(channel, payload) {
   } catch (_) {}
 }
 
+function getCurrentUserProjects() {
+  const em = String(runtime.user?.email || '').toLowerCase();
+  if (!em) return [];
+  const arr = runtime.myProjectsByEmail[em];
+  return Array.isArray(arr) ? arr : [];
+}
+
 function sendUserMaskToFlow() {
   try {
     if (flowView && flowView.webContents && !flowView.webContents.isDestroyed()) {
@@ -240,7 +256,38 @@ function sendUserMaskToFlow() {
         creditsTotal: runtime.user?.creditsTotal ?? 0,
         daysRemaining: runtime.user?.daysRemaining ?? 0,
         activeSlot: runtime.activeSlot,
+        projects: getCurrentUserProjects(),
       });
+    }
+  } catch (_) {}
+}
+
+async function fetchAdminProxies() {
+  if (!runtime.token) {
+    runtime.adminProxies = [];
+    return;
+  }
+  try {
+    const res = await apiFetch('/api/desktop/proxies');
+    if (res.ok && res.data) {
+      runtime.adminProxies = Array.isArray(res.data.proxies) ? res.data.proxies : [];
+      runtime.allowCustomProxy = Boolean(res.data.allowCustomProxy);
+      // If user previously selected an Admin proxy that still exists, refresh its credentials silently
+      if (runtime.proxy.enabled && runtime.proxy.selectedAdminId) {
+        const match = runtime.adminProxies.find((p) => p.id === runtime.proxy.selectedAdminId);
+        if (match) {
+          runtime.proxy.selectedAdminName = match.name;
+          runtime.proxy.protocol = match.protocol;
+          runtime.proxy.host = match.host;
+          runtime.proxy.port = match.port;
+          runtime.proxy.username = match.username || '';
+          runtime.proxy.password = match.password || '';
+        } else {
+          runtime.proxy.enabled = false;
+          runtime.proxy.selectedAdminId = '';
+          runtime.proxy.selectedAdminName = '';
+        }
+      }
     }
   } catch (_) {}
 }
@@ -822,14 +869,23 @@ function getPublicUiState() {
     assignedServer: runtime.assignedServer,
     proxy: {
       enabled: Boolean(runtime.proxy.enabled),
+      selectedAdminId: runtime.proxy.selectedAdminId || '',
+      selectedAdminName: runtime.proxy.selectedAdminName || '',
       protocol: runtime.proxy.protocol || 'http',
-      host: runtime.proxy.host || '',
-      port: runtime.proxy.port || '',
-      username: runtime.proxy.username || '',
-      hasPassword: Boolean(runtime.proxy.password),
+      host: runtime.proxy.selectedAdminId ? '' : (runtime.proxy.host || ''),
+      port: runtime.proxy.selectedAdminId ? '' : (runtime.proxy.port || ''),
+      username: runtime.proxy.selectedAdminId ? '' : (runtime.proxy.username || ''),
+      hasPassword: Boolean(!runtime.proxy.selectedAdminId && runtime.proxy.password),
       lastTestedIp: runtime.proxy.lastTestedIp || '',
       lastTestedCountry: runtime.proxy.lastTestedCountry || '',
     },
+    allowCustomProxy: Boolean(runtime.allowCustomProxy),
+    adminProxies: (runtime.adminProxies || []).map((p) => ({
+      id: p.id,
+      name: p.name,
+      country: p.country || '',
+      protocol: p.protocol || 'http',
+    })),
     updateState: runtime.updateState,
   };
 }
@@ -883,7 +939,7 @@ ipcMain.handle('pakflow:bootstrap', async () => {
       const me = await apiFetch('/api/auth/me');
       if (me.ok && me.data?.user) {
         runtime.user = me.data.user;
-        await fetchSlotsList('google_flow').catch(() => {});
+        await Promise.all([fetchSlotsList('google_flow').catch(() => {}), fetchAdminProxies()]);
         const defaultSlot = Number(runtime.assignedServer?.defaultSlot || runtime.activeSlot || 1);
         startBackgroundLoops();
         launchSlot(defaultSlot).catch((err) => {
@@ -925,7 +981,7 @@ ipcMain.handle('pakflow:login', async (_e, { email, password }) => {
     runtime.user = res.data.user || { email: cleanEmail };
     saveVaultState();
 
-    await fetchSlotsList('google_flow');
+    await Promise.all([fetchSlotsList('google_flow'), fetchAdminProxies()]);
     const assigned = Number(runtime.assignedServer?.defaultSlot || 1);
     startBackgroundLoops();
     await launchSlot(assigned);
@@ -992,9 +1048,83 @@ ipcMain.handle('pakflow:proxy-test', async (_e, cfg) => {
   return result;
 });
 
+ipcMain.handle('pakflow:proxy-refresh-admin', async () => {
+  await fetchAdminProxies();
+  return getPublicUiState();
+});
+
+ipcMain.handle('pakflow:proxy-select-admin', async (_e, proxyId) => {
+  const id = String(proxyId || '').trim();
+  if (!id || id === 'direct') {
+    runtime.proxy = Object.assign({}, runtime.proxy, {
+      enabled: false,
+      selectedAdminId: '',
+      selectedAdminName: '',
+      host: '',
+      port: '',
+      username: '',
+      password: '',
+      lastTestedIp: '',
+      lastTestedCountry: '',
+    });
+  } else {
+    const match = (runtime.adminProxies || []).find((p) => p.id === id);
+    if (!match) {
+      return { ok: false, error: 'Selected proxy is no longer available. Click Refresh.' };
+    }
+    runtime.proxy = {
+      enabled: true,
+      selectedAdminId: match.id,
+      selectedAdminName: match.name,
+      protocol: match.protocol || 'http',
+      host: match.host,
+      port: match.port,
+      username: match.username || '',
+      password: match.password || '',
+      lastTestedIp: '',
+      lastTestedCountry: match.country || '',
+    };
+  }
+  saveVaultState();
+  if (flowView && !flowView.webContents.isDestroyed()) {
+    await applyProxyToFlowSession(flowView.webContents.session, flowView.webContents);
+    flowView.webContents.reload();
+  }
+  sendToUi('pakflow:state-sync', getPublicUiState());
+  return { ok: true, state: getPublicUiState() };
+});
+
+ipcMain.handle('pakflow:flow-projects-get', () => getCurrentUserProjects());
+
+ipcMain.handle('pakflow:flow-project-record', (_e, proj) => {
+  const em = String(runtime.user?.email || '').toLowerCase();
+  if (!em || !proj || !proj.id) return getCurrentUserProjects();
+  const list = getCurrentUserProjects().filter((x) => x.id !== proj.id);
+  list.unshift({
+    id: String(proj.id),
+    url: String(proj.url || ''),
+    title: String(proj.title || ('Project ' + String(proj.id).slice(0, 8))),
+    slot: runtime.activeSlot,
+    updatedAt: Date.now(),
+  });
+  runtime.myProjectsByEmail[em] = list.slice(0, 80);
+  saveVaultState();
+  return runtime.myProjectsByEmail[em];
+});
+
+ipcMain.handle('pakflow:flow-project-delete', (_e, projectId) => {
+  const em = String(runtime.user?.email || '').toLowerCase();
+  if (!em || !projectId) return getCurrentUserProjects();
+  runtime.myProjectsByEmail[em] = getCurrentUserProjects().filter((x) => x.id !== String(projectId));
+  saveVaultState();
+  return runtime.myProjectsByEmail[em];
+});
+
 ipcMain.handle('pakflow:proxy-save', async (_e, cfg) => {
   const next = {
     enabled: Boolean(cfg?.enabled),
+    selectedAdminId: '',
+    selectedAdminName: '',
     protocol: ['http', 'https', 'socks5'].includes(cfg?.protocol) ? cfg.protocol : 'http',
     host: String(cfg?.host || '').trim(),
     port: String(cfg?.port || '').trim(),

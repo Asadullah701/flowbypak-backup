@@ -383,12 +383,49 @@ final class AdminRoutes
             header('Cache-Control: no-store, no-cache, must-revalidate');
             $settings = Db::readSettings();
             $defaults = Db::defaultSettings();
+            $dApp = array_merge(
+                $defaults['desktopApp'] ?? [],
+                is_array($settings['desktopApp'] ?? null) ? $settings['desktopApp'] : []
+            );
+            // Never expose raw proxy credentials on public unauthenticated config
+            unset($dApp['proxies']);
             Http::json([
                 'success' => true,
-                'desktopApp' => array_merge(
-                    $defaults['desktopApp'] ?? [],
-                    is_array($settings['desktopApp'] ?? null) ? $settings['desktopApp'] : []
-                ),
+                'desktopApp' => $dApp,
+            ]);
+        }
+        if ($method === 'GET' && $path === '/desktop/proxies') {
+            header('Cache-Control: no-store, no-cache, must-revalidate');
+            $access = Helpers::resolveSlotRequestAccess(true, true);
+            if (!empty($access['forcedLogout'])) {
+                Http::json($access['forcedLogout'], 401);
+            }
+            if (!empty($access['flowLocked']) || empty($access['user'])) {
+                Http::json(['success' => false, 'error' => 'Unauthorized', 'proxies' => []], 403);
+            }
+            $settings = Db::readSettings();
+            $dApp = is_array($settings['desktopApp'] ?? null) ? $settings['desktopApp'] : [];
+            $rawProxies = is_array($dApp['proxies'] ?? null) ? $dApp['proxies'] : [];
+            $activeProxies = [];
+            foreach ($rawProxies as $p) {
+                if (!is_array($p) || empty($p['enabled']) || empty($p['host']) || empty($p['port'])) {
+                    continue;
+                }
+                $activeProxies[] = [
+                    'id' => (string)($p['id'] ?? ('px_' . count($activeProxies))),
+                    'name' => (string)($p['name'] ?? 'PakFlow Proxy'),
+                    'country' => (string)($p['country'] ?? ''),
+                    'protocol' => in_array(strtolower((string)($p['protocol'] ?? 'http')), ['http', 'https', 'socks5'], true) ? strtolower((string)$p['protocol']) : 'http',
+                    'host' => (string)$p['host'],
+                    'port' => (string)$p['port'],
+                    'username' => (string)($p['username'] ?? ''),
+                    'password' => (string)($p['password'] ?? ''),
+                ];
+            }
+            Http::json([
+                'success' => true,
+                'allowCustomProxy' => !empty($dApp['allowCustomProxy']),
+                'proxies' => $activeProxies,
             ]);
         }
         if ($method === 'PUT' && $path === '/admin/controls/access-policy') {
@@ -1625,10 +1662,14 @@ final class AdminRoutes
                 $defaults['mobileApp'] ?? ['enabled' => false, 'version' => '1.0', 'downloadUrl' => ''],
                 is_array($settings['mobileApp'] ?? null) ? $settings['mobileApp'] : []
             ),
-            'desktopApp' => array_merge(
-                $defaults['desktopApp'] ?? ['enabled' => false, 'version' => '1.0.0', 'downloadUrl' => '/downloads/desktop'],
-                is_array($settings['desktopApp'] ?? null) ? $settings['desktopApp'] : []
-            ),
+            'desktopApp' => (function () use ($defaults, $settings) {
+                $d = array_merge(
+                    $defaults['desktopApp'] ?? ['enabled' => false, 'version' => '1.0.0', 'downloadUrl' => '/downloads/desktop'],
+                    is_array($settings['desktopApp'] ?? null) ? $settings['desktopApp'] : []
+                );
+                unset($d['proxies']);
+                return $d;
+            })(),
             'toolsVisibility' => [
                 'chatgpt' => false,
                 'supergrok' => false,
@@ -2963,12 +3004,15 @@ final class AdminRoutes
             $verdict = 'NORMAL';
             $verdictLabel = 'NORMAL USER';
 
-            if ($slotsCnt >= 5) {
+            if ($slotsCnt >= 7) {
+                $score += 70;
+                $reasons[] = "Scraped {$slotsCnt} servers (#" . implode(', #', $slotsList) . ')';
+            } elseif ($slotsCnt >= 5 && ($isBlankExt || $c1h >= 80)) {
                 $score += 65;
                 $reasons[] = "Scraped {$slotsCnt} servers (#" . implode(', #', $slotsList) . ')';
-            } elseif ($slotsCnt === 4) {
-                $score += 35;
-                $reasons[] = "Pulled 4 servers (#" . implode(', #', $slotsList) . ')';
+            } elseif ($slotsCnt >= 5) {
+                $score += 30;
+                $reasons[] = "Switched {$slotsCnt} servers today (#" . implode(', #', $slotsList) . ')';
             }
 
             if ($c1h >= 180) {
@@ -2982,7 +3026,7 @@ final class AdminRoutes
                 $reasons[] = "Heavy multi-slot polling ({$c1h} pulls/1h)";
             }
 
-            if ($isBlankExt && ($slotsCnt >= 3 || $c1h >= 120)) {
+            if ($isBlankExt && ($slotsCnt >= 4 || $c1h >= 120)) {
                 $score += 45;
                 $reasons[] = 'No extension header (custom script)';
             }
@@ -3005,12 +3049,12 @@ final class AdminRoutes
             if ($minToday >= 360) {
                 $score += 35;
                 $reasons[] = 'Always-on ' . round($minToday / 60, 1) . 'h today';
-            } elseif ($minToday >= 240 && $slotsCnt >= 3) {
+            } elseif ($minToday >= 240 && $slotsCnt >= 4) {
                 $score += 20;
                 $reasons[] = 'Long session ' . round($minToday / 60, 1) . 'h today';
             }
 
-            if ($slotsCnt >= 5 || ($slotsCnt >= 4 && $isBlankExt)) {
+            if ($slotsCnt >= 7 || ($slotsCnt >= 5 && ($isBlankExt || $c1h >= 80)) || ($slotsCnt >= 4 && $isBlankExt && $c1h >= 40)) {
                 $verdict = 'THIEF';
                 $verdictLabel = 'COOKIE THIEF';
                 $confirmedThievesIds[$uid] = true;

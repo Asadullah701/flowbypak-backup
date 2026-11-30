@@ -26,7 +26,7 @@
 
     <div class="tb-right">
       <button id="updateReadyBtn" type="button" class="pill-btn pill-emerald hidden">Update Ready · Restart</button>
-      <button id="proxyBtn" type="button" class="pill-btn pill-muted" title="Built-in Flow Proxy (Fixes Unusual Activity)">
+      <button id="proxyBtn" type="button" class="pill-btn pill-muted" title="1-Click PakFlow Proxy (Fixes Unusual Activity)">
         <span id="proxyDot" class="dot dot-off"></span>
         <span id="proxyBtnLabel">Proxy: OFF</span>
       </button>
@@ -39,21 +39,21 @@
     </div>
   </header>
 
-  <!-- FLOW LOADING PLACEHOLDER (Visible underneath WebContentsView while syncing) -->
+  <!-- FLOW LOADING PLACEHOLDER -->
   <div id="flowLoadingPane" class="flow-loading hidden">
     <div class="spinner"></div>
     <h3 id="flowLoadingTitle">Connecting to Google Flow...</h3>
-    <p id="flowLoadingSub">Injecting secure RAM-only session &amp; checking server health</p>
+    <p id="flowLoadingSub">Injecting secure RAM-only session &amp; applying PakFlow workspace</p>
   </div>
 
-  <!-- LOGIN VIEW (Exact PakFlow Web Portal Aesthetic) -->
+  <!-- LOGIN VIEW -->
   <main id="loginView" class="login-wrap">
     <div class="login-card">
       <div class="login-brand">
         <img src="../assets/icon.png" alt="PakFlow" class="login-logo" />
         <div>
           <h1>PakFlow Desktop</h1>
-          <p>High-Speed Google Flow AI Studio · <span id="appVerTag">v1.0.0</span></p>
+          <p>High-Speed Google Flow AI Studio · <span id="appVerTag">v1.0.1</span></p>
         </div>
       </div>
 
@@ -71,84 +71,68 @@
 
       <div class="login-badges">
         <span>✓ Same Web Login</span>
-        <span>✓ Built-in Proxy</span>
+        <span>✓ 1-Click Proxy</span>
         <span>✓ Auto Updates</span>
       </div>
 
       <div class="login-foot">
         <button id="openWebPortalBtn" type="button" class="link-btn">Open flowbypak.com in Browser</button>
-        <button id="openPreLoginProxyBtn" type="button" class="link-btn">Configure Proxy</button>
       </div>
     </div>
   </main>
 
-  <!-- BUILT-IN PROXY MANAGER MODAL -->
+  <!-- BUILT-IN ADMIN-MANAGED PROXY SELECTOR MODAL -->
   <div id="proxyModal" class="modal-backdrop hidden">
     <div class="modal-card">
       <div class="modal-head">
         <div>
-          <h2>Flow Proxy Manager</h2>
-          <p>Routes Google Flow through your proxy (fixes "Unusual activity" on ISP IPs) with WebRTC IP-leak protection.</p>
+          <h2>PakFlow Proxy Servers</h2>
+          <p>Switch to a clean proxy IP in 1 click if Google shows "Unusual activity" (WebRTC leak protected).</p>
         </div>
         <button id="closeProxyModalBtn" type="button" class="icon-btn">✕</button>
       </div>
 
-      <div class="modal-body">
-        <label class="toggle-row">
-          <div>
-            <strong>Enable Proxy for Google Flow</strong>
-            <span>When ON, only Google Flow traffic uses this proxy. PakFlow login &amp; updates stay fast &amp; direct.</span>
-          </div>
-          <input id="proxyEnabledToggle" type="checkbox" class="toggle-cb" />
-        </label>
+      <div class="modal-body" style="max-height:70vh;overflow-y:auto;">
+        <div id="adminProxyList" style="display:flex;flex-direction:column;gap:8px;"></div>
 
-        <div class="field-group">
-          <label class="field-label" for="proxyQuickPaste">Quick Paste (Auto-Fill)</label>
+        <!-- Optional Custom Proxy Section (Hidden unless Admin enables allowCustomProxy) -->
+        <div id="customProxySection" class="hidden" style="margin-top:8px;padding-top:12px;border-top:1px solid var(--border);display:flex;flex-direction:column;gap:10px;">
+          <strong style="font-size:12.5px;color:#c4b5fd;">Custom Proxy (Advanced)</strong>
+          <label class="toggle-row">
+            <div>
+              <strong>Use Custom Proxy</strong>
+              <span>Enter your own HTTP/HTTPS/SOCKS5 proxy credentials.</span>
+            </div>
+            <input id="proxyEnabledToggle" type="checkbox" class="toggle-cb" />
+          </label>
           <div class="row-gap">
             <input id="proxyQuickPaste" type="text" class="field-input" placeholder="host:port:user:pass  or  http://user:pass@host:port" />
             <button id="proxyParseBtn" type="button" class="btn-secondary">Parse</button>
           </div>
-        </div>
-
-        <div class="grid-3">
-          <div>
-            <label class="field-label" for="proxyProtocol">Protocol</label>
+          <div class="grid-3">
             <select id="proxyProtocol" class="field-input">
               <option value="http">HTTP</option>
               <option value="https">HTTPS</option>
               <option value="socks5">SOCKS5</option>
             </select>
+            <input id="proxyHost" type="text" class="field-input" placeholder="Proxy Host" />
+            <input id="proxyPort" type="text" class="field-input" placeholder="Port" />
           </div>
-          <div>
-            <label class="field-label" for="proxyHost">Proxy Host / IP</label>
-            <input id="proxyHost" type="text" class="field-input" placeholder="geo.iproyal.com" />
+          <div class="grid-2">
+            <input id="proxyUser" type="text" class="field-input" placeholder="Username (Optional)" />
+            <input id="proxyPass" type="password" class="field-input" placeholder="Password (Optional)" />
           </div>
-          <div>
-            <label class="field-label" for="proxyPort">Port</label>
-            <input id="proxyPort" type="text" class="field-input" placeholder="12321" />
-          </div>
-        </div>
-
-        <div class="grid-2">
-          <div>
-            <label class="field-label" for="proxyUser">Username (Optional)</label>
-            <input id="proxyUser" type="text" class="field-input" placeholder="Proxy username" />
-          </div>
-          <div>
-            <label class="field-label" for="proxyPass">Password (Optional)</label>
-            <input id="proxyPass" type="password" class="field-input" placeholder="Proxy password" />
+          <div id="proxyTestResult" class="test-box hidden"></div>
+          <div style="display:flex;justify-content:space-between;gap:8px;">
+            <button id="proxyTestBtn" type="button" class="btn-secondary">Test Custom Proxy</button>
+            <button id="proxySaveBtn" type="button" class="btn-primary-sm">Save Custom Proxy</button>
           </div>
         </div>
-
-        <div id="proxyTestResult" class="test-box hidden"></div>
       </div>
 
       <div class="modal-foot">
-        <button id="proxyTestBtn" type="button" class="btn-secondary">Test Proxy IP</button>
-        <div style="display:flex;gap:8px;">
-          <button id="proxyCancelBtn" type="button" class="btn-ghost-sm">Cancel</button>
-          <button id="proxySaveBtn" type="button" class="btn-primary-sm">Save &amp; Apply</button>
-        </div>
+        <button id="proxyRefreshBtn" type="button" class="btn-secondary">Refresh Server List</button>
+        <button id="proxyCancelBtn" type="button" class="btn-ghost-sm">Close</button>
       </div>
     </div>
   </div>
