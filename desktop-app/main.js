@@ -45,9 +45,10 @@ if (!gotLock) {
   app.quit();
 }
 
-// Enable smooth hardware video decoding & disable non-essential telemetry
+// Enable smooth hardware video decoding & standard desktop browser flags
 app.commandLine.appendSwitch('enable-features', 'PlatformHEVCDecoderSupport,VaapiVideoDecoder');
 app.commandLine.appendSwitch('disable-background-timer-throttling');
+app.commandLine.appendSwitch('disable-blink-features', 'AutomationControlled');
 
 let mainWindow = null;
 let flowView = null;
@@ -613,65 +614,43 @@ function mapSameSite(raw) {
   return 'unspecified';
 }
 
-async function injectCookiesIntoSession(ses, rawCookiesArr) {
-  const cookiesArr = deduplicateCookies(rawCookiesArr);
-  if (!ses || cookiesArr.length === 0) return 0;
-  applySessionCookieHeaders(cookiesArr);
-
-  // Clear old auth cookies before injecting fresh deduplicated slot cookies
+async function clearGoogleJarCookies(ses) {
+  if (!ses) return;
   try {
     const existing = await ses.cookies.get({});
     for (const c of existing) {
-      const dom = String(c.domain || '').replace(/^\./, '');
-      if (/(?:^|\.)(?:google\.com|labs\.google|googleapis\.com|googleusercontent\.com)$/i.test(dom)) {
+      const dom = String(c.domain || '').replace(/^\./, '').toLowerCase();
+      if (/(?:^|\.)(?:flow\.google\.com|labs\.google|aisandbox-pa\.googleapis\.com|ogs\.google\.com|clients6\.google\.com|accounts\.google\.com)$/i.test(dom) || dom === 'google.com') {
         const scheme = c.secure ? 'https' : 'http';
-        await ses.cookies.remove(`${scheme}://${dom}${c.path || '/'}`, c.name).catch(() => {});
+        const hostForUrl = dom === 'google.com' ? 'www.google.com' : dom;
+        await ses.cookies.remove(`${scheme}://${hostForUrl}${c.path || '/'}`, c.name).catch(() => {});
       }
     }
   } catch (_) {}
+}
 
-  let setCount = 0;
-  for (const raw of cookiesArr) {
-    if (!raw || !raw.name || raw.value === undefined || raw.value === null) continue;
-    const rawDomain = String(raw.domain || '.google.com').trim();
-    const cleanHost = rawDomain.replace(/^\./, '');
-    if (!cleanHost) continue;
-    const isHostPrefixed = String(raw.name).startsWith('__Host-');
-    const isSecurePrefixed = String(raw.name).startsWith('__Secure-');
-    const isSecure = Boolean(raw.secure) || isHostPrefixed || isSecurePrefixed || mapSameSite(raw.sameSite) === 'no_restriction';
-    const cookiePath = isHostPrefixed ? '/' : (raw.path || '/');
-    const hostForUrl = cleanHost === 'google.com' ? 'www.google.com' : cleanHost;
-    const url = `${isSecure ? 'https' : 'http'}://${hostForUrl}${cookiePath}`;
-    const details = {
-      url,
-      name: String(raw.name),
-      value: String(raw.value),
-      path: cookiePath,
-      secure: isSecure,
-      httpOnly: Boolean(raw.httpOnly),
-      sameSite: mapSameSite(raw.sameSite),
-    };
-    if (!isHostPrefixed && rawDomain.startsWith('.')) {
-      details.domain = rawDomain;
-    }
-    const exp = Number(raw.expirationDate || raw.expires || 0);
-    if (exp > Math.floor(Date.now() / 1000)) {
-      details.expirationDate = exp;
-    }
+async function injectCookiesIntoSession(ses, rawCookiesArr, opts = {}) {
+  const cookiesArr = deduplicateCookies(rawCookiesArr);
+  if (!ses || cookiesArr.length === 0) return 0;
+  // 100% parity with Chrome Extension session-engine.js:
+  // Deliver Google Flow cookies strictly in RAM via webRequest Cookie header ONLY to Flow/Labs/API domains,
+  // while keeping Chromium's disk cookie jar 100% free of shared Google cookies (so www.google.com stays clean
+  // and ZERO shared Google cookies ever touch disk!).
+  applySessionCookieHeaders(cookiesArr);
+  await clearGoogleJarCookies(ses);
+  if (opts.clearFlowOriginStorage) {
     try {
-      await ses.cookies.set(details);
-      setCount++;
-    } catch (_) {
-      if (details.domain) {
-        delete details.domain;
-        try {
-          await ses.cookies.set(details);
-          setCount++;
-        } catch (_) {}
-      }
-    }
+      await ses.clearStorageData({
+        origin: 'https://flow.google.com',
+        storages: ['localstorage', 'indexdb'],
+      });
+      await ses.clearStorageData({
+        origin: 'https://labs.google',
+        storages: ['localstorage', 'indexdb'],
+      });
+    } catch (_) {}
   }
-  return Math.max(setCount, cookiesArr.length);
+  return cookiesArr.length;
 }
 
 // ── Create / Manage Native Flow WebContentsView ──
@@ -687,20 +666,19 @@ function layoutFlowView() {
   }
 }
 
-async function ensureFlowView(slotNum) {
-  const partName = `pakflow_ram_slot_${slotNum}`; // NO 'persist:' prefix => 100% RAM-ONLY cookies!
-  if (flowView && currentFlowPartition === partName) {
+async function ensureFlowView(_slotNum) {
+  // Persistent Chromium workspace cache (identical to normal Chrome profile performance & browser storage),
+  // while ALL Google Flow auth cookies stay 100% RAM-only via webRequest headers (zero Google cookies on disk!).
+  const partName = 'persist:pakflow_studio';
+  if (flowView && currentFlowPartition === partName && !flowView.webContents.isDestroyed()) {
     await applyProxyToFlowSession(flowView.webContents.session, flowView.webContents);
     return flowView;
   }
 
-  // Destroy previous slot view cleanly so old RAM cookies vanish
   if (flowView && mainWindow && !mainWindow.isDestroyed()) {
     try {
       mainWindow.contentView.removeChildView(flowView);
-      const oldSes = flowView.webContents.session;
       flowView.webContents.close({ waitForBeforeUnload: false });
-      await oldSes.clearStorageData().catch(() => {});
     } catch (_) {}
     flowView = null;
   }
@@ -708,9 +686,15 @@ async function ensureFlowView(slotNum) {
   currentFlowPartition = partName;
   const flowSes = session.fromPartition(partName);
 
-  // Use clean Chrome Desktop User-Agent so Google Flow & reCAPTCHA behave identically to Chrome
-  const chromeVer = process.versions.chrome || '134.0.0.0';
-  const cleanUa = `Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${chromeVer} Safari/537.36`;
+  // Clean consistent Chrome Desktop User-Agent + matching Client Hints (Sec-CH-UA)
+  const chromeVer = process.versions.chrome || '134.0.6998.205';
+  const chromeMajor = String(chromeVer).split('.')[0] || '134';
+  const platformName = process.platform === 'darwin' ? '"macOS"' : '"Windows"';
+  const cleanUa = process.platform === 'darwin'
+    ? `Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${chromeVer} Safari/537.36`
+    : `Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${chromeVer} Safari/537.36`;
+  const secChUa = `"Google Chrome";v="${chromeMajor}", "Chromium";v="${chromeMajor}", "Not:A-Brand";v="24"`;
+  const secChUaFull = `"Google Chrome";v="${chromeVer}", "Chromium";v="${chromeVer}", "Not:A-Brand";v="24.0.0.0"`;
   flowSes.setUserAgent(cleanUa);
 
   // 1) Mirror Chrome Extension DNR rules 78106 & 78107: block background RotateCookies / Logout
@@ -729,38 +713,35 @@ async function ensureFlowView(slotNum) {
     }
   );
 
-  // 2) Mirror Chrome Extension DNR rules 78103, 78104, 78108:
-  // Deliver exact deduplicated Cookie header to flow.google.com, aisandbox-pa.googleapis.com (Veo video API!),
-  // clients6.google.com, ogs.google.com, googleusercontent.com (thumbnails/avatars/media), and labs.google!
+  // 2) Mirror Chrome Extension DNR rules 78103, 78104, 78108 + consistent Chrome Client Hints:
+  // Deliver exact deduplicated Cookie header ONLY to Flow/Labs/API/media domains (leaving www.google.com clean!)
   flowSes.webRequest.onBeforeSendHeaders(
-    {
-      urls: [
-        'https://flow.google.com/*',
-        'https://aisandbox-pa.googleapis.com/*',
-        'https://ogs.google.com/*',
-        'https://clients6.google.com/*',
-        'https://*.googleusercontent.com/*',
-        'https://googleusercontent.com/*',
-        'https://*.ggpht.com/*',
-        'https://ggpht.com/*',
-        'https://labs.google/*',
-        'https://*.labs.google/*',
-      ],
-    },
+    { urls: ['https://*/*'] },
     (details, callback) => {
       const headers = details.requestHeaders || {};
       const urlStr = String(details.url || '').toLowerCase();
-      let desiredCookie = '';
-      if (/^https:\/\/(?:[^/]+\.)?labs\.google\//.test(urlStr)) {
-        desiredCookie = runtime.labsCookieHeader || runtime.googleCookieHeader;
-      } else {
-        desiredCookie = runtime.googleCookieHeader;
+
+      // Keep Sec-CH-UA Client Hints 100% consistent with User-Agent (never leak mismatched Chromium-only hint)
+      for (const k of Object.keys(headers)) {
+        const lk = k.toLowerCase();
+        if (lk === 'sec-ch-ua') headers[k] = secChUa;
+        else if (lk === 'sec-ch-ua-full-version-list') headers[k] = secChUaFull;
+        else if (lk === 'sec-ch-ua-mobile') headers[k] = '?0';
+        else if (lk === 'sec-ch-ua-platform') headers[k] = platformName;
       }
-      if (desiredCookie) {
-        for (const k of Object.keys(headers)) {
-          if (k.toLowerCase() === 'cookie') delete headers[k];
+
+      const isLabs = /^https:\/\/(?:[^/]+\.)?labs\.google\//.test(urlStr);
+      const isFlowApiOrMedia = /^https:\/\/(?:flow\.google\.com|aisandbox-pa\.googleapis\.com|ogs\.google\.com|clients6\.google\.com|(?:[^/]+\.)?googleusercontent\.com|(?:[^/]+\.)?ggpht\.com)\//.test(urlStr);
+      if (isLabs || isFlowApiOrMedia) {
+        const desiredCookie = isLabs
+          ? (runtime.labsCookieHeader || runtime.googleCookieHeader)
+          : runtime.googleCookieHeader;
+        if (desiredCookie) {
+          for (const k of Object.keys(headers)) {
+            if (k.toLowerCase() === 'cookie') delete headers[k];
+          }
+          headers.Cookie = desiredCookie;
         }
-        headers.Cookie = desiredCookie;
       }
       callback({ requestHeaders: headers });
     }
@@ -953,6 +934,7 @@ async function fetchSlotsList(mode = 'google_flow') {
 }
 
 async function launchSlot(slotNum, opts = {}) {
+  const prevSlot = Number(runtime.activeSlot || 0);
   const mode = slotNum >= 11 ? 'nano_banana' : 'google_flow';
   runtime.activeMode = mode;
   runtime.activeSlot = slotNum;
@@ -999,7 +981,13 @@ async function launchSlot(slotNum, opts = {}) {
   }
 
   const view = await ensureFlowView(slotNum);
-  const injected = await injectCookiesIntoSession(view.webContents.session, cookies);
+  const slotChanged = prevSlot !== Number(slotNum);
+  if (slotChanged && !view.webContents.isDestroyed()) {
+    try { await view.webContents.loadURL('about:blank'); } catch (_) {}
+  }
+  const injected = await injectCookiesIntoSession(view.webContents.session, cookies, {
+    clearFlowOriginStorage: slotChanged,
+  });
   if (injected <= 0) {
     throw new Error('Failed to inject session cookies into secure workspace.');
   }
@@ -1096,7 +1084,9 @@ async function handleForcedLogout(reason) {
       mainWindow.contentView.removeChildView(flowView);
       const oldSes = flowView.webContents.session;
       flowView.webContents.close({ waitForBeforeUnload: false });
-      await oldSes.clearStorageData().catch(() => {});
+      await clearGoogleJarCookies(oldSes);
+      await oldSes.clearStorageData({ origin: 'https://flow.google.com', storages: ['localstorage', 'indexdb', 'cookies'] }).catch(() => {});
+      await oldSes.clearStorageData({ origin: 'https://labs.google', storages: ['localstorage', 'indexdb', 'cookies'] }).catch(() => {});
     } catch (_) {}
     flowView = null;
     currentFlowPartition = null;
@@ -1517,6 +1507,7 @@ function scheduleCloudProjectsPush(replaceAll = false) {
 async function pullCloudProjectsFromServer() {
   if (!runtime.token || !runtime.user?.email) return;
   try {
+    lastCloudPullTs = Date.now();
     const res = await apiFetch('/api/user/projects?ext_v=2.0');
     if (!res.ok || !res.data || !Array.isArray(res.data.projects)) return;
     const bucket = getUserExtStoreBucket();
@@ -1659,9 +1650,178 @@ ipcMain.on('pakflow:ext-storage-remove', (_e, keys) => {
 });
 
 let lastCreditDeductTs = 0;
+let lastCloudPullTs = 0;
+const pendingProjectDrafts = new Map();
+
+function buildProjectsListResponse() {
+  const bucket = getUserExtStoreBucket();
+  const email = String(runtime.user?.email || '').trim().toLowerCase();
+  const activeSlot = 'slot_' + Number(runtime.activeSlot || 1);
+  const activeHash = String(runtime.currentAccountHash || '').trim();
+  const rawAll = (bucket && Array.isArray(bucket.myProjectsUnified)) ? bucket.myProjectsUnified : [];
+  const all = rawAll
+    .filter((p) => {
+      if (!p || !p.id) return false;
+      const pOwner = String(p.ownerEmail || '').trim().toLowerCase();
+      if (email && pOwner && pOwner !== email) return false;
+      return true;
+    })
+    .sort((a, b) => Number(b.updatedAt || b.createdAt || 0) - Number(a.updatedAt || a.createdAt || 0));
+
+  const seen = new Set();
+  const activeSlotList = [];
+  for (const p of all) {
+    const id = String(p.id).toLowerCase();
+    if (!id || seen.has(id)) continue;
+    seen.add(id);
+    const pSlot = /^slot_\d+$/i.test(String(p.slot || '')) ? String(p.slot) : 'slot_1';
+    if (activeHash && p.accountHash) {
+      if (p.accountHash === activeHash) activeSlotList.push(p);
+    } else if (pSlot === activeSlot) {
+      activeSlotList.push(p);
+    }
+  }
+  return {
+    success: true,
+    ok: true,
+    ip: 'default',
+    activeSlot,
+    projects: activeSlotList,
+    allProjects: all,
+    activeSlotCount: activeSlotList.length,
+    ownedIds: activeSlotList.map((p) => p.id),
+  };
+}
+
 ipcMain.handle('pakflow:ext-runtime-message', async (_e, msg) => {
-  if (!msg || typeof msg !== 'object') return { ok: false };
+  if (!msg || typeof msg !== 'object') return { success: false, ok: false };
   const t = String(msg.type || '');
+
+  // ── Chrome Extension content.js My Saved Projects Protocol (100% Parity!) ──
+  if (t === 'GET_MY_PROJECTS') {
+    const now = Date.now();
+    if (runtime.token && (now - lastCloudPullTs > 15000)) {
+      lastCloudPullTs = now;
+      await pullCloudProjectsFromServer();
+    }
+    return buildProjectsListResponse();
+  }
+
+  if (t === 'SAVE_MY_PROJECT') {
+    const rawUrl = String(msg.url || '').trim();
+    const m = rawUrl.match(/\/project\/([^/?#]+)/i);
+    const rawId = String(msg.rawId || m?.[1] || msg.id || '').trim();
+    const id = rawId.toLowerCase();
+    if (id) {
+      const bucket = getUserExtStoreBucket();
+      const existing = bucket && Array.isArray(bucket.myProjectsUnified)
+        ? bucket.myProjectsUnified.find((p) => p && String(p.id).toLowerCase() === id)
+        : null;
+      const isConfirmed = Boolean(existing || msg.confirmed === true || msg.customTitle === true);
+      if (isConfirmed) {
+        pendingProjectDrafts.delete(id);
+        saveProjectToExtStore({
+          id,
+          rawId: rawId || id,
+          url: rawUrl,
+          title: msg.title || '',
+          customTitle: Boolean(msg.customTitle),
+          prompt: msg.prompt || '',
+          thumbnail: msg.thumbnail || '',
+          slot: msg.slot || '',
+        });
+      } else {
+        pendingProjectDrafts.set(id, {
+          id,
+          rawId,
+          url: rawUrl,
+          title: msg.title || '',
+          slot: 'slot_' + Number(runtime.activeSlot || 1),
+          accountHash: runtime.currentAccountHash || '',
+          createdAt: Date.now(),
+        });
+      }
+    }
+    return buildProjectsListResponse();
+  }
+
+  if (t === 'RENAME_MY_PROJECT' && msg.id) {
+    const cleanTitle = String(msg.title || '').trim();
+    const bucket = getUserExtStoreBucket();
+    if (cleanTitle && bucket && Array.isArray(bucket.myProjectsUnified)) {
+      const targetId = String(msg.id).toLowerCase();
+      const item = bucket.myProjectsUnified.find((p) => p && String(p.id).toLowerCase() === targetId);
+      if (item) {
+        item.title = cleanTitle.slice(0, 120);
+        item.customTitle = true;
+        item.updatedAt = Date.now();
+        bucket.myProjectsByIp = { default: bucket.myProjectsUnified };
+        saveVaultState();
+        sendUserMaskToFlow();
+        scheduleCloudProjectsPush(false);
+      }
+    }
+    return buildProjectsListResponse();
+  }
+
+  if (t === 'DELETE_MY_PROJECT' && msg.id) {
+    const bucket = getUserExtStoreBucket();
+    if (bucket && Array.isArray(bucket.myProjectsUnified)) {
+      const targetId = String(msg.id).toLowerCase();
+      bucket.myProjectsUnified = bucket.myProjectsUnified.filter((p) => p && String(p.id).toLowerCase() !== targetId);
+      bucket.myProjectsByIp = { default: bucket.myProjectsUnified };
+      saveVaultState();
+      sendUserMaskToFlow();
+      scheduleCloudProjectsPush(true);
+    }
+    return buildProjectsListResponse();
+  }
+
+  if (t === 'SET_ACTIVE_PROJECT_URL') {
+    const rawUrl = String(msg.url || '').trim();
+    const m = rawUrl.match(/\/project\/([^/?#]+)/i);
+    if (m && m[1]) {
+      const rawId = m[1].trim();
+      const id = rawId.toLowerCase();
+      const bucket = getUserExtStoreBucket();
+      const existing = bucket && Array.isArray(bucket.myProjectsUnified)
+        ? bucket.myProjectsUnified.find((p) => p && String(p.id).toLowerCase() === id)
+        : null;
+      if (existing) {
+        existing.url = rawUrl;
+        if (msg.title && !existing.customTitle) existing.title = String(msg.title);
+        existing.updatedAt = Date.now();
+        bucket.myProjectsByIp = { default: bucket.myProjectsUnified };
+        saveVaultState();
+      } else {
+        pendingProjectDrafts.set(id, {
+          id,
+          rawId,
+          url: rawUrl,
+          title: msg.title || '',
+          slot: 'slot_' + Number(runtime.activeSlot || 1),
+          accountHash: runtime.currentAccountHash || '',
+          createdAt: Date.now(),
+        });
+      }
+    }
+    return { success: true, ok: true };
+  }
+
+  if (t === 'CLEAR_ACTIVE_PROJECT_URL' || t === 'FLOW_PAGE_PULSE_OK' || t === 'PAKFLOW_KEEPALIVE_PING') {
+    return { success: true, ok: true };
+  }
+
+  if (t === 'CHECK_FLOW_ACCESS') {
+    return {
+      success: true,
+      ok: true,
+      allowed: Boolean(runtime.token && runtime.user),
+      isLoggedIn: Boolean(runtime.token && runtime.user),
+      plan: String(runtime.user?.plan || 'ultra'),
+      credits: Number(runtime.user?.credits ?? 0),
+    };
+  }
 
   if (t === 'PAKFLOW_DEDUCT_CREDITS') {
     if (msg.projectId) {

@@ -188,7 +188,46 @@ if (IS_FLOW_HOST) {
     return true;
   }
 
-  // 4) Inject MAIN-world scripts immediately via webFrame.executeJavaScript (100% identical to manifest world: "MAIN")
+  // 4) Inject MAIN-world scripts sequentially in ONE atomic execution (100% identical to manifest world: "MAIN")
+  // Also keep navigator.userAgentData Client Hints consistent with the HTTP Sec-CH-UA / User-Agent headers.
+  const chromeVer = String(process.versions.chrome || '134.0.6998.205');
+  const chromeMajor = chromeVer.split('.')[0] || '134';
+  const platName = process.platform === 'darwin' ? 'macOS' : 'Windows';
+  const uaHintAlignSrc = `(() => {
+    try {
+      const brands = [
+        { brand: 'Google Chrome', version: ${JSON.stringify(chromeMajor)} },
+        { brand: 'Chromium', version: ${JSON.stringify(chromeMajor)} },
+        { brand: 'Not:A-Brand', version: '24' }
+      ];
+      const fullVersionList = [
+        { brand: 'Google Chrome', version: ${JSON.stringify(chromeVer)} },
+        { brand: 'Chromium', version: ${JSON.stringify(chromeVer)} },
+        { brand: 'Not:A-Brand', version: '24.0.0.0' }
+      ];
+      const uaData = {
+        brands,
+        mobile: false,
+        platform: ${JSON.stringify(platName)},
+        getHighEntropyValues: async () => ({
+          architecture: 'x86',
+          bitness: '64',
+          brands,
+          fullVersionList,
+          mobile: false,
+          model: '',
+          platform: ${JSON.stringify(platName)},
+          platformVersion: '15.0.0',
+          uaFullVersion: ${JSON.stringify(chromeVer)},
+          wow64: false
+        }),
+        toJSON: () => ({ brands, mobile: false, platform: ${JSON.stringify(platName)} })
+      };
+      Object.defineProperty(Navigator.prototype, 'userAgentData', { get: () => uaData, configurable: true });
+      Object.defineProperty(Navigator.prototype, 'webdriver', { get: () => false, configurable: true });
+    } catch (_) {}
+  })();`;
+
   const mainWorldFiles = [];
   if (HOST === 'flow.google.com' || HOST === 'labs.google' || HOST.endsWith('.labs.google')) {
     mainWorldFiles.push('mobile-desktop-shim.js');
@@ -200,12 +239,19 @@ if (IS_FLOW_HOST) {
   const errors = [];
   let loadedCount = 0;
 
+  // Run Client Hints alignment + MAIN-world scripts strictly in order
+  const mainChunks = [uaHintAlignSrc];
+  let mainFileCount = 0;
   for (const f of mainWorldFiles) {
     const src = readExtFile(f);
     if (!src) continue;
-    webFrame.executeJavaScript(src, false)
-      .then(() => { loadedCount++; })
-      .catch((err) => { errors.push(`MAIN:${f}:${err?.message || err}`); });
+    mainFileCount++;
+    mainChunks.push(`try {\n${src}\n} catch (__pfErr) { console.debug('MAIN:${f}', __pfErr); }`);
+  }
+  if (mainChunks.length > 0) {
+    webFrame.executeJavaScript(mainChunks.join('\n;\n'), false)
+      .then(() => { loadedCount += mainFileCount; })
+      .catch((err) => { errors.push(`MAIN_BUNDLE:${err?.message || err}`); });
   }
 
   // 5) Execute ISOLATED-world scripts in exact manifest.json order
