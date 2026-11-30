@@ -598,6 +598,11 @@
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 3v18h18"/><path d="m19 9-5 5-4-4-3 3"/></svg>
           <span>Analytics &amp; Revenue</span>
         </button>
+        <button type="button" class="nav-btn" data-view="reports">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><circle cx="12" cy="11" r="2.5"/></svg>
+          <span>Reports &amp; Live Monitor</span>
+          <span class="nav-badge" id="navReportsAlertBadge" style="display:none;background:rgba(239,68,68,0.22);color:#fca5a5;border:1px solid rgba(239,68,68,0.45);">0</span>
+        </button>
         <button type="button" class="nav-btn" data-view="plans">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="2" y="5" width="20" height="14" rx="2"/><line x1="2" y1="10" x2="22" y2="10"/></svg>
           <span>Plans &amp; Pricing</span>
@@ -769,6 +774,11 @@
                 <select id="userAddedByFilter" class="select" style="width:auto;min-width:136px;">
                   <option value="all">All Added By</option>
                   <option value="Admin">Admin</option>
+                </select>
+                <select id="userDevicesFilter" class="select" style="width:auto;min-width:142px;">
+                  <option value="all">All Devices</option>
+                  <option value="multi">Multi-Device (&gt;1)</option>
+                  <option value="single">Single Device (1)</option>
                 </select>
               </div>
             </div>
@@ -1237,6 +1247,270 @@
                   </thead>
                   <tbody id="expiringUsersBody">
                     <tr><td colspan="4" class="empty-state">Loading expiring accounts...</td></tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- VIEW 4B: REPORTS, LIVE MONITOR & SAME-IP CULPRIT RADAR -->
+        <section id="view-reports" class="view-pane hidden">
+          <div class="card" style="margin-bottom:14px;padding:12px 16px;">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">
+              <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+                <span style="font-size:12px;font-weight:700;color:var(--text-secondary);">Radar Window:</span>
+                <select id="repWindowSelect" class="select" style="width:auto;min-width:128px;">
+                  <option value="15">Live 15 min</option>
+                  <option value="60" selected>Last 1 Hour</option>
+                  <option value="360">Last 6 Hours</option>
+                  <option value="1440">Last 24 Hours</option>
+                </select>
+                <span style="font-size:12px;font-weight:700;color:var(--text-secondary);">Daily Trend:</span>
+                <select id="repDaysSelect" class="select" style="width:auto;min-width:110px;">
+                  <option value="7">7 Days</option>
+                  <option value="14" selected>14 Days</option>
+                  <option value="30">30 Days</option>
+                </select>
+                <label style="display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--text-secondary);cursor:pointer;">
+                  <input id="repAutoRefreshToggle" type="checkbox" checked style="accent-color:#8b5cf6;cursor:pointer;" />
+                  <span>Auto-Refresh (30s)</span>
+                </label>
+              </div>
+              <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                <span id="repLastUpdated" style="font-size:11.5px;color:var(--text-muted);font-family:var(--font-mono);">Not loaded</span>
+                <button id="repRefreshBtn" type="button" class="btn btn-primary btn-sm">Refresh Now</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="kpi-grid" style="margin-bottom:14px;">
+            <div class="kpi-card">
+              <div class="kpi-label">Live Concurrent Now (5m)</div>
+              <div class="kpi-val" id="repKpiOnline5m" style="color:#34d399;">0</div>
+              <div class="kpi-sub" id="repKpiOnlineSub">15m: 0 · 1h: 0 · 24h: 0</div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-label">Active Mix (Last 15m)</div>
+              <div class="kpi-val" id="repKpiOnline15m" style="color:#60a5fa;">0</div>
+              <div class="kpi-sub" id="repKpiMixSub">Direct: 0 · Reseller: 0 · Trial: 0</div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-label">Today: New vs Expired</div>
+              <div class="kpi-val" id="repKpiTodayNew" style="color:#c084fc;">+0 / -0</div>
+              <div class="kpi-sub" id="repKpiTodaySub">Expiring next 24h: 0 · Active: 0</div>
+            </div>
+            <div class="kpi-card" style="border-color:rgba(239,68,68,0.38);">
+              <div class="kpi-label">Same-IP Multi-Account Alerts</div>
+              <div class="kpi-val" id="repKpiCulprits" style="color:#f87171;">0</div>
+              <div class="kpi-sub" id="repKpiCulpritsSub">24/7 Harvester suspects: 0</div>
+            </div>
+          </div>
+
+          <!-- Inline Server-Side Cookie Security Policy Bar (Zero Extension Changes) -->
+          <div class="card" style="margin-bottom:16px;border-color:rgba(139,92,246,0.34);">
+            <div class="card-head" style="margin-bottom:10px;">
+              <div>
+                <h3 class="card-title">Server-Side Cookie Security Shield <span class="badge badge-emerald" style="margin-left:6px;">No Extension Edit Needed</span></h3>
+                <p class="card-desc">Tightens server-side cookie access while keeping all existing Chrome Web Store v1.8 / v1.7 / v1.9 extensions working smoothly.</p>
+              </div>
+              <button id="repSaveSecPolicyBtn" type="button" class="btn btn-primary btn-sm">Save Security Policy</button>
+            </div>
+            <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:10px;">
+              <label style="display:flex;align-items:flex-start;gap:10px;background:rgba(255,255,255,0.025);border:1px solid var(--border);border-radius:10px;padding:10px 12px;cursor:pointer;">
+                <input id="secStrictBearerToggle" type="checkbox" style="margin-top:2px;width:16px;height:16px;accent-color:#8b5cf6;" />
+                <span>
+                  <strong style="display:block;font-size:12.5px;color:var(--text-primary);">Strict Bearer-Only Cookie Auth</strong>
+                  <span style="display:block;font-size:11px;color:var(--text-muted);margin-top:2px;">Blocks anonymous IP-fallback cookie pulls without a valid Bearer token.</span>
+                </span>
+              </label>
+              <label style="display:flex;align-items:flex-start;gap:10px;background:rgba(255,255,255,0.025);border:1px solid var(--border);border-radius:10px;padding:10px 12px;cursor:pointer;">
+                <input id="secSingleSlotInlineToggle" type="checkbox" style="margin-top:2px;width:16px;height:16px;accent-color:#8b5cf6;" />
+                <span>
+                  <strong style="display:block;font-size:12.5px;color:var(--text-primary);">Single-Slot Inline Cookies</strong>
+                  <span style="display:block;font-size:11px;color:var(--text-muted);margin-top:2px;">Stops bulk 10-server cookie dumps on /api/slots; extra slots are logged per pull.</span>
+                </span>
+              </label>
+              <div style="background:rgba(255,255,255,0.025);border:1px solid var(--border);border-radius:10px;padding:10px 12px;">
+                <label for="secScrapeGuardMode" style="display:block;font-size:12.5px;font-weight:700;color:var(--text-primary);margin-bottom:5px;">Multi-Slot Scrape Guard</label>
+                <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                  <select id="secScrapeGuardMode" class="select" style="width:auto;min-width:130px;padding:5px 8px;font-size:12px;">
+                    <option value="off">Off</option>
+                    <option value="alert">Alert Only (Safe)</option>
+                    <option value="throttle">Auto-Throttle (429)</option>
+                  </select>
+                  <input id="secMaxSlotsHr" class="input" type="number" min="2" max="15" value="6" title="Max distinct slots per hour" style="width:62px;padding:5px 8px;font-size:12px;" />
+                  <span style="font-size:11px;color:var(--text-muted);">slots/hr</span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Reports Subtabs -->
+          <div id="reportsSubtabs" class="subtabs" style="margin-bottom:14px;">
+            <button type="button" class="subtab-btn active" data-reptab="radar">Same-IP &amp; Culprit Radar</button>
+            <button type="button" class="subtab-btn" data-reptab="live">Live Online Users</button>
+            <button type="button" class="subtab-btn" data-reptab="daily">Daily Reports (New / Expired)</button>
+            <button type="button" class="subtab-btn" data-reptab="devices">Reseller Device Audit</button>
+          </div>
+
+          <!-- SUBTAB 1: SAME-IP MULTI-ACCOUNT & 24/7 HARVESTER RADAR -->
+          <div id="reptab-radar" class="reptab-pane">
+            <div class="card" style="margin-bottom:16px;border-color:rgba(239,68,68,0.32);">
+              <div class="card-head">
+                <div>
+                  <h3 class="card-title" style="color:#fca5a5;">Same-IP Multi-Account Clusters (2+ Accounts Running Together)</h3>
+                  <p class="card-desc">Shows every IP address currently running multiple FlowByPak accounts simultaneously (e.g., RDP/VPS cookie harvesters or resellers sharing accounts).</p>
+                </div>
+              </div>
+              <div id="repSameIpContainer">
+                <div class="empty-state">Loading multi-account IP radar...</div>
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="card-head">
+                <div>
+                  <h3 class="card-title">24/7 Always-On &amp; Heavy Cookie Poller Suspects</h3>
+                  <p class="card-desc">Flags accounts staying online for 6+ hours/day, pulling 4+ distinct servers, or polling cookies abnormally fast.</p>
+                </div>
+              </div>
+              <div class="table-wrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Account &amp; Origin</th>
+                      <th>Risk &amp; Reasons</th>
+                      <th>Online Today</th>
+                      <th>Cookie Pulls &amp; Servers</th>
+                      <th>IPs</th>
+                      <th>Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody id="repHarvestersBody">
+                    <tr><td colspan="6" class="empty-state">Loading harvester telemetry...</td></tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+
+          <!-- SUBTAB 2: LIVE ONLINE USERS -->
+          <div id="reptab-live" class="reptab-pane hidden">
+            <div class="card">
+              <div class="card-head">
+                <div>
+                  <h3 class="card-title">Active Sessions Right Now</h3>
+                  <p class="card-desc">Every active user session seen within the selected radar window.</p>
+                </div>
+                <div class="search-box" style="max-width:280px;">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+                  <input id="repLiveSearchInput" class="input" type="search" placeholder="Filter by email, IP or reseller..." />
+                </div>
+              </div>
+              <div class="table-wrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>User &amp; Reseller</th>
+                      <th>Plan &amp; Devices</th>
+                      <th>IP &amp; Ext</th>
+                      <th>Online Today</th>
+                      <th>Cookie Syncs</th>
+                      <th>Last Seen</th>
+                      <th>Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody id="repLiveUsersBody">
+                    <tr><td colspan="7" class="empty-state">Loading live sessions...</td></tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+
+          <!-- SUBTAB 3: DAILY REPORTS -->
+          <div id="reptab-daily" class="reptab-pane hidden">
+            <div class="card">
+              <div class="card-head">
+                <div>
+                  <h3 class="card-title">Daily Signups &amp; Expirations (PKT Timezone)</h3>
+                  <p class="card-desc">Day-by-day breakdown of new Direct Paid, Reseller, Site Trial accounts vs accounts expired each day.</p>
+                </div>
+              </div>
+              <div class="table-wrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Date (PKT)</th>
+                      <th>Total New</th>
+                      <th>Direct Paid</th>
+                      <th>Reseller</th>
+                      <th>Site Trial</th>
+                      <th>Expired</th>
+                      <th>Net Growth</th>
+                    </tr>
+                  </thead>
+                  <tbody id="repDailyTrendBody">
+                    <tr><td colspan="7" class="empty-state">Loading daily reports...</td></tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+
+          <!-- SUBTAB 4: RESELLER DEVICE AUDIT & MULTI-DEVICE USERS -->
+          <div id="reptab-devices" class="reptab-pane hidden">
+            <div class="card" style="margin-bottom:16px;border-color:rgba(245,158,11,0.34);">
+              <div class="card-head">
+                <div>
+                  <h3 class="card-title">Reseller Multi-Device Allocation Audit</h3>
+                  <p class="card-desc" id="repDevicesAuditSub">Track total devices allocated by every reseller. Multi-device allocation is OFF by default unless enabled in Edit Reseller.</p>
+                </div>
+                <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                  <button id="repOpenMultiDevInUsersBtn" type="button" class="btn btn-ghost btn-sm">Filter Multi-Dev in Users</button>
+                  <button id="repShiftUnauthorizedBtn" type="button" class="btn btn-amber btn-sm">Shift Unauthorized to 1 Device</button>
+                </div>
+              </div>
+              <div class="table-wrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Reseller</th>
+                      <th>Device Permission</th>
+                      <th>Users</th>
+                      <th>Multi-Dev Users</th>
+                      <th>Total Devices</th>
+                      <th>Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody id="repResellerDevicesBody">
+                    <tr><td colspan="6" class="empty-state">Loading reseller device audit...</td></tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="card-head">
+                <div>
+                  <h3 class="card-title">All Multi-Device Users (&gt;1 Device)</h3>
+                  <p class="card-desc">Complete list of users currently allowed on 2+ devices across Direct Admin &amp; Resellers.</p>
+                </div>
+              </div>
+              <div class="table-wrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>User</th>
+                      <th>Origin / Reseller</th>
+                      <th>Plan &amp; Status</th>
+                      <th>Allowed Devices</th>
+                      <th>Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody id="repMultiDevUsersBody">
+                    <tr><td colspan="5" class="empty-state">Loading multi-device users...</td></tr>
                   </tbody>
                 </table>
               </div>
@@ -1909,6 +2183,15 @@
             <label for="rAddedBy">Added By (Admin Name)</label>
             <input id="rAddedBy" class="input" type="text" maxlength="60" placeholder="Admin" value="Admin" />
           </div>
+          <div class="field" style="background:rgba(255,255,255,0.03);border:1px solid var(--border);border-radius:10px;padding:10px 12px;">
+            <label style="display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0;cursor:pointer;">
+              <span>
+                <strong style="display:block;color:var(--text-primary);font-size:13px;">Allow Multi-Device Allocation (2–5 Devices)</strong>
+                <span style="display:block;font-size:11.5px;color:var(--text-muted);margin-top:2px;">Default OFF (1 Device only). Enable only for trusted resellers; all extra devices are tracked in Reports &amp; Resellers table.</span>
+              </span>
+              <input id="rAllowMultiDevice" type="checkbox" style="width:18px;height:18px;accent-color:#8b5cf6;cursor:pointer;flex-shrink:0;" />
+            </label>
+          </div>
           <div class="field" id="rTotalPaidWrap">
             <label for="rTotalPaid">Recorded Paid Balance (Rs. PKR) — Adjust directly if needed</label>
             <input id="rTotalPaid" class="input" type="number" min="0" step="1" placeholder="0" />
@@ -1993,8 +2276,9 @@
             <input id="rUsersSearchInput" class="input" type="search" placeholder="Search this reseller's users by name or email..." />
           </div>
           <div class="filter-group">
-            <select id="rUsersPayFilter" class="select" style="width:auto;min-width:140px;">
+            <select id="rUsersPayFilter" class="select" style="width:auto;min-width:155px;">
               <option value="all">All Users</option>
+              <option value="multi">Multi-Device (&gt;1)</option>
               <option value="paid">Paid</option>
               <option value="unpaid">Unpaid / Due</option>
               <option value="overdue">Overdue</option>
@@ -2068,6 +2352,7 @@
       sessions: ['Flow Sessions (1–15)', 'Google Flow (1–10), Nano Banana Pro (11–15) & live auto-shuffle'],
       resellers: ['Resellers & Payouts', 'Partners, daily analytics, payment receipts, bank & rates'],
       analytics: ['Analytics & Revenue', 'Estimated MRR, plan distribution & expiring account alerts'],
+      reports: ['Reports & Live Monitor', 'Live concurrent users, daily signups/expiries, same-IP culprit radar & reseller device audit'],
       plans: ['Plans & Pricing', 'Manage subscription tiers, PKR pricing, credits & visibility'],
       extension: ['Extension Builder', 'Regenerate Chrome .zip from repo, upload builds & trial access'],
       security: ['Access Lock & Policy', 'Flow locks, public registration & maintenance mode'],
@@ -2097,6 +2382,8 @@
       settings: null,
       activeView: 'users',
       activeResellerTab: 'partners',
+      activeReportsTab: 'radar',
+      reportsData: null,
       countdown: { enabled: false, targetMs: 0, epoch: 1, intervalMinutes: 60, lastShuffledAt: null },
       autoRefreshedTarget: 0,
     };
@@ -2285,6 +2572,7 @@
       $('topbarSub').textContent = meta[1];
       closeDrawer();
       if (viewName === 'analytics') loadAnalyticsView();
+      if (viewName === 'reports') loadReportsView();
       if (viewName === 'resellers' && state.activeResellerTab === 'analytics') loadResellerAnalytics();
       if (viewName === 'resellers' && state.activeResellerTab === 'config') loadResellerConfig();
     }
@@ -2353,10 +2641,12 @@
       const planF = $('userPlanFilter').value;
       const statusF = $('userStatusFilter').value;
       const addedByF = $('userAddedByFilter') ? $('userAddedByFilter').value : 'all';
+      const devicesF = $('userDevicesFilter') ? $('userDevicesFilter').value : 'all';
       if (q) params.set('q', q);
       if (planF && planF !== 'all') params.set('plan', planF);
       if (statusF && statusF !== 'all') params.set('status', statusF);
       if (addedByF && addedByF !== 'all') params.set('addedBy', addedByF);
+      if (devicesF && devicesF !== 'all') params.set('devices', devicesF);
       return '/api/admin/users?' + params.toString();
     }
 
@@ -2480,6 +2770,7 @@
         renderPlansEditor(state.settings);
       }
       if (state.activeView === 'analytics') loadAnalyticsView();
+      loadReportsView(true);
       if (state.activeView === 'resellers' && state.activeResellerTab === 'analytics') loadResellerAnalytics();
       if (state.activeView === 'resellers' && state.activeResellerTab === 'config') loadResellerConfig();
     }
@@ -2628,6 +2919,7 @@
     $('userPlanFilter').addEventListener('change', () => loadUsersPage(1));
     $('userStatusFilter').addEventListener('change', () => loadUsersPage(1));
     if ($('userAddedByFilter')) $('userAddedByFilter').addEventListener('change', () => loadUsersPage(1));
+    if ($('userDevicesFilter')) $('userDevicesFilter').addEventListener('change', () => loadUsersPage(1));
     $('usersPrevBtn').addEventListener('click', () => { if (state.usersPage > 1) loadUsersPage(state.usersPage - 1); });
     $('usersNextBtn').addEventListener('click', () => { if (state.usersPage < state.usersTotalPages) loadUsersPage(state.usersPage + 1); });
 
@@ -3448,14 +3740,30 @@
         const effProRate = Math.round(Number((r.rates && r.rates.pro) ?? r.proRate ?? 500));
         const effMaxRate = Math.round(Number((r.rates && r.rates.max) ?? r.maxRate ?? 800));
         const hasCustomRate = r.proRate != null || r.maxRate != null;
+        const multiDevUsers = Number(r.multiDeviceUsers || 0);
+        const totalDevs = Number(r.totalDevicesAllocated || uCount);
+        const extraDevs = Number(r.extraDevices || 0);
+        const multiPermBadge = r.allowMultiDevice
+          ? '<span class="badge badge-emerald" style="font-size:10px;padding:2px 6px;">Multi-Dev ON</span>'
+          : '<span class="badge badge-muted" style="font-size:10px;padding:2px 6px;">1 Dev Only</span>';
+        const multiCountBtn = multiDevUsers > 0
+          ? '<button type="button" class="btn btn-amber btn-xs" style="padding:2px 6px;font-size:10px;" data-r-act="multi-users" data-id="' + r.id + '" title="Filter multi-device users of this reseller">' + multiDevUsers + ' Multi-Dev (+' + extraDevs + ')</button>'
+          : '';
         return (
           '<tr>' +
             '<td><div class="user-cell-name">' + esc(r.name || 'Reseller') + '</div><div class="user-cell-email">' + esc(r.email) + '</div></td>' +
             '<td>' + wa + '</td>' +
             '<td>' +
-              '<button type="button" class="btn btn-ghost btn-xs" data-r-act="users" data-id="' + r.id + '" title="View all users of this reseller">' +
-                'Users (' + uCount + '/' + quota + ')' +
-              '</button>' +
+              '<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">' +
+                '<button type="button" class="btn btn-ghost btn-xs" data-r-act="users" data-id="' + r.id + '" title="View all users of this reseller">' +
+                  'Users (' + uCount + '/' + quota + ')' +
+                '</button>' +
+                multiPermBadge +
+              '</div>' +
+              '<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:4px;font-size:11px;color:var(--text-muted);font-family:var(--font-mono);">' +
+                '<span>Devices: ' + totalDevs + '</span>' +
+                multiCountBtn +
+              '</div>' +
             '</td>' +
             '<td>' +
               '<div style="font-family:var(--font-mono);font-weight:700;color:' + dueColor + ';">Due: Rs. ' + Math.round(due).toLocaleString() + '</div>' +
@@ -3666,6 +3974,7 @@
           const hay = ((u.name || '') + ' ' + (u.email || '') + ' ' + (u.username || '')).toLowerCase();
           if (!hay.includes(q)) return false;
         }
+        if (pf === 'multi' && Number(u.maxDevices || 1) <= 1) return false;
         if (pf === 'paid' && !u.isPaid) return false;
         if (pf === 'unpaid' && u.isPaid) return false;
         if (pf === 'overdue' && !u.isUnpaidOverdue) return false;
@@ -3691,10 +4000,14 @@
         const stBadge = (stLower === 'suspended' || stLower === 'unpaid_suspended' || u.isLocked)
           ? '<span class="badge badge-rose">' + (stLower === 'unpaid_suspended' ? 'Unpaid Lock' : 'Suspended') + '</span>'
           : (days > 0 ? '<span class="badge badge-emerald">Active</span>' : '<span class="badge badge-amber">Expired</span>');
+        const uMaxDev = Math.max(1, Number(u.maxDevices || 1));
+        const devBadge = uMaxDev > 1
+          ? ' <span class="badge badge-amber" style="font-size:10px;padding:1px 6px;">' + uMaxDev + ' Devs</span>'
+          : ' <span class="badge badge-muted" style="font-size:10px;padding:1px 6px;">1 Dev</span>';
         return (
           '<tr>' +
             '<td><div class="user-cell-name">' + esc(u.name || u.username || 'User') + '</div><div class="user-cell-email">' + esc(u.email) + '</div></td>' +
-            '<td><span class="badge badge-blue">' + esc(plan) + '</span><div style="font-size:11px;color:var(--text-muted);font-family:var(--font-mono);margin-top:3px;">' + cred.toLocaleString() + ' cr</div></td>' +
+            '<td><span class="badge badge-blue">' + esc(plan) + '</span>' + devBadge + '<div style="font-size:11px;color:var(--text-muted);font-family:var(--font-mono);margin-top:3px;">' + cred.toLocaleString() + ' cr</div></td>' +
             '<td style="font-family:var(--font-mono);font-weight:600;">' + days + 'd</td>' +
             '<td>' + payBadge + '</td>' +
             '<td>' + stBadge + '</td>' +
@@ -3708,13 +4021,13 @@
       }).join('');
     }
 
-    async function openResellerUsersModal(resellerId) {
+    async function openResellerUsersModal(resellerId, initialFilter) {
       activeResellerUsersState = { resellerId, reseller: null, billing: null, users: [] };
       $('rUsersModalTitle').textContent = 'Loading reseller users...';
       $('rUsersModalSub').textContent = '';
       $('rUsersStatsRow').innerHTML = '';
       $('rUsersSearchInput').value = '';
-      $('rUsersPayFilter').value = 'all';
+      $('rUsersPayFilter').value = initialFilter || 'all';
       $('rUsersTableBody').innerHTML = '<tr><td colspan="6" class="empty-state">Loading users...</td></tr>';
       $('resellerUsersModal').classList.remove('hidden');
       try {
@@ -3727,11 +4040,15 @@
         };
         const r = activeResellerUsersState.reseller || {};
         const b = activeResellerUsersState.billing || {};
+        const multiCnt = activeResellerUsersState.users.filter((u) => Number(u.maxDevices || 1) > 1).length;
+        const totDevCnt = activeResellerUsersState.users.reduce((acc, u) => acc + Math.max(1, Number(u.maxDevices || 1)), 0);
         $('rUsersModalTitle').textContent = (r.name || 'Reseller') + ' · Users (' + activeResellerUsersState.users.length + ')';
         $('rUsersModalSub').textContent = (r.email || '') + (r.whatsapp ? (' · WhatsApp: ' + r.whatsapp) : '');
         const due = Math.round(Number(b.balanceDue || 0));
         $('rUsersStatsRow').innerHTML =
           '<span class="badge badge-blue">Quota: ' + activeResellerUsersState.users.length + ' / ' + Number(r.allowedUsers || 50) + '</span>' +
+          '<span class="badge ' + (r.allowMultiDevice ? 'badge-emerald' : 'badge-muted') + '">' + (r.allowMultiDevice ? 'Multi-Dev ON' : '1 Dev Only') + '</span>' +
+          '<span class="badge ' + (multiCnt > 0 ? 'badge-amber' : 'badge-muted') + '">Devices: ' + totDevCnt + (multiCnt > 0 ? (' (' + multiCnt + ' multi-dev)') : '') + '</span>' +
           '<span class="badge ' + (due > 0 ? 'badge-amber' : 'badge-emerald') + '">Balance Due: Rs. ' + due.toLocaleString() + '</span>' +
           '<span class="badge badge-emerald">Paid Users: ' + Number(b.paidUsersCount || 0) + '</span>' +
           '<span class="badge badge-amber">Grace: ' + Number(b.graceUsersCount || 0) + '</span>' +
@@ -3906,6 +4223,7 @@
         try { lastAb = localStorage.getItem('pakflow_last_added_by') || 'Admin'; } catch (_) {}
         $('rAddedBy').value = lastAb;
       }
+      if ($('rAllowMultiDevice')) $('rAllowMultiDevice').checked = false;
       $('rTotalPaidWrap').classList.add('hidden');
       $('resellerModal').classList.remove('hidden');
     });
@@ -3920,6 +4238,8 @@
 
       if (act === 'users') {
         openResellerUsersModal(id);
+      } else if (act === 'multi-users') {
+        openResellerUsersModal(id, 'multi');
       } else if (act === 'dues') {
         openResellerDuesModal(r);
       } else if (act === 'edit') {
@@ -3939,6 +4259,7 @@
         $('rDiscount').value = r.discount ?? 0;
         $('rDiscountPct').value = r.discountPercent ?? 0;
         if ($('rAddedBy')) $('rAddedBy').value = r.addedBy || 'Admin';
+        if ($('rAllowMultiDevice')) $('rAllowMultiDevice').checked = Boolean(r.allowMultiDevice);
         $('rTotalPaid').value = Math.round(Number(r.totalPaid || 0));
         $('rTotalPaidWrap').classList.remove('hidden');
         $('resellerModal').classList.remove('hidden');
@@ -3968,6 +4289,7 @@
         discount: Math.max(0, parseFloat($('rDiscount').value) || 0),
         discountPercent: Math.max(0, Math.min(100, parseFloat($('rDiscountPct').value) || 0)),
         addedBy: ($('rAddedBy') && $('rAddedBy').value.trim()) ? $('rAddedBy').value.trim() : 'Admin',
+        allowMultiDevice: Boolean($('rAllowMultiDevice') && $('rAllowMultiDevice').checked),
       };
       try { localStorage.setItem('pakflow_last_added_by', payload.addedBy); } catch (_) {}
       if (editId && $('rTotalPaid').value.trim() !== '') {
@@ -4290,6 +4612,451 @@
       } catch (err) { showToast(err.message, true); }
       finally { btn.disabled = false; }
     });
+
+    // ── Reports, Live Monitor & Same-IP Culprit Radar ──
+    function formatAgoSec(sec) {
+      const s = Math.max(0, Number(sec || 0));
+      if (s < 60) return s + 's ago';
+      if (s < 3600) return Math.floor(s / 60) + 'm ago';
+      return (s / 3600).toFixed(1) + 'h ago';
+    }
+
+    function formatMinutesHm(mins) {
+      const m = Math.max(0, Number(mins || 0));
+      if (m < 60) return m + 'm';
+      const h = Math.floor(m / 60);
+      const r = m % 60;
+      return h + 'h ' + r + 'm';
+    }
+
+    document.querySelectorAll('#reportsSubtabs .subtab-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const tab = btn.dataset.reptab;
+        state.activeReportsTab = tab;
+        document.querySelectorAll('#reportsSubtabs .subtab-btn').forEach((b) => b.classList.toggle('active', b === btn));
+        document.querySelectorAll('.reptab-pane').forEach((p) => p.classList.toggle('hidden', p.id !== 'reptab-' + tab));
+      });
+    });
+
+    async function loadReportsView(silent) {
+      const win = Number($('repWindowSelect')?.value || 60);
+      const days = Number($('repDaysSelect')?.value || 14);
+      try {
+        const data = await api('/api/admin/reports/overview?windowMinutes=' + win + '&days=' + days);
+        state.reportsData = data;
+        renderReportsView(data);
+      } catch (err) {
+        if (!silent) showToast(err.message || 'Failed to load reports', true);
+      }
+    }
+
+    function renderReportsView(data) {
+      if (!data) return;
+      const live = data.live || {};
+      const today = data.today || {};
+      const policy = data.accessPolicy || {};
+
+      // Sidebar alert badge
+      const alertCount = Number(live.sameIpClusterCount || 0);
+      const badge = $('navReportsAlertBadge');
+      if (badge) {
+        if (alertCount > 0) {
+          badge.textContent = String(alertCount);
+          badge.style.display = 'inline-flex';
+        } else {
+          badge.style.display = 'none';
+        }
+      }
+
+      if ($('repLastUpdated')) {
+        $('repLastUpdated').textContent = 'Updated ' + new Date().toLocaleTimeString();
+      }
+      if ($('repKpiOnline5m')) $('repKpiOnline5m').textContent = Number(live.online5m || 0).toLocaleString();
+      if ($('repKpiOnlineSub')) {
+        $('repKpiOnlineSub').textContent =
+          '15m: ' + Number(live.online15m || 0) + ' · 1h: ' + Number(live.online60m || 0) + ' · 24h: ' + Number(live.active24h || 0);
+      }
+      const mix = live.breakdown15m || {};
+      if ($('repKpiOnline15m')) $('repKpiOnline15m').textContent = Number(live.online15m || 0).toLocaleString() + ' (' + Number(live.uniqueIps15m || 0) + ' IPs)';
+      if ($('repKpiMixSub')) {
+        $('repKpiMixSub').textContent =
+          'Direct: ' + Number(mix.directPaid || 0) + ' · Reseller: ' + Number(mix.reseller || 0) + ' · Trial: ' + Number(mix.siteTrial || 0);
+      }
+      if ($('repKpiTodayNew')) {
+        $('repKpiTodayNew').textContent = '+' + Number(today.newToday || 0) + ' / -' + Number(today.expiredToday || 0);
+      }
+      if ($('repKpiTodaySub')) {
+        $('repKpiTodaySub').textContent =
+          'Expiring 24h: ' + Number(today.expiringNext24h || 0) + ' · Active Total: ' + Number(today.activeUsers || 0).toLocaleString();
+      }
+      if ($('repKpiCulprits')) $('repKpiCulprits').textContent = alertCount.toLocaleString();
+      if ($('repKpiCulpritsSub')) {
+        $('repKpiCulpritsSub').textContent = '24/7 Harvester suspects: ' + Number(live.harvesterSuspectCount || 0);
+      }
+
+      // Sync Security Policy Controls
+      if ($('secStrictBearerToggle')) $('secStrictBearerToggle').checked = Boolean(policy.strictBearerCookieAuth ?? true);
+      if ($('secSingleSlotInlineToggle')) $('secSingleSlotInlineToggle').checked = Boolean(policy.singleSlotInlineCookies ?? true);
+      if ($('secScrapeGuardMode')) $('secScrapeGuardMode').value = policy.multiSlotScrapeGuard || 'alert';
+      if ($('secMaxSlotsHr')) $('secMaxSlotsHr').value = Number(policy.maxSlotsPerHour || 6);
+
+      // 1. Same-IP Multi-Account Clusters
+      const clusters = Array.isArray(data.multiAccountIps) ? data.multiAccountIps : [];
+      const ipWrap = $('repSameIpContainer');
+      if (ipWrap) {
+        if (!clusters.length) {
+          ipWrap.innerHTML = '<div class="empty-state" style="padding:26px 14px;color:#34d399;">No IP address is currently running 2+ accounts simultaneously in this window.</div>';
+        } else {
+          ipWrap.innerHTML = clusters.map((c) => {
+            const isCrit = c.riskLevel === 'CRITICAL';
+            const borderCol = isCrit ? 'rgba(239,68,68,0.45)' : 'rgba(245,158,11,0.4)';
+            const riskBadge = isCrit
+              ? '<span class="badge badge-rose">CRITICAL · ' + c.accountCount + ' Accounts</span>'
+              : '<span class="badge badge-amber">WARNING · ' + c.accountCount + ' Accounts</span>';
+            const slotsStr = (c.slotsHit && c.slotsHit.length) ? ('Slots: #' + c.slotsHit.join(', #')) : 'No cookie pulls';
+            const rowsHtml = (c.accounts || []).map((a) => {
+              const stLow = String(a.status || 'active').toLowerCase();
+              const isSusp = stLow === 'suspended';
+              const aSlots = (a.slotsHit && a.slotsHit.length) ? ('#' + a.slotsHit.join(', #')) : '—';
+              return (
+                '<tr>' +
+                  '<td><div class="user-cell-name">' + esc(a.email || ('User #' + a.userId)) + '</div><div class="user-cell-email">' + esc(a.resellerName || 'Direct / Admin') + ' · ' + esc(String(a.plan || '').toUpperCase()) + (a.maxDevices > 1 ? (' · ' + a.maxDevices + ' Devs') : '') + '</div></td>' +
+                  '<td>' + (isSusp ? '<span class="badge badge-rose">Suspended</span>' : '<span class="badge badge-emerald">Active</span>') + '</td>' +
+                  '<td style="font-family:var(--font-mono);font-size:12px;">' + formatMinutesHm(a.activeMinutesToday) + '</td>' +
+                  '<td style="font-family:var(--font-mono);font-size:12px;">' + Number(a.cookieFetches1h || 0) + '/h · ' + Number(a.cookieFetches24h || 0) + 'd<div style="font-size:10.5px;color:var(--text-muted);">' + esc(aSlots) + '</div></td>' +
+                  '<td style="font-family:var(--font-mono);font-size:11.5px;color:var(--text-muted);">' + formatAgoSec(a.lastSeenAgoSec) + (a.extVersion ? (' · v' + esc(a.extVersion)) : '') + '</td>' +
+                  '<td><div class="actions-cell">' +
+                    (isSusp
+                      ? '<button type="button" class="btn btn-ghost btn-xs" data-rep-act="unsuspend" data-uid="' + a.userId + '" data-email="' + esc(a.email) + '">Unsuspend</button>'
+                      : '<button type="button" class="btn btn-danger btn-xs" data-rep-act="suspend" data-uid="' + a.userId + '" data-email="' + esc(a.email) + '">Suspend</button>') +
+                    '<button type="button" class="btn btn-ghost btn-xs" data-rep-act="logout" data-uid="' + a.userId + '" data-email="' + esc(a.email) + '">Kick</button>' +
+                  '</div></td>' +
+                '</tr>'
+              );
+            }).join('');
+            return (
+              '<div style="border:1px solid ' + borderCol + ';border-radius:12px;padding:12px;margin-bottom:12px;background:rgba(255,255,255,0.02);">' +
+                '<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:10px;">' +
+                  '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">' +
+                    '<span style="font-family:var(--font-mono);font-size:14px;font-weight:800;color:#fff;">IP: ' + esc(c.ip) + '</span>' +
+                    riskBadge +
+                    '<span class="badge badge-muted">' + Number(c.uniqueDevices || 0) + ' device(s)</span>' +
+                    '<span class="badge badge-blue">' + Number(c.totalCookieFetches1h || 0) + ' pulls/1h · ' + esc(slotsStr) + '</span>' +
+                  '</div>' +
+                  '<button type="button" class="btn btn-danger btn-xs" data-rep-act="suspend-ip" data-ip="' + esc(c.ip) + '" data-count="' + c.accountCount + '">Suspend All ' + c.accountCount + ' on IP</button>' +
+                '</div>' +
+                '<div class="table-wrap"><table><thead><tr><th>Account &amp; Origin</th><th>Status</th><th>Online Today</th><th>Cookie Pulls &amp; Slots</th><th>Last Seen</th><th>Actions</th></tr></thead><tbody>' + rowsHtml + '</tbody></table></div>' +
+              '</div>'
+            );
+          }).join('');
+        }
+      }
+
+      // 2. 24/7 Harvester Suspects
+      const suspects = Array.isArray(data.harvesterSuspects) ? data.harvesterSuspects : [];
+      const harvBody = $('repHarvestersBody');
+      if (harvBody) {
+        if (!suspects.length) {
+          harvBody.innerHTML = '<tr><td colspan="6" class="empty-state" style="color:#34d399;">No 24/7 harvester or heavy cookie-scraping suspects detected right now.</td></tr>';
+        } else {
+          harvBody.innerHTML = suspects.map((s) => {
+            const isSusp = String(s.status || '').toLowerCase() === 'suspended';
+            const rCls = s.riskLevel === 'CRITICAL' ? 'badge-rose' : (s.riskLevel === 'HIGH' ? 'badge-amber' : 'badge-blue');
+            const reasonsHtml = (s.reasons || []).map((r) => '<span class="badge badge-muted" style="font-size:10px;margin:2px 3px 0 0;">' + esc(r) + '</span>').join('');
+            const slotsStr = (s.slotsHit && s.slotsHit.length) ? ('#' + s.slotsHit.join(', #')) : '—';
+            return (
+              '<tr>' +
+                '<td><div class="user-cell-name">' + esc(s.email || ('User #' + s.userId)) + '</div><div class="user-cell-email">' + esc(s.resellerName || 'Direct / Admin') + ' · ' + esc(String(s.plan || '').toUpperCase()) + (isSusp ? ' · <strong style="color:#f87171;">SUSPENDED</strong>' : '') + '</div></td>' +
+                '<td><span class="badge ' + rCls + '">' + esc(s.riskLevel) + ' (' + s.riskScore + ')</span><div>' + reasonsHtml + '</div></td>' +
+                '<td style="font-family:var(--font-mono);font-weight:700;color:' + (s.activeMinutesToday >= 360 ? '#f87171' : '#fbbf24') + ';">' + formatMinutesHm(s.activeMinutesToday) + '</td>' +
+                '<td style="font-family:var(--font-mono);font-size:12px;">' + Number(s.cookieFetches1h || 0) + '/1h · ' + Number(s.cookieFetches24h || 0) + ' today<div style="font-size:10.5px;color:var(--text-muted);">Servers: ' + esc(slotsStr) + '</div></td>' +
+                '<td style="font-family:var(--font-mono);font-size:11.5px;">' + esc((s.ips || []).slice(0, 2).join(', ')) + (s.ipCount > 2 ? (' +' + (s.ipCount - 2)) : '') + '</td>' +
+                '<td><div class="actions-cell">' +
+                  (isSusp
+                    ? '<button type="button" class="btn btn-ghost btn-xs" data-rep-act="unsuspend" data-uid="' + s.userId + '" data-email="' + esc(s.email) + '">Unsuspend</button>'
+                    : '<button type="button" class="btn btn-danger btn-xs" data-rep-act="suspend" data-uid="' + s.userId + '" data-email="' + esc(s.email) + '">Suspend</button>') +
+                  '<button type="button" class="btn btn-ghost btn-xs" data-rep-act="logout" data-uid="' + s.userId + '" data-email="' + esc(s.email) + '">Kick</button>' +
+                '</div></td>' +
+              '</tr>'
+            );
+          }).join('');
+        }
+      }
+
+      // 3. Live Active Users Table
+      renderRepLiveUsersTable();
+
+      // 4. Daily Trend Table
+      const trend = Array.isArray(data.dailyTrend) ? data.dailyTrend : [];
+      const dailyBody = $('repDailyTrendBody');
+      if (dailyBody) {
+        if (!trend.length) {
+          dailyBody.innerHTML = '<tr><td colspan="7" class="empty-state">No daily data available.</td></tr>';
+        } else {
+          dailyBody.innerHTML = trend.map((d, idx) => {
+            const net = Number(d.netChange || 0);
+            const netCol = net > 0 ? '#34d399' : (net < 0 ? '#f87171' : 'var(--text-muted)');
+            return (
+              '<tr' + (idx === 0 ? ' style="background:rgba(139,92,246,0.08);"' : '') + '>' +
+                '<td style="font-family:var(--font-mono);font-weight:700;">' + esc(d.date) + (idx === 0 ? ' <span class="badge badge-blue" style="font-size:10px;">Today</span>' : '') + '</td>' +
+                '<td style="font-family:var(--font-mono);font-weight:700;color:#60a5fa;">+' + Number(d.newUsers || 0) + '</td>' +
+                '<td style="font-family:var(--font-mono);">' + Number(d.newDirectPaid || 0) + '</td>' +
+                '<td style="font-family:var(--font-mono);color:#c084fc;">' + Number(d.newReseller || 0) + '</td>' +
+                '<td style="font-family:var(--font-mono);color:#34d399;">' + Number(d.newSiteTrial || 0) + '</td>' +
+                '<td style="font-family:var(--font-mono);color:#fbbf24;">' + Number(d.expiredCount || 0) + '</td>' +
+                '<td style="font-family:var(--font-mono);font-weight:700;color:' + netCol + ';">' + (net > 0 ? '+' + net : String(net)) + '</td>' +
+              '</tr>'
+            );
+          }).join('');
+        }
+      }
+
+      // 5. Reseller Device Audit & Multi-Device Users List
+      const unauthCnt = Number(data.unauthorizedMultiDevUsersCount || 0);
+      if ($('repDevicesAuditSub')) {
+        $('repDevicesAuditSub').textContent =
+          'Multi-device users across platform: ' + Number(today.multiDeviceUsersTotal || 0) +
+          ' (Reseller: ' + Number(today.resellerMultiDeviceUsers || 0) + ' · Unauthorized while OFF: ' + unauthCnt + ').';
+      }
+      if ($('repShiftUnauthorizedBtn')) {
+        $('repShiftUnauthorizedBtn').textContent = 'Shift Unauthorized (' + unauthCnt + ') to 1 Device';
+        $('repShiftUnauthorizedBtn').disabled = unauthCnt <= 0;
+      }
+
+      const rAudit = Array.isArray(data.resellerDeviceAudit) ? data.resellerDeviceAudit : [];
+      const rDevBody = $('repResellerDevicesBody');
+      if (rDevBody) {
+        if (!rAudit.length) {
+          rDevBody.innerHTML = '<tr><td colspan="6" class="empty-state">No resellers found.</td></tr>';
+        } else {
+          rDevBody.innerHTML = rAudit.map((r) => {
+            const permBadge = r.allowMultiDevice
+              ? '<span class="badge badge-emerald">Multi-Dev ON</span>'
+              : '<span class="badge badge-muted">1 Dev Only (OFF)</span>';
+            const multiBadge = r.multiDeviceUsers > 0
+              ? '<span class="badge ' + (r.allowMultiDevice ? 'badge-blue' : 'badge-amber') + '">' + r.multiDeviceUsers + ' user(s)</span>'
+              : '<span style="color:var(--text-muted);">0</span>';
+            return (
+              '<tr>' +
+                '<td><div class="user-cell-name">' + esc(r.name || 'Reseller') + '</div><div class="user-cell-email">' + esc(r.email) + '</div></td>' +
+                '<td>' + permBadge + '</td>' +
+                '<td style="font-family:var(--font-mono);">' + Number(r.totalUsers || 0) + '</td>' +
+                '<td>' + multiBadge + '</td>' +
+                '<td style="font-family:var(--font-mono);font-weight:700;">' + Number(r.totalDevicesAllocated || 0) + (r.extraDevices > 0 ? (' <span style="color:#fbbf24;">(+' + r.extraDevices + ')</span>') : '') + '</td>' +
+                '<td><div class="actions-cell">' +
+                  '<button type="button" class="btn btn-ghost btn-xs" data-rep-dev="inspect" data-rid="' + r.id + '">Inspect Multi-Dev</button>' +
+                  '<button type="button" class="btn ' + (r.allowMultiDevice ? 'btn-ghost' : 'btn-primary') + ' btn-xs" data-rep-dev="toggle-perm" data-rid="' + r.id + '" data-allow="' + (r.allowMultiDevice ? '1' : '0') + '">' + (r.allowMultiDevice ? 'Disable Multi-Dev' : 'Enable Multi-Dev') + '</button>' +
+                  (r.multiDeviceUsers > 0 ? '<button type="button" class="btn btn-amber btn-xs" data-rep-dev="shift-one" data-rid="' + r.id + '" data-rname="' + esc(r.name || 'Reseller') + '">Shift to 1 Dev</button>' : '') +
+                '</div></td>' +
+              '</tr>'
+            );
+          }).join('');
+        }
+      }
+
+      const mList = Array.isArray(data.multiDeviceUsersList) ? data.multiDeviceUsersList : [];
+      const mBody = $('repMultiDevUsersBody');
+      if (mBody) {
+        if (!mList.length) {
+          mBody.innerHTML = '<tr><td colspan="5" class="empty-state">All users are currently on 1 Device.</td></tr>';
+        } else {
+          mBody.innerHTML = mList.map((u) => {
+            const stCls = u.status === 'active' ? 'badge-emerald' : (u.status === 'suspended' ? 'badge-rose' : 'badge-amber');
+            return (
+              '<tr>' +
+                '<td><div class="user-cell-name">' + esc(u.name || u.email) + '</div><div class="user-cell-email">' + esc(u.email) + '</div></td>' +
+                '<td>' + esc(u.resellerName || 'Direct / Admin') + (u.unauthorized ? ' <span class="badge badge-amber" style="font-size:10px;">Reseller OFF</span>' : '') + '</td>' +
+                '<td><span class="badge badge-blue">' + esc(String(u.plan || '').toUpperCase()) + '</span> <span class="badge ' + stCls + '">' + esc(u.status) + '</span></td>' +
+                '<td style="font-family:var(--font-mono);font-weight:700;color:#fbbf24;">' + u.maxDevices + ' Devices <span style="font-size:11px;color:var(--text-muted);">(' + Number(u.activeDevicesCount || 0) + ' active)</span></td>' +
+                '<td><button type="button" class="btn btn-ghost btn-xs" data-rep-dev="find-user" data-email="' + esc(u.email) + '">Open in Users</button></td>' +
+              '</tr>'
+            );
+          }).join('');
+        }
+      }
+    }
+
+    function renderRepLiveUsersTable() {
+      const data = state.reportsData;
+      const body = $('repLiveUsersBody');
+      if (!data || !body) return;
+      const q = ($('repLiveSearchInput')?.value || '').trim().toLowerCase();
+      const list = (Array.isArray(data.liveActiveUsers) ? data.liveActiveUsers : []).filter((u) => {
+        if (!q) return true;
+        return ((u.email || '') + ' ' + (u.ip || '') + ' ' + (u.resellerName || '') + ' ' + (u.plan || '')).toLowerCase().includes(q);
+      });
+      if (!list.length) {
+        body.innerHTML = '<tr><td colspan="7" class="empty-state">No live active sessions match your filter in this window.</td></tr>';
+        return;
+      }
+      body.innerHTML = list.map((u) => {
+        const isSusp = String(u.status || '').toLowerCase() === 'suspended';
+        const slotsStr = (u.slotsHit && u.slotsHit.length) ? ('#' + u.slotsHit.join(', #')) : '—';
+        return (
+          '<tr>' +
+            '<td><div class="user-cell-name">' + esc(u.email || ('User #' + u.userId)) + '</div><div class="user-cell-email">' + esc(u.resellerName || 'Direct / Admin') + '</div></td>' +
+            '<td><span class="badge badge-blue">' + esc(String(u.plan || '').toUpperCase()) + '</span>' + (u.maxDevices > 1 ? (' <span class="badge badge-amber">' + u.maxDevices + ' Dev</span>') : '') + '</td>' +
+            '<td style="font-family:var(--font-mono);font-size:12px;">' + esc(u.ip) + (u.extVersion ? ('<div style="font-size:10.5px;color:var(--text-muted);">ext v' + esc(u.extVersion) + '</div>') : '') + '</td>' +
+            '<td style="font-family:var(--font-mono);">' + formatMinutesHm(u.activeMinutesToday) + '</td>' +
+            '<td style="font-family:var(--font-mono);font-size:12px;">' + Number(u.cookieFetches1h || 0) + '/1h · ' + Number(u.cookieFetches24h || 0) + 'd<div style="font-size:10.5px;color:var(--text-muted);">' + esc(slotsStr) + '</div></td>' +
+            '<td style="font-family:var(--font-mono);font-size:11.5px;color:#34d399;">' + formatAgoSec(u.lastSeenAgoSec) + '</td>' +
+            '<td><div class="actions-cell">' +
+              (isSusp
+                ? '<button type="button" class="btn btn-ghost btn-xs" data-rep-act="unsuspend" data-uid="' + u.userId + '" data-email="' + esc(u.email) + '">Unsuspend</button>'
+                : '<button type="button" class="btn btn-danger btn-xs" data-rep-act="suspend" data-uid="' + u.userId + '" data-email="' + esc(u.email) + '">Suspend</button>') +
+              '<button type="button" class="btn btn-ghost btn-xs" data-rep-act="logout" data-uid="' + u.userId + '" data-email="' + esc(u.email) + '">Kick</button>' +
+            '</div></td>' +
+          '</tr>'
+        );
+      }).join('');
+    }
+
+    if ($('repRefreshBtn')) $('repRefreshBtn').addEventListener('click', () => loadReportsView(false));
+    if ($('repWindowSelect')) $('repWindowSelect').addEventListener('change', () => loadReportsView(false));
+    if ($('repDaysSelect')) $('repDaysSelect').addEventListener('change', () => loadReportsView(false));
+    if ($('repLiveSearchInput')) $('repLiveSearchInput').addEventListener('input', renderRepLiveUsersTable);
+
+    if ($('repSaveSecPolicyBtn')) {
+      $('repSaveSecPolicyBtn').addEventListener('click', async () => {
+        const btn = $('repSaveSecPolicyBtn');
+        btn.disabled = true;
+        try {
+          const payload = {
+            strictBearerCookieAuth: Boolean($('secStrictBearerToggle')?.checked),
+            singleSlotInlineCookies: Boolean($('secSingleSlotInlineToggle')?.checked),
+            multiSlotScrapeGuard: $('secScrapeGuardMode')?.value || 'alert',
+            maxSlotsPerHour: Math.max(2, Math.min(15, parseInt($('secMaxSlotsHr')?.value || '6', 10) || 6)),
+          };
+          const res = await api('/api/admin/controls/access-policy', { method: 'PUT', body: JSON.stringify(payload) });
+          showToast(res.message || 'Security policy saved!');
+          await loadReportsView(true);
+        } catch (err) {
+          showToast(err.message || 'Failed to save policy', true);
+        } finally {
+          btn.disabled = false;
+        }
+      });
+    }
+
+    if ($('repOpenMultiDevInUsersBtn')) {
+      $('repOpenMultiDevInUsersBtn').addEventListener('click', () => {
+        if ($('userSearchInput')) $('userSearchInput').value = '';
+        if ($('userPlanFilter')) $('userPlanFilter').value = 'all';
+        if ($('userStatusFilter')) $('userStatusFilter').value = 'all';
+        if ($('userAddedByFilter')) $('userAddedByFilter').value = 'all';
+        if ($('userDevicesFilter')) $('userDevicesFilter').value = 'multi';
+        setView('users');
+        loadUsersPage(1);
+      });
+    }
+
+    if ($('repShiftUnauthorizedBtn')) {
+      $('repShiftUnauthorizedBtn').addEventListener('click', async () => {
+        try {
+          const preview = await api('/api/admin/resellers/enforce-single-device', {
+            method: 'POST',
+            body: JSON.stringify({ scope: 'unauthorized', dryRun: true }),
+          });
+          const cnt = Number(preview.affectedCount || 0);
+          if (cnt <= 0) return showToast('No unauthorized multi-device reseller users found.');
+          if (!confirm('Shift ' + cnt + ' reseller user(s) to 1 Device? Past reseller billing stays unchanged; extra active sessions will be signed out.')) return;
+          const res = await api('/api/admin/resellers/enforce-single-device', {
+            method: 'POST',
+            body: JSON.stringify({ scope: 'unauthorized', dryRun: false }),
+          });
+          showToast(res.message || ('Shifted ' + cnt + ' users to 1 Device'));
+          await loadAll();
+          await loadReportsView(true);
+        } catch (err) { showToast(err.message, true); }
+      });
+    }
+
+    if ($('view-reports')) {
+      $('view-reports').addEventListener('click', async (e) => {
+        const actBtn = e.target.closest('button[data-rep-act]');
+        if (actBtn) {
+          const act = actBtn.dataset.repAct;
+          const uid = Number(actBtn.dataset.uid || 0);
+          const email = actBtn.dataset.email || '';
+          const ip = actBtn.dataset.ip || '';
+          if (act === 'suspend' || act === 'unsuspend') {
+            if (act === 'suspend' && !confirm('Suspend ' + email + ' and kick all active sessions immediately?')) return;
+            actBtn.disabled = true;
+            try {
+              const res = await api('/api/admin/reports/suspend-user', { method: 'POST', body: JSON.stringify({ userId: uid, action: act }) });
+              showToast(res.message || 'Updated');
+              await loadReportsView(true);
+            } catch (err) { showToast(err.message, true); }
+            finally { actBtn.disabled = false; }
+          } else if (act === 'logout') {
+            actBtn.disabled = true;
+            try {
+              const res = await api('/api/admin/reports/force-logout', { method: 'POST', body: JSON.stringify({ userId: uid }) });
+              showToast(res.message || 'Session kicked');
+              await loadReportsView(true);
+            } catch (err) { showToast(err.message, true); }
+            finally { actBtn.disabled = false; }
+          } else if (act === 'suspend-ip') {
+            const cnt = Number(actBtn.dataset.count || 0);
+            if (!confirm('SUSPEND ALL ' + cnt + ' account(s) active on IP ' + ip + ' and revoke their sessions immediately?')) return;
+            actBtn.disabled = true;
+            try {
+              const win = Number($('repWindowSelect')?.value || 60);
+              const res = await api('/api/admin/reports/suspend-ip', { method: 'POST', body: JSON.stringify({ ip, windowMinutes: win }) });
+              showToast(res.message || 'All accounts on IP suspended');
+              await loadReportsView(true);
+            } catch (err) { showToast(err.message, true); }
+            finally { actBtn.disabled = false; }
+          }
+          return;
+        }
+
+        const devBtn = e.target.closest('button[data-rep-dev]');
+        if (devBtn) {
+          const dAct = devBtn.dataset.repDev;
+          const rid = Number(devBtn.dataset.rid || 0);
+          if (dAct === 'inspect' && rid > 0) {
+            openResellerUsersModal(rid, 'multi');
+          } else if (dAct === 'toggle-perm' && rid > 0) {
+            const nextAllow = devBtn.dataset.allow !== '1';
+            devBtn.disabled = true;
+            try {
+              await api('/api/admin/resellers/' + rid, { method: 'PUT', body: JSON.stringify({ allowMultiDevice: nextAllow }) });
+              showToast(nextAllow ? 'Multi-device allocation ENABLED for reseller' : 'Multi-device allocation DISABLED (1 Dev Only)');
+              await loadAll();
+              await loadReportsView(true);
+            } catch (err) { showToast(err.message, true); }
+            finally { devBtn.disabled = false; }
+          } else if (dAct === 'shift-one' && rid > 0) {
+            const rname = devBtn.dataset.rname || ('Reseller #' + rid);
+            if (!confirm('Shift all multi-device users of ' + rname + ' to 1 Device? Past billing stays unchanged.')) return;
+            devBtn.disabled = true;
+            try {
+              const res = await api('/api/admin/resellers/enforce-single-device', {
+                method: 'POST',
+                body: JSON.stringify({ resellerId: rid, scope: 'reseller', dryRun: false }),
+              });
+              showToast(res.message || 'Shifted to 1 Device');
+              await loadAll();
+              await loadReportsView(true);
+            } catch (err) { showToast(err.message, true); }
+            finally { devBtn.disabled = false; }
+          } else if (dAct === 'find-user') {
+            const em = devBtn.dataset.email || '';
+            if ($('userSearchInput')) $('userSearchInput').value = em;
+            if ($('userDevicesFilter')) $('userDevicesFilter').value = 'multi';
+            setView('users');
+            loadUsersPage(1);
+          }
+        }
+      });
+    }
+
+    setInterval(() => {
+      if (state.activeView === 'reports' && $('repAutoRefreshToggle')?.checked && getToken()) {
+        loadReportsView(true);
+      }
+    }, 30000);
 
     // ── Auth Boot ──
     function showLogin() {

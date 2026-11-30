@@ -377,7 +377,8 @@ final class CookieSlotRoutes
 
     private static function publicSlotsList(): void
     {
-        $access = Helpers::resolveSlotRequestAccess(false);
+        $includeCookies = in_array(strtolower((string)Http::query('includeCookies', '')), ['1', 'true', 'yes'], true);
+        $access = Helpers::resolveSlotRequestAccess(false, $includeCookies);
         if (!empty($access['creditsExhausted'])) {
             Http::json([
                 'success' => false, 'flowLocked' => true, 'creditsExhausted' => true,
@@ -393,7 +394,6 @@ final class CookieSlotRoutes
             ]);
         }
         $rawMode = strtolower(trim((string)Http::query('mode', '')));
-        $includeCookies = in_array(strtolower((string)Http::query('includeCookies', '')), ['1', 'true', 'yes'], true);
         $isNanoMode = in_array($rawMode, ['nano', 'nano_banana', 'nanobanana'], true);
         $isAllMode = ($rawMode === 'all');
 
@@ -407,8 +407,34 @@ final class CookieSlotRoutes
             $scopedSlots = array_values(array_filter($scopedSlots, fn($s) => (int)$s['slotNumber'] === $forcedTrialSlot));
         }
 
+        $settings = Db::readSettings();
+        $assignedServer = !$isNanoMode
+            ? Helpers::computeUserAssignedSlot($access['user'] ?? null, $scopedSlots, $settings)
+            : null;
+        $accessPolicy = array_merge(
+            Db::defaultSettings()['accessPolicy'],
+            is_array($settings['accessPolicy'] ?? null) ? $settings['accessPolicy'] : []
+        );
+        $singleSlotInlineOnly = !isset($accessPolicy['singleSlotInlineCookies']) || !empty($accessPolicy['singleSlotInlineCookies']);
+        $allowedInlineSlotNum = 0;
+        if ($includeCookies && $singleSlotInlineOnly) {
+            if ($forcedTrialSlot >= 1 && $forcedTrialSlot <= 10) {
+                $allowedInlineSlotNum = $forcedTrialSlot;
+            } elseif (!empty($assignedServer['defaultSlot'])) {
+                $allowedInlineSlotNum = (int)$assignedServer['defaultSlot'];
+            } else {
+                foreach ($scopedSlots as $cand) {
+                    if (($cand['status'] ?? '') === 'ACTIVE' && !empty($cand['cookies'])) {
+                        $allowedInlineSlotNum = (int)$cand['slotNumber'];
+                        break;
+                    }
+                }
+            }
+        }
+
         $files = [];
         $maxVer = 0;
+        $inlinedSlotNum = 0;
         foreach ($scopedSlots as $s) {
             $num = (int)$s['slotNumber'];
             $vts = (int)($s['versionTs'] ?? 0);
@@ -434,21 +460,26 @@ final class CookieSlotRoutes
                 'updatedAt' => $s['updatedAt'] ?? null,
                 'versionTs' => $vts,
             ];
-            if ($includeCookies && $isActive && $count > 0 && !empty($s['cookies'])) {
+            $canInlineThisSlot = $includeCookies && $isActive && $count > 0 && !empty($s['cookies'])
+                && (!$singleSlotInlineOnly || $allowedInlineSlotNum === $num);
+            if ($canInlineThisSlot) {
                 $item['cookies'] = $s['cookies'];
+                if ($inlinedSlotNum === 0) {
+                    $inlinedSlotNum = $num;
+                }
             }
             $files[] = $item;
         }
 
+        if (!empty($access['user']) && is_array($access['user'])) {
+            Helpers::recordLiveActivity($access['user'], [
+                'endpoint' => '/slots',
+                'isCookieFetch' => $inlinedSlotNum > 0,
+                'slotNumber' => $inlinedSlotNum > 0 ? $inlinedSlotNum : null,
+            ]);
+        }
+
         $slotsVer = $maxVer > 0 ? (string)$maxVer : Db::getSlotsVersion();
-        $settings = Db::readSettings();
-        $assignedServer = !$isNanoMode
-            ? Helpers::computeUserAssignedSlot($access['user'] ?? null, $scopedSlots, $settings)
-            : null;
-        $accessPolicy = array_merge(
-            Db::defaultSettings()['accessPolicy'],
-            is_array($settings['accessPolicy'] ?? null) ? $settings['accessPolicy'] : []
-        );
 
         Http::json([
             'success' => true,
@@ -463,9 +494,43 @@ final class CookieSlotRoutes
         ]);
     }
 
+    private static function enforceCookieScrapeGuard(?array $user, int $slotNumber, string $endpoint): void
+    {
+        if (!is_array($user) || empty($user['id'])) {
+            return;
+        }
+        $stats = Helpers::recordLiveActivity($user, [
+            'endpoint' => $endpoint,
+            'isCookieFetch' => true,
+            'slotNumber' => $slotNumber > 0 ? $slotNumber : null,
+        ]);
+        $settings = Db::readSettings();
+        $policy = array_merge(
+            Db::defaultSettings()['accessPolicy'],
+            is_array($settings['accessPolicy'] ?? null) ? $settings['accessPolicy'] : []
+        );
+        if (($policy['multiSlotScrapeGuard'] ?? 'alert') !== 'throttle') {
+            return;
+        }
+        $maxSlots = max(2, (int)($policy['maxSlotsPerHour'] ?? 6));
+        $maxFetches = max(10, (int)($policy['maxCookieFetchesPerHour'] ?? 45));
+        if ((int)($stats['slotsHitCount'] ?? 0) > $maxSlots || (int)($stats['cookieFetches1h'] ?? 0) > $maxFetches) {
+            Http::json([
+                'success' => false,
+                'rateLimited' => true,
+                'flowLocked' => true,
+                'cookieCount' => 0,
+                'cookies' => [],
+                'data' => [],
+                'error' => 'RateLimitExceeded',
+                'message' => 'Too many server switches or cookie sync requests detected on this account. Please wait a few minutes and try again.',
+            ], 429);
+        }
+    }
+
     private static function publicActiveCookie(): void
     {
-        $access = Helpers::resolveSlotRequestAccess(true);
+        $access = Helpers::resolveSlotRequestAccess(true, true);
         if (!empty($access['forcedLogout'])) {
             Http::json($access['forcedLogout'], 401);
         }
@@ -575,6 +640,8 @@ final class CookieSlotRoutes
             ]);
         }
 
+        self::enforceCookieScrapeGuard($access['user'] ?? null, (int)($activeSlot['slotNumber'] ?? 0), '/cookies/active');
+
         $activeSlotsOut = array_map(fn($s) => [
             'slotNumber' => $s['slotNumber'],
             'name' => $s['name'],
@@ -639,7 +706,7 @@ final class CookieSlotRoutes
                 'cookies' => [], 'data' => [],
             ], 410);
         }
-        $access = Helpers::resolveSlotRequestAccess(true);
+        $access = Helpers::resolveSlotRequestAccess(true, true);
         if (!empty($access['forcedLogout'])) {
             Http::json($access['forcedLogout'], 401);
         }
@@ -681,10 +748,14 @@ final class CookieSlotRoutes
                 $etag = 'W/"slot-' . $resolvedSlot['slotNumber'] . '-' . $vts . '"';
                 header('ETag: ' . $etag);
                 if (Http::header('if-none-match') === $etag) {
+                    if (!empty($access['user']) && is_array($access['user'])) {
+                        Helpers::recordLiveActivity($access['user'], ['endpoint' => '/cookies/' . $id . ':304']);
+                    }
                     http_response_code(304);
                     exit;
                 }
             }
+            self::enforceCookieScrapeGuard($access['user'] ?? null, (int)($resolvedSlot['slotNumber'] ?? 0), '/cookies/' . $id);
             $cnt = (int)($resolvedSlot['cookieCount'] ?? count($resolvedSlot['cookies'] ?? []));
             Http::json([
                 'success' => true,

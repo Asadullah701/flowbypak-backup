@@ -23,6 +23,26 @@ final class AdminRoutes
             self::adminStats();
             return true;
         }
+        if ($method === 'GET' && $path === '/admin/reports/overview') {
+            Helpers::requireAdmin();
+            self::adminReportsOverview();
+            return true;
+        }
+        if ($method === 'POST' && $path === '/admin/reports/suspend-user') {
+            Helpers::requireAdmin();
+            self::adminReportsSuspendUser();
+            return true;
+        }
+        if ($method === 'POST' && $path === '/admin/reports/suspend-ip') {
+            Helpers::requireAdmin();
+            self::adminReportsSuspendIp();
+            return true;
+        }
+        if ($method === 'POST' && $path === '/admin/reports/force-logout') {
+            Helpers::requireAdmin();
+            self::adminReportsForceLogout();
+            return true;
+        }
         if ($method === 'GET' && $path === '/admin/users') {
             Helpers::requireAdmin();
             self::adminUsersList();
@@ -602,6 +622,8 @@ final class AdminRoutes
         $plan = Http::query('plan');
         $status = Http::query('status');
         $addedByFilter = trim((string)(Http::query('addedBy') ?? ''));
+        $devicesFilter = strtolower(trim((string)(Http::query('devices') ?? 'all')));
+        $resellerIdFilter = trim((string)(Http::query('resellerId') ?? ''));
         $rawPage = Http::query('page');
         $rawLimit = Http::query('limit');
         $isPaginated = ($rawPage !== null || $rawLimit !== null);
@@ -623,7 +645,8 @@ final class AdminRoutes
                     SUM(CASE WHEN LOWER(COALESCE(plan, '')) = 'demo' AND reseller_id IS NOT NULL AND LOWER(status) <> 'suspended' AND COALESCE(is_locked, 0) = 0 AND plan_expires_at IS NOT NULL AND plan_expires_at > ? THEN 1 ELSE 0 END) AS active_demo_reseller,
                     SUM(CASE WHEN LOWER(COALESCE(plan, '')) = 'demo' AND reseller_id IS NULL THEN 1 ELSE 0 END) AS total_demo_site,
                     SUM(CASE WHEN LOWER(COALESCE(plan, '')) = 'demo' AND reseller_id IS NOT NULL THEN 1 ELSE 0 END) AS total_demo_reseller,
-                    SUM(CASE WHEN LOWER(COALESCE(plan, '')) = 'demo' THEN 1 ELSE 0 END) AS total_demo_users
+                    SUM(CASE WHEN LOWER(COALESCE(plan, '')) = 'demo' THEN 1 ELSE 0 END) AS total_demo_users,
+                    SUM(CASE WHEN extra_json LIKE '%\"maxDevices\"%' AND CAST(COALESCE(JSON_UNQUOTE(JSON_EXTRACT(extra_json, '$.maxDevices')), '1') AS UNSIGNED) > 1 THEN 1 ELSE 0 END) AS multi_device_users
                  FROM users"
             );
             $stStats->execute([$nowIso, $nowIso, $nowIso, $nowIso]);
@@ -641,6 +664,7 @@ final class AdminRoutes
                 'totalDemo' => (int)($sRow['total_demo_users'] ?? 0),
                 'expired' => (int)($sRow['expired_users'] ?? 0),
                 'suspended' => (int)($sRow['suspended_users'] ?? 0),
+                'multiDevice' => (int)($sRow['multi_device_users'] ?? 0),
             ];
 
             $where = [];
@@ -684,6 +708,15 @@ final class AdminRoutes
                     $where[] = "LOWER(COALESCE(JSON_UNQUOTE(JSON_EXTRACT(extra_json, '$.addedBy')), '')) = ?";
                     $params[] = $abLow;
                 }
+            }
+            if ($devicesFilter === 'multi') {
+                $where[] = "(extra_json LIKE '%\"maxDevices\"%' AND CAST(COALESCE(JSON_UNQUOTE(JSON_EXTRACT(extra_json, '$.maxDevices')), '1') AS UNSIGNED) > 1)";
+            } elseif ($devicesFilter === 'single') {
+                $where[] = "(extra_json IS NULL OR extra_json = '' OR extra_json NOT LIKE '%\"maxDevices\"%' OR CAST(COALESCE(JSON_UNQUOTE(JSON_EXTRACT(extra_json, '$.maxDevices')), '1') AS UNSIGNED) <= 1)";
+            }
+            if ($resellerIdFilter !== '' && ctype_digit($resellerIdFilter)) {
+                $where[] = 'reseller_id = ?';
+                $params[] = (int)$resellerIdFilter;
             }
 
             $whereSql = !empty($where) ? (' WHERE ' . implode(' AND ', $where)) : '';
@@ -792,7 +825,7 @@ final class AdminRoutes
 
         $rawUsers = Db::readUsers();
         $withTs = [];
-        $stats = ['total' => count($rawUsers), 'active' => 0, 'activeDemo' => 0, 'activeDemoSite' => 0, 'activeDemoReseller' => 0, 'totalDemoSite' => 0, 'totalDemoReseller' => 0, 'totalDemo' => 0, 'expired' => 0, 'suspended' => 0];
+        $stats = ['total' => count($rawUsers), 'active' => 0, 'activeDemo' => 0, 'activeDemoSite' => 0, 'activeDemoReseller' => 0, 'totalDemoSite' => 0, 'totalDemoReseller' => 0, 'totalDemo' => 0, 'expired' => 0, 'suspended' => 0, 'multiDevice' => 0];
         foreach ($rawUsers as $u) {
             $expRaw = $u['planExpiresAt'] ?? null;
             $daysRem = 0;
@@ -850,8 +883,12 @@ final class AdminRoutes
                 'status' => ($isDemoFlag && $remSec <= 0 && $stLower !== 'suspended') ? 'expired' : ($u['status'] ?? 'active'),
                 'isLocked' => !empty($u['isLocked']),
                 'deviceSwitchCount' => (int)($u['deviceSwitchCount'] ?? 0),
+                'maxDevices' => max(1, (int)($u['maxDevices'] ?? 1)),
                 'createdAt' => $u['createdAt'] ?? null,
             ];
+            if ($rowOut['maxDevices'] > 1) {
+                $stats['multiDevice']++;
+            }
             if (isset($u['resellerId'])) $rowOut['resellerId'] = $u['resellerId'];
             if (isset($u['resellerName'])) $rowOut['resellerName'] = $u['resellerName'];
             if (isset($u['requestedDays'])) $rowOut['requestedDays'] = $u['requestedDays'];
@@ -892,6 +929,15 @@ final class AdminRoutes
                 }
                 return $st === $statusLower;
             }));
+        }
+        if ($devicesFilter === 'multi') {
+            $users = array_values(array_filter($users, fn($u) => ((int)($u['maxDevices'] ?? 1)) > 1));
+        } elseif ($devicesFilter === 'single') {
+            $users = array_values(array_filter($users, fn($u) => ((int)($u['maxDevices'] ?? 1)) <= 1));
+        }
+        if ($resellerIdFilter !== '' && ctype_digit($resellerIdFilter)) {
+            $ridInt = (int)$resellerIdFilter;
+            $users = array_values(array_filter($users, fn($u) => isset($u['resellerId']) && (int)$u['resellerId'] === $ridInt));
         }
 
         $totalFiltered = count($users);
@@ -1632,16 +1678,25 @@ final class AdminRoutes
         $settings = Db::readSettings();
         $defaults = Db::defaultSettings()['accessPolicy'];
         $cur = array_merge($defaults, is_array($settings['accessPolicy'] ?? null) ? $settings['accessPolicy'] : []);
+        $rawGuard = strtolower(trim((string)($body['multiSlotScrapeGuard'] ?? ($cur['multiSlotScrapeGuard'] ?? 'alert'))));
+        if (!in_array($rawGuard, ['off', 'alert', 'throttle'], true)) {
+            $rawGuard = 'alert';
+        }
         $next = [
             'requirePortalOpen' => array_key_exists('requirePortalOpen', $body) ? (bool)$body['requirePortalOpen'] : (bool)$cur['requirePortalOpen'],
             'blockOnLogout' => array_key_exists('blockOnLogout', $body) ? (bool)$body['blockOnLogout'] : (bool)$cur['blockOnLogout'],
             'blockOnExpired' => array_key_exists('blockOnExpired', $body) ? (bool)$body['blockOnExpired'] : (bool)$cur['blockOnExpired'],
             'portalGraceSeconds' => array_key_exists('portalGraceSeconds', $body) ? max(5, min(120, (int)$body['portalGraceSeconds'])) : (int)$cur['portalGraceSeconds'],
+            'strictBearerCookieAuth' => array_key_exists('strictBearerCookieAuth', $body) ? (bool)$body['strictBearerCookieAuth'] : (bool)($cur['strictBearerCookieAuth'] ?? true),
+            'singleSlotInlineCookies' => array_key_exists('singleSlotInlineCookies', $body) ? (bool)$body['singleSlotInlineCookies'] : (bool)($cur['singleSlotInlineCookies'] ?? true),
+            'multiSlotScrapeGuard' => $rawGuard,
+            'maxSlotsPerHour' => array_key_exists('maxSlotsPerHour', $body) ? max(2, min(15, (int)$body['maxSlotsPerHour'])) : (int)($cur['maxSlotsPerHour'] ?? 6),
+            'maxCookieFetchesPerHour' => array_key_exists('maxCookieFetchesPerHour', $body) ? max(10, min(300, (int)$body['maxCookieFetchesPerHour'])) : (int)($cur['maxCookieFetchesPerHour'] ?? 45),
             'updatedAt' => Db::isoNow(),
         ];
         $settings['accessPolicy'] = $next;
         Db::writeSettings($settings);
-        Http::json(['success' => true, 'message' => 'Flow access lock policy updated!', 'accessPolicy' => $next]);
+        Http::json(['success' => true, 'message' => 'Flow access lock & cookie security policy updated!', 'accessPolicy' => $next]);
     }
 
     private static function adminUpdateServerShuffle(): void
@@ -2393,6 +2448,675 @@ final class AdminRoutes
             'success' => true,
             'message' => "Android APK v{$cleanVer} ({$sizeLabel}) uploaded and enabled on User Portal!",
             'mobileApp' => $mobileApp,
+        ]);
+    }
+
+    private static function adminReportsOverview(): void
+    {
+        header('Cache-Control: no-store, no-cache, must-revalidate');
+        $now = time();
+        $pktOffset = 5 * 3600;
+        $todayPkt = gmdate('Y-m-d', $now + $pktOffset);
+        $daysWindow = max(7, min(30, (int)(Http::query('days') ?? 14)));
+        $ipWindowMin = max(5, min(1440, (int)(Http::query('windowMinutes') ?? 60)));
+
+        $users = Db::readUsers();
+        $resellers = Db::readResellers();
+        $settings = Db::readSettings();
+        $accessPolicy = array_merge(
+            Db::defaultSettings()['accessPolicy'],
+            is_array($settings['accessPolicy'] ?? null) ? $settings['accessPolicy'] : []
+        );
+
+        $usersById = [];
+        $resellersById = [];
+        foreach ($resellers as $r) {
+            if (!is_array($r) || !isset($r['id'])) {
+                continue;
+            }
+            $resellersById[(int)$r['id']] = $r;
+        }
+
+        // Daily trend buckets (PKT date keys)
+        $dailyBuckets = [];
+        for ($d = 0; $d < $daysWindow; $d++) {
+            $dayKey = gmdate('Y-m-d', ($now + $pktOffset) - ($d * 86400));
+            $dailyBuckets[$dayKey] = [
+                'date' => $dayKey,
+                'newUsers' => 0,
+                'newDirectPaid' => 0,
+                'newReseller' => 0,
+                'newSiteTrial' => 0,
+                'expiredCount' => 0,
+                'netChange' => 0,
+            ];
+        }
+
+        $todayStats = [
+            'date' => $todayPkt,
+            'newToday' => 0,
+            'newDirectToday' => 0,
+            'newResellerToday' => 0,
+            'newTrialToday' => 0,
+            'expiredToday' => 0,
+            'expiringNext24h' => 0,
+            'totalUsers' => count($users),
+            'activeUsers' => 0,
+            'expiredUsers' => 0,
+            'suspendedUsers' => 0,
+            'multiDeviceUsersTotal' => 0,
+            'resellerMultiDeviceUsers' => 0,
+        ];
+
+        $resellerDeviceStats = [];
+        foreach ($resellers as $r) {
+            if (!is_array($r) || !isset($r['id'])) {
+                continue;
+            }
+            $rid = (int)$r['id'];
+            $resellerDeviceStats[$rid] = [
+                'id' => $rid,
+                'name' => (string)($r['name'] ?? ''),
+                'email' => (string)($r['email'] ?? ''),
+                'status' => (string)($r['status'] ?? 'active'),
+                'allowMultiDevice' => !empty($r['allowMultiDevice']),
+                'totalUsers' => 0,
+                'activeUsers' => 0,
+                'multiDeviceUsers' => 0,
+                'totalDevicesAllocated' => 0,
+                'extraDevices' => 0,
+            ];
+        }
+
+        $unauthorizedMultiDevUsers = 0;
+        $multiDeviceUsersList = [];
+
+        foreach ($users as $u) {
+            if (!is_array($u) || !isset($u['id'])) {
+                continue;
+            }
+            $uid = (int)$u['id'];
+            $usersById[$uid] = $u;
+
+            $planLower = strtolower((string)($u['plan'] ?? 'basic'));
+            $statusLower = strtolower((string)($u['status'] ?? 'active'));
+            $isSuspended = ($statusLower === 'suspended' || !empty($u['isLocked']));
+            $isBasic = in_array($planLower, ['basic', 'free', ''], true);
+            $isDemo = ($planLower === 'demo' || !empty($u['isDemo']));
+            $hasReseller = isset($u['resellerId']) && $u['resellerId'] !== null && $u['resellerId'] !== '';
+            $rid = $hasReseller ? (int)$u['resellerId'] : 0;
+            $maxDev = max(1, (int)($u['maxDevices'] ?? 1));
+
+            $expTs = !empty($u['planExpiresAt']) ? (strtotime((string)$u['planExpiresAt']) ?: 0) : 0;
+            $createdTs = !empty($u['createdAt']) ? (strtotime((string)$u['createdAt']) ?: 0) : 0;
+
+            $isActiveNow = !$isSuspended && !$isBasic && $expTs > $now;
+            if ($isSuspended) {
+                $todayStats['suspendedUsers']++;
+            } elseif ($isActiveNow) {
+                $todayStats['activeUsers']++;
+            } elseif (!$isBasic) {
+                $todayStats['expiredUsers']++;
+            }
+
+            if ($isActiveNow && $expTs > $now && $expTs <= ($now + 86400)) {
+                $todayStats['expiringNext24h']++;
+            }
+
+            if ($createdTs > 0) {
+                $cDay = gmdate('Y-m-d', $createdTs + $pktOffset);
+                if (isset($dailyBuckets[$cDay])) {
+                    $dailyBuckets[$cDay]['newUsers']++;
+                    if ($hasReseller) {
+                        $dailyBuckets[$cDay]['newReseller']++;
+                    } elseif ($isDemo) {
+                        $dailyBuckets[$cDay]['newSiteTrial']++;
+                    } else {
+                        $dailyBuckets[$cDay]['newDirectPaid']++;
+                    }
+                }
+                if ($cDay === $todayPkt) {
+                    $todayStats['newToday']++;
+                    if ($hasReseller) {
+                        $todayStats['newResellerToday']++;
+                    } elseif ($isDemo) {
+                        $todayStats['newTrialToday']++;
+                    } else {
+                        $todayStats['newDirectToday']++;
+                    }
+                }
+            }
+
+            if ($expTs > 0 && $expTs <= $now && !$isBasic) {
+                $eDay = gmdate('Y-m-d', $expTs + $pktOffset);
+                if (isset($dailyBuckets[$eDay])) {
+                    $dailyBuckets[$eDay]['expiredCount']++;
+                }
+                if ($eDay === $todayPkt) {
+                    $todayStats['expiredToday']++;
+                }
+            }
+
+            if ($maxDev > 1) {
+                $todayStats['multiDeviceUsersTotal']++;
+                if ($hasReseller) {
+                    $todayStats['resellerMultiDeviceUsers']++;
+                }
+                $rObj = $hasReseller ? ($resellersById[$rid] ?? null) : null;
+                $rAllows = $rObj ? !empty($rObj['allowMultiDevice']) : true;
+                if ($hasReseller && !$rAllows) {
+                    $unauthorizedMultiDevUsers++;
+                }
+                $multiDeviceUsersList[] = [
+                    'id' => $uid,
+                    'email' => (string)($u['email'] ?? ''),
+                    'name' => (string)($u['name'] ?? ''),
+                    'plan' => (string)($u['plan'] ?? 'pro'),
+                    'status' => $isSuspended ? 'suspended' : ($isActiveNow ? 'active' : 'expired'),
+                    'maxDevices' => $maxDev,
+                    'activeDevicesCount' => count(Helpers::normalizeActiveDeviceSessions($u)),
+                    'resellerId' => $hasReseller ? $rid : null,
+                    'resellerName' => $hasReseller ? (string)($rObj['name'] ?? ($u['resellerName'] ?? "Reseller #$rid")) : 'Direct / Admin',
+                    'unauthorized' => $hasReseller && !$rAllows,
+                ];
+            }
+
+            if ($hasReseller && isset($resellerDeviceStats[$rid])) {
+                $resellerDeviceStats[$rid]['totalUsers']++;
+                if ($isActiveNow) {
+                    $resellerDeviceStats[$rid]['activeUsers']++;
+                }
+                $resellerDeviceStats[$rid]['totalDevicesAllocated'] += $maxDev;
+                if ($maxDev > 1) {
+                    $resellerDeviceStats[$rid]['multiDeviceUsers']++;
+                    $resellerDeviceStats[$rid]['extraDevices'] += ($maxDev - 1);
+                }
+            }
+        }
+
+        foreach ($dailyBuckets as $k => $b) {
+            $dailyBuckets[$k]['netChange'] = (int)$b['newUsers'] - (int)$b['expiredCount'];
+        }
+        $dailyTrend = array_values($dailyBuckets);
+
+        // Live activity & security radar (last 24h rows)
+        $activityRows = Helpers::readLiveActivityRows($now - 24 * 3600);
+        $cut5m = $now - 300;
+        $cut15m = $now - 900;
+        $cut60m = $now - 3600;
+        $cutIpWindow = $now - ($ipWindowMin * 60);
+
+        $liveUsers5m = [];
+        $liveUsers15m = [];
+        $liveUsers60m = [];
+        $liveUsers24h = [];
+        $liveIps15m = [];
+        $liveBreakdown15m = ['directPaid' => 0, 'reseller' => 0, 'siteTrial' => 0];
+        $liveBreakdownSeen = [];
+
+        $byIpWindow = [];
+        $byUser24h = [];
+        $liveActiveTable = [];
+
+        foreach ($activityRows as $row) {
+            $uid = (int)($row['user_id'] ?? 0);
+            $ip = trim((string)($row['ip'] ?? ''));
+            $lastSeen = (int)($row['last_seen_at'] ?? 0);
+            if ($uid <= 0 || $ip === '' || $lastSeen <= 0) {
+                continue;
+            }
+            $uObj = $usersById[$uid] ?? null;
+            $email = $uObj ? (string)($uObj['email'] ?? $row['email'] ?? '') : (string)($row['email'] ?? '');
+            $plan = $uObj ? (string)($uObj['plan'] ?? $row['plan'] ?? 'basic') : (string)($row['plan'] ?? 'basic');
+            $uStatus = $uObj ? strtolower((string)($uObj['status'] ?? 'active')) : 'active';
+            if ($uObj && !empty($uObj['isLocked'])) {
+                $uStatus = 'suspended';
+            }
+            $uMaxDev = $uObj ? max(1, (int)($uObj['maxDevices'] ?? 1)) : 1;
+            $rid = ($uObj && isset($uObj['resellerId']) && $uObj['resellerId'] !== null)
+                ? (int)$uObj['resellerId']
+                : (!empty($row['reseller_id']) ? (int)$row['reseller_id'] : null);
+            $rName = $rid !== null && isset($resellersById[$rid])
+                ? (string)($resellersById[$rid]['name'] ?? '')
+                : ((string)($row['reseller_name'] ?? '') ?: ($rid !== null ? "Reseller #$rid" : 'Direct / Admin'));
+
+            $slotsHit = [];
+            if (!empty($row['slots_hit_json'])) {
+                $dec = json_decode((string)$row['slots_hit_json'], true);
+                if (is_array($dec)) {
+                    $slotsHit = array_values(array_unique(array_map('intval', $dec)));
+                }
+            } elseif (is_array($row['slots_hit'] ?? null)) {
+                $slotsHit = array_values(array_unique(array_map('intval', $row['slots_hit'])));
+            }
+            $activeMinToday = ((string)($row['active_day'] ?? '') === $todayPkt)
+                ? (int)($row['active_minutes_today'] ?? 0)
+                : 0;
+            $cookieWinStart = (int)($row['cookie_window_start'] ?? 0);
+            $cookie1h = ($cookieWinStart > 0 && ($now - $cookieWinStart) < 3600)
+                ? (int)($row['cookie_fetches_1h'] ?? 0)
+                : 0;
+            $cookie24h = ((string)($row['active_day'] ?? '') === $todayPkt)
+                ? (int)($row['cookie_fetches_24h'] ?? 0)
+                : 0;
+            $devId = (string)($row['device_id'] ?? '');
+            $extVer = (string)($row['ext_version'] ?? '');
+            $endpointLast = (string)($row['endpoint_last'] ?? '');
+
+            $liveUsers24h[$uid] = true;
+            if ($lastSeen >= $cut60m) {
+                $liveUsers60m[$uid] = true;
+            }
+            if ($lastSeen >= $cut15m) {
+                $liveUsers15m[$uid] = true;
+                $liveIps15m[$ip] = true;
+                if (!isset($liveBreakdownSeen[$uid])) {
+                    $liveBreakdownSeen[$uid] = true;
+                    $plLow = strtolower($plan);
+                    if ($rid !== null) {
+                        $liveBreakdown15m['reseller']++;
+                    } elseif ($plLow === 'demo') {
+                        $liveBreakdown15m['siteTrial']++;
+                    } else {
+                        $liveBreakdown15m['directPaid']++;
+                    }
+                }
+            }
+            if ($lastSeen >= $cut5m) {
+                $liveUsers5m[$uid] = true;
+            }
+
+            if ($lastSeen >= $cutIpWindow) {
+                $entry = [
+                    'userId' => $uid,
+                    'email' => $email,
+                    'plan' => $plan,
+                    'status' => $uStatus,
+                    'maxDevices' => $uMaxDev,
+                    'resellerId' => $rid,
+                    'resellerName' => $rName,
+                    'ip' => $ip,
+                    'deviceId' => $devId,
+                    'extVersion' => $extVer,
+                    'activeMinutesToday' => $activeMinToday,
+                    'cookieFetches1h' => $cookie1h,
+                    'cookieFetches24h' => $cookie24h,
+                    'slotsHit' => $slotsHit,
+                    'endpointLast' => $endpointLast,
+                    'lastSeenAt' => $lastSeen,
+                    'lastSeenAgoSec' => max(0, $now - $lastSeen),
+                ];
+                if (!isset($byIpWindow[$ip])) {
+                    $byIpWindow[$ip] = [];
+                }
+                if (!isset($byIpWindow[$ip][$uid]) || $byIpWindow[$ip][$uid]['lastSeenAt'] < $lastSeen) {
+                    $byIpWindow[$ip][$uid] = $entry;
+                }
+                if (count($liveActiveTable) < 250) {
+                    $liveActiveTable[] = $entry;
+                }
+            }
+
+            if (!isset($byUser24h[$uid])) {
+                $byUser24h[$uid] = [
+                    'userId' => $uid,
+                    'email' => $email,
+                    'plan' => $plan,
+                    'status' => $uStatus,
+                    'maxDevices' => $uMaxDev,
+                    'resellerId' => $rid,
+                    'resellerName' => $rName,
+                    'ips' => [],
+                    'devices' => [],
+                    'slotsHit' => [],
+                    'activeMinutesToday' => 0,
+                    'cookieFetches1h' => 0,
+                    'cookieFetches24h' => 0,
+                    'lastSeenAt' => 0,
+                    'extVersion' => $extVer,
+                ];
+            }
+            $byUser24h[$uid]['ips'][$ip] = true;
+            if ($devId !== '') {
+                $byUser24h[$uid]['devices'][$devId] = true;
+            }
+            foreach ($slotsHit as $sn) {
+                $byUser24h[$uid]['slotsHit'][$sn] = true;
+            }
+            $byUser24h[$uid]['activeMinutesToday'] += $activeMinToday;
+            $byUser24h[$uid]['cookieFetches1h'] += $cookie1h;
+            $byUser24h[$uid]['cookieFetches24h'] += $cookie24h;
+            if ($lastSeen > $byUser24h[$uid]['lastSeenAt']) {
+                $byUser24h[$uid]['lastSeenAt'] = $lastSeen;
+                if ($extVer !== '') {
+                    $byUser24h[$uid]['extVersion'] = $extVer;
+                }
+            }
+        }
+
+        // Build Multi-Account Same-IP Clusters (>= 2 distinct accounts on same IP)
+        $multiAccountIps = [];
+        $userSharedIpMax = [];
+        foreach ($byIpWindow as $ip => $acctMap) {
+            if (count($acctMap) < 2) {
+                continue;
+            }
+            $accounts = array_values($acctMap);
+            usort($accounts, static fn(array $a, array $b): int => $b['lastSeenAt'] <=> $a['lastSeenAt']);
+            $acctCount = count($accounts);
+            $devs = [];
+            $totC1h = 0;
+            $totC24h = 0;
+            $maxMin = 0;
+            $allSlots = [];
+            $activeNotSuspended = 0;
+            foreach ($accounts as $acc) {
+                if ($acc['deviceId'] !== '') {
+                    $devs[$acc['deviceId']] = true;
+                }
+                $totC1h += (int)$acc['cookieFetches1h'];
+                $totC24h += (int)$acc['cookieFetches24h'];
+                if ($acc['activeMinutesToday'] > $maxMin) {
+                    $maxMin = (int)$acc['activeMinutesToday'];
+                }
+                foreach ($acc['slotsHit'] as $sn) {
+                    $allSlots[$sn] = true;
+                }
+                if ($acc['status'] !== 'suspended') {
+                    $activeNotSuspended++;
+                }
+                $uKey = (int)$acc['userId'];
+                $userSharedIpMax[$uKey] = max($userSharedIpMax[$uKey] ?? 0, $acctCount);
+            }
+            $slotNums = array_map('intval', array_keys($allSlots));
+            sort($slotNums);
+            $risk = ($acctCount >= 3 || $totC1h >= 20 || count($slotNums) >= 5) ? 'CRITICAL' : 'WARNING';
+            $multiAccountIps[] = [
+                'ip' => $ip,
+                'accountCount' => $acctCount,
+                'activeUnsuspendedCount' => $activeNotSuspended,
+                'uniqueDevices' => count($devs),
+                'totalCookieFetches1h' => $totC1h,
+                'totalCookieFetches24h' => $totC24h,
+                'maxActiveMinutesToday' => $maxMin,
+                'slotsHit' => $slotNums,
+                'riskLevel' => $risk,
+                'lastSeenAt' => $accounts[0]['lastSeenAt'] ?? 0,
+                'accounts' => $accounts,
+            ];
+        }
+        usort($multiAccountIps, static function (array $a, array $b): int {
+            if ($b['accountCount'] !== $a['accountCount']) {
+                return $b['accountCount'] <=> $a['accountCount'];
+            }
+            return $b['totalCookieFetches24h'] <=> $a['totalCookieFetches24h'];
+        });
+
+        // Build 24/7 Harvester & Heavy Poller Suspects
+        $harvesterSuspects = [];
+        foreach ($byUser24h as $uid => $agg) {
+            $ipsList = array_keys($agg['ips']);
+            $slotsList = array_map('intval', array_keys($agg['slotsHit']));
+            sort($slotsList);
+            $minToday = (int)$agg['activeMinutesToday'];
+            $c1h = (int)$agg['cookieFetches1h'];
+            $c24h = (int)$agg['cookieFetches24h'];
+            $sharedCnt = (int)($userSharedIpMax[$uid] ?? 1);
+
+            $score = 0;
+            $reasons = [];
+            if ($minToday >= 360) {
+                $score += 40;
+                $reasons[] = 'Always-on ' . round($minToday / 60, 1) . 'h today';
+            } elseif ($minToday >= 180) {
+                $score += 20;
+                $reasons[] = 'Long session ' . round($minToday / 60, 1) . 'h today';
+            }
+            if (count($slotsList) >= 5) {
+                $score += 40;
+                $reasons[] = 'Pulled ' . count($slotsList) . ' distinct servers';
+            } elseif (count($slotsList) >= 3) {
+                $score += 20;
+                $reasons[] = 'Switched ' . count($slotsList) . ' servers';
+            }
+            if ($c1h >= 15) {
+                $score += 35;
+                $reasons[] = "High cookie polling ({$c1h}/hr)";
+            } elseif ($c24h >= 30) {
+                $score += 20;
+                $reasons[] = "{$c24h} cookie pulls today";
+            }
+            if ($sharedCnt >= 2) {
+                $score += 30;
+                $reasons[] = "Shares IP with {$sharedCnt} accounts";
+            }
+            if (count($ipsList) >= 3) {
+                $score += 25;
+                $reasons[] = 'Switched ' . count($ipsList) . ' IPs in 24h';
+            }
+
+            if ($score >= 25) {
+                $harvesterSuspects[] = [
+                    'userId' => $uid,
+                    'email' => $agg['email'],
+                    'plan' => $agg['plan'],
+                    'status' => $agg['status'],
+                    'maxDevices' => $agg['maxDevices'],
+                    'resellerId' => $agg['resellerId'],
+                    'resellerName' => $agg['resellerName'],
+                    'ips' => $ipsList,
+                    'ipCount' => count($ipsList),
+                    'deviceCount' => count($agg['devices']),
+                    'activeMinutesToday' => $minToday,
+                    'cookieFetches1h' => $c1h,
+                    'cookieFetches24h' => $c24h,
+                    'slotsHit' => $slotsList,
+                    'extVersion' => $agg['extVersion'],
+                    'lastSeenAt' => $agg['lastSeenAt'],
+                    'lastSeenAgoSec' => max(0, $now - (int)$agg['lastSeenAt']),
+                    'riskScore' => $score,
+                    'riskLevel' => $score >= 65 ? 'CRITICAL' : ($score >= 40 ? 'HIGH' : 'MEDIUM'),
+                    'reasons' => $reasons,
+                ];
+            }
+        }
+        usort($harvesterSuspects, static fn(array $a, array $b): int => $b['riskScore'] <=> $a['riskScore']);
+        $harvesterSuspects = array_slice($harvesterSuspects, 0, 60);
+
+        $resellerAuditList = array_values($resellerDeviceStats);
+        usort($resellerAuditList, static function (array $a, array $b): int {
+            if ($b['multiDeviceUsers'] !== $a['multiDeviceUsers']) {
+                return $b['multiDeviceUsers'] <=> $a['multiDeviceUsers'];
+            }
+            return $b['totalDevicesAllocated'] <=> $a['totalDevicesAllocated'];
+        });
+
+        Http::json([
+            'success' => true,
+            'generatedAt' => $now,
+            'windowMinutes' => $ipWindowMin,
+            'daysWindow' => $daysWindow,
+            'live' => [
+                'online5m' => count($liveUsers5m),
+                'online15m' => count($liveUsers15m),
+                'online60m' => count($liveUsers60m),
+                'active24h' => count($liveUsers24h),
+                'uniqueIps15m' => count($liveIps15m),
+                'breakdown15m' => $liveBreakdown15m,
+                'sameIpClusterCount' => count($multiAccountIps),
+                'harvesterSuspectCount' => count($harvesterSuspects),
+            ],
+            'today' => $todayStats,
+            'dailyTrend' => $dailyTrend,
+            'liveActiveUsers' => $liveActiveTable,
+            'multiAccountIps' => $multiAccountIps,
+            'harvesterSuspects' => $harvesterSuspects,
+            'resellerDeviceAudit' => $resellerAuditList,
+            'unauthorizedMultiDevUsersCount' => $unauthorizedMultiDevUsers,
+            'multiDeviceUsersList' => $multiDeviceUsersList,
+            'accessPolicy' => $accessPolicy,
+        ]);
+    }
+
+    private static function adminReportsSuspendUser(): void
+    {
+        $body = Http::body();
+        $userId = isset($body['userId']) ? (int)$body['userId'] : 0;
+        if ($userId <= 0) {
+            Http::json(['success' => false, 'error' => 'Valid userId is required.'], 400);
+        }
+        $useMysqlFast = \App\Database::isEnabled();
+        $users = null;
+        $idx = -1;
+        if ($useMysqlFast) {
+            $user = Db::findUserByIdMysql($userId);
+        } else {
+            $users = Db::readUsers();
+            foreach ($users as $i => $u) {
+                if ((int)($u['id'] ?? 0) === $userId) {
+                    $idx = $i;
+                    break;
+                }
+            }
+            $user = $idx >= 0 ? $users[$idx] : null;
+        }
+        if (!$user) {
+            Http::json(['success' => false, 'error' => 'User not found.'], 404);
+        }
+        $action = strtolower(trim((string)($body['action'] ?? 'suspend')));
+        if ($action === 'unsuspend') {
+            $user['status'] = 'active';
+            $user['isLocked'] = false;
+        } else {
+            $user['status'] = 'suspended';
+            $user['isLocked'] = true;
+            $user['sessionVersion'] = ((int)($user['sessionVersion'] ?? 1)) + 1;
+            $user['activeDeviceSessions'] = [];
+        }
+        $user['updatedAt'] = Db::isoNow();
+        if ($useMysqlFast) {
+            Db::upsertSingleUser($user);
+        } else {
+            $users[$idx] = $user;
+            Db::writeUsers($users, ['immediate' => true]);
+        }
+        if ($action !== 'unsuspend') {
+            Helpers::purgeActiveClientSessionsForUser($user['id'], (string)($user['email'] ?? ''));
+        }
+        Http::json([
+            'success' => true,
+            'message' => $action === 'unsuspend'
+                ? "Account {$user['email']} re-activated."
+                : "Account {$user['email']} suspended & logged out on all devices.",
+            'userId' => $userId,
+            'status' => $user['status'],
+        ]);
+    }
+
+    private static function adminReportsForceLogout(): void
+    {
+        $body = Http::body();
+        $userId = isset($body['userId']) ? (int)$body['userId'] : 0;
+        if ($userId <= 0) {
+            Http::json(['success' => false, 'error' => 'Valid userId is required.'], 400);
+        }
+        $useMysqlFast = \App\Database::isEnabled();
+        $users = null;
+        $idx = -1;
+        if ($useMysqlFast) {
+            $user = Db::findUserByIdMysql($userId);
+        } else {
+            $users = Db::readUsers();
+            foreach ($users as $i => $u) {
+                if ((int)($u['id'] ?? 0) === $userId) {
+                    $idx = $i;
+                    break;
+                }
+            }
+            $user = $idx >= 0 ? $users[$idx] : null;
+        }
+        if (!$user) {
+            Http::json(['success' => false, 'error' => 'User not found.'], 404);
+        }
+        $user['sessionVersion'] = ((int)($user['sessionVersion'] ?? 1)) + 1;
+        $user['activeDeviceSessions'] = [];
+        $user['updatedAt'] = Db::isoNow();
+        if ($useMysqlFast) {
+            Db::upsertSingleUser($user);
+        } else {
+            $users[$idx] = $user;
+            Db::writeUsers($users, ['immediate' => true]);
+        }
+        Helpers::purgeActiveClientSessionsForUser($user['id'], (string)($user['email'] ?? ''));
+        Http::json([
+            'success' => true,
+            'message' => "Forced logout completed for {$user['email']}.",
+        ]);
+    }
+
+    private static function adminReportsSuspendIp(): void
+    {
+        $body = Http::body();
+        $ip = trim((string)($body['ip'] ?? ''));
+        $windowMin = max(5, min(1440, (int)($body['windowMinutes'] ?? 60)));
+        if ($ip === '') {
+            Http::json(['success' => false, 'error' => 'Valid IP address is required.'], 400);
+        }
+        $cutoff = time() - ($windowMin * 60);
+        $rows = Helpers::readLiveActivityRows($cutoff);
+        $targetUserIds = [];
+        foreach ($rows as $row) {
+            if (trim((string)($row['ip'] ?? '')) === $ip && !empty($row['user_id'])) {
+                $targetUserIds[(int)$row['user_id']] = true;
+            }
+        }
+        $ids = array_keys($targetUserIds);
+        if (empty($ids)) {
+            Http::json(['success' => false, 'error' => "No active accounts found on IP {$ip} within the selected window."], 404);
+        }
+
+        $suspendedEmails = [];
+        if (\App\Database::isEnabled()) {
+            foreach ($ids as $uid) {
+                $u = Db::findUserByIdMysql($uid);
+                if (!$u) {
+                    continue;
+                }
+                $u['status'] = 'suspended';
+                $u['isLocked'] = true;
+                $u['sessionVersion'] = ((int)($u['sessionVersion'] ?? 1)) + 1;
+                $u['activeDeviceSessions'] = [];
+                $u['updatedAt'] = Db::isoNow();
+                Db::upsertSingleUser($u);
+                Helpers::purgeActiveClientSessionsForUser($u['id'], (string)($u['email'] ?? ''));
+                $suspendedEmails[] = (string)($u['email'] ?? "#$uid");
+            }
+        } else {
+            $users = Db::readUsers();
+            $changed = false;
+            foreach ($users as $i => $u) {
+                if (isset($targetUserIds[(int)($u['id'] ?? 0)])) {
+                    $users[$i]['status'] = 'suspended';
+                    $users[$i]['isLocked'] = true;
+                    $users[$i]['sessionVersion'] = ((int)($u['sessionVersion'] ?? 1)) + 1;
+                    $users[$i]['activeDeviceSessions'] = [];
+                    $users[$i]['updatedAt'] = Db::isoNow();
+                    Helpers::purgeActiveClientSessionsForUser($u['id'], (string)($u['email'] ?? ''));
+                    $suspendedEmails[] = (string)($u['email'] ?? '');
+                    $changed = true;
+                }
+            }
+            if ($changed) {
+                Db::writeUsers($users, ['immediate' => true]);
+            }
+        }
+
+        Http::json([
+            'success' => true,
+            'ip' => $ip,
+            'suspendedCount' => count($suspendedEmails),
+            'suspendedEmails' => $suspendedEmails,
+            'message' => 'Suspended ' . count($suspendedEmails) . " account(s) active on IP {$ip} & revoked all sessions.",
         ]);
     }
 }

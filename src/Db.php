@@ -1285,6 +1285,11 @@ final class Db
                 'blockOnLogout' => true,
                 'blockOnExpired' => true,
                 'portalGraceSeconds' => 15,
+                'strictBearerCookieAuth' => true,
+                'singleSlotInlineCookies' => true,
+                'multiSlotScrapeGuard' => 'alert',
+                'maxSlotsPerHour' => 6,
+                'maxCookieFetchesPerHour' => 45,
             ],
             'serverShuffle' => [
                 'enabled' => false,

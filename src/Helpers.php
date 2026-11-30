@@ -11,6 +11,290 @@ public const ADMIN_PASSWORD = 'admin@123';
     public const MIN_PAKFLOW_EXT_VERSION = 1.5;
 
     private static ?array $sessionsIpCache = null;
+    private static bool $liveActivityTableReady = false;
+
+    private static function liveActivityFile(): string
+    {
+        return Db::dataDir() . DIRECTORY_SEPARATOR . 'live_activity.json';
+    }
+
+    public static function ensureLiveActivityTable(): void
+    {
+        if (self::$liveActivityTableReady || !Database::isEnabled()) {
+            return;
+        }
+        try {
+            $pdo = Database::pdo();
+            $pdo->exec(
+                'CREATE TABLE IF NOT EXISTS live_activity (
+                    activity_key VARCHAR(128) NOT NULL PRIMARY KEY,
+                    user_id BIGINT NOT NULL,
+                    email VARCHAR(255) NOT NULL DEFAULT "",
+                    plan VARCHAR(32) NOT NULL DEFAULT "basic",
+                    reseller_id BIGINT NULL,
+                    reseller_name VARCHAR(120) NULL,
+                    ip VARCHAR(64) NOT NULL DEFAULT "",
+                    device_id VARCHAR(120) NOT NULL DEFAULT "",
+                    ext_version VARCHAR(24) NOT NULL DEFAULT "",
+                    first_seen_at BIGINT NOT NULL DEFAULT 0,
+                    last_seen_at BIGINT NOT NULL DEFAULT 0,
+                    active_day CHAR(10) NOT NULL DEFAULT "",
+                    active_minutes_today INT NOT NULL DEFAULT 0,
+                    cookie_fetches_1h INT NOT NULL DEFAULT 0,
+                    cookie_window_start BIGINT NOT NULL DEFAULT 0,
+                    cookie_fetches_24h INT NOT NULL DEFAULT 0,
+                    slots_hit_json VARCHAR(255) NOT NULL DEFAULT "[]",
+                    endpoint_last VARCHAR(64) NOT NULL DEFAULT "",
+                    INDEX idx_last_seen (last_seen_at),
+                    INDEX idx_ip_last_seen (ip, last_seen_at),
+                    INDEX idx_user_id (user_id)
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4'
+            );
+            self::$liveActivityTableReady = true;
+        } catch (\Throwable $e) {
+            // Non-fatal: never block user traffic if telemetry table init fails
+        }
+    }
+
+    public static function recordLiveActivity(array $user, array $opts = []): array
+    {
+        $uid = (int)($user['id'] ?? 0);
+        if ($uid <= 0) {
+            return ['cookieFetches1h' => 0, 'slotsHitCount' => 0];
+        }
+        $ip = substr(self::getClientIp(), 0, 64);
+        $now = time();
+        $todayPkt = gmdate('Y-m-d', $now + 5 * 3600);
+        $isCookieFetch = !empty($opts['isCookieFetch']);
+        $slotNum = isset($opts['slotNumber']) ? (int)$opts['slotNumber'] : 0;
+        $endpoint = substr((string)($opts['endpoint'] ?? 'session'), 0, 64);
+        $extVer = self::getPakFlowExtVersionString();
+        if ($extVer === '0.0') {
+            $extVer = '';
+        }
+        $deviceId = trim((string)($opts['deviceId'] ?? Http::header('x-device-id') ?: ($user['activeDeviceId'] ?? '')));
+        $deviceId = substr($deviceId, 0, 120);
+        $email = substr((string)($user['email'] ?? ''), 0, 255);
+        $plan = substr((string)($user['plan'] ?? 'basic'), 0, 32);
+        $resellerId = isset($user['resellerId']) && is_numeric($user['resellerId']) ? (int)$user['resellerId'] : null;
+        $resellerName = !empty($user['resellerName']) ? substr((string)$user['resellerName'], 0, 120) : null;
+        $activityKey = $uid . '|' . $ip;
+
+        if (Database::isEnabled()) {
+            try {
+                self::ensureLiveActivityTable();
+                $pdo = Database::pdo();
+                $stmt = $pdo->prepare('SELECT * FROM live_activity WHERE activity_key = ? LIMIT 1');
+                $stmt->execute([$activityKey]);
+                $existing = $stmt->fetch();
+
+                $prevLast = is_array($existing) ? (int)($existing['last_seen_at'] ?? 0) : 0;
+                $prevDay = is_array($existing) ? (string)($existing['active_day'] ?? '') : '';
+                $prevSlots = [];
+                if (is_array($existing) && !empty($existing['slots_hit_json'])) {
+                    $dec = json_decode((string)$existing['slots_hit_json'], true);
+                    if (is_array($dec)) {
+                        $prevSlots = array_values(array_unique(array_map('intval', $dec)));
+                    }
+                }
+                $prevWindowStart = is_array($existing) ? (int)($existing['cookie_window_start'] ?? 0) : 0;
+                $prevCookie1h = is_array($existing) ? (int)($existing['cookie_fetches_1h'] ?? 0) : 0;
+                $prevCookie24h = is_array($existing) ? (int)($existing['cookie_fetches_24h'] ?? 0) : 0;
+                $prevMinutes = is_array($existing) ? (int)($existing['active_minutes_today'] ?? 0) : 0;
+                $firstSeen = is_array($existing) && (int)($existing['first_seen_at'] ?? 0) > 0
+                    ? (int)$existing['first_seen_at']
+                    : $now;
+
+                if (!$isCookieFetch && is_array($existing) && $prevDay === $todayPkt && ($now - $prevLast) < 60) {
+                    return ['cookieFetches1h' => $prevCookie1h, 'slotsHitCount' => count($prevSlots)];
+                }
+
+                if ($prevDay !== $todayPkt) {
+                    $minutesToday = 1;
+                    $cookie24h = 0;
+                    $slotsHit = [];
+                    $firstSeen = $now;
+                } else {
+                    $gap = max(0, $now - $prevLast);
+                    if ($gap >= 50 && $gap <= 600) {
+                        $minutesToday = $prevMinutes + max(1, min(2, (int)round($gap / 60)));
+                    } elseif ($gap > 600) {
+                        $minutesToday = $prevMinutes + 1;
+                    } else {
+                        $minutesToday = max(1, $prevMinutes);
+                    }
+                    $cookie24h = $prevCookie24h;
+                    $slotsHit = $prevSlots;
+                }
+
+                if ($prevWindowStart <= 0 || ($now - $prevWindowStart) >= 3600) {
+                    $windowStart = $now;
+                    $cookie1h = 0;
+                } else {
+                    $windowStart = $prevWindowStart;
+                    $cookie1h = $prevCookie1h;
+                }
+
+                if ($isCookieFetch) {
+                    $cookie1h++;
+                    $cookie24h++;
+                    if ($slotNum >= 1 && $slotNum <= 15 && !in_array($slotNum, $slotsHit, true)) {
+                        $slotsHit[] = $slotNum;
+                        sort($slotsHit);
+                    }
+                }
+
+                $finalExtVer = $extVer !== '' ? $extVer : (is_array($existing) ? (string)($existing['ext_version'] ?? '') : '');
+                $finalDevId = $deviceId !== '' ? $deviceId : (is_array($existing) ? (string)($existing['device_id'] ?? '') : '');
+                $slotsJson = json_encode($slotsHit, JSON_UNESCAPED_SLASHES) ?: '[]';
+
+                $up = $pdo->prepare(
+                    'INSERT INTO live_activity (
+                        activity_key, user_id, email, plan, reseller_id, reseller_name,
+                        ip, device_id, ext_version, first_seen_at, last_seen_at,
+                        active_day, active_minutes_today, cookie_fetches_1h, cookie_window_start,
+                        cookie_fetches_24h, slots_hit_json, endpoint_last
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    ON DUPLICATE KEY UPDATE
+                        email = VALUES(email), plan = VALUES(plan),
+                        reseller_id = VALUES(reseller_id), reseller_name = VALUES(reseller_name),
+                        device_id = VALUES(device_id), ext_version = VALUES(ext_version),
+                        first_seen_at = VALUES(first_seen_at), last_seen_at = VALUES(last_seen_at),
+                        active_day = VALUES(active_day), active_minutes_today = VALUES(active_minutes_today),
+                        cookie_fetches_1h = VALUES(cookie_fetches_1h), cookie_window_start = VALUES(cookie_window_start),
+                        cookie_fetches_24h = VALUES(cookie_fetches_24h), slots_hit_json = VALUES(slots_hit_json),
+                        endpoint_last = VALUES(endpoint_last)'
+                );
+                $up->execute([
+                    $activityKey, $uid, $email, $plan, $resellerId, $resellerName,
+                    $ip, $finalDevId, $finalExtVer, $firstSeen, $now,
+                    $todayPkt, $minutesToday, $cookie1h, $windowStart,
+                    $cookie24h, $slotsJson, $endpoint,
+                ]);
+
+                if (mt_rand(1, 250) === 1) {
+                    $pdo->prepare('DELETE FROM live_activity WHERE last_seen_at < ? LIMIT 300')->execute([$now - 48 * 3600]);
+                }
+
+                return ['cookieFetches1h' => $cookie1h, 'slotsHitCount' => count($slotsHit)];
+            } catch (\Throwable $e) {
+                return ['cookieFetches1h' => 0, 'slotsHitCount' => 0];
+            }
+        }
+
+        // JSON fallback (local dev without MySQL)
+        $file = self::liveActivityFile();
+        $map = is_file($file) ? (json_decode((string)@file_get_contents($file), true) ?: []) : [];
+        if (!is_array($map)) {
+            $map = [];
+        }
+        $existing = is_array($map[$activityKey] ?? null) ? $map[$activityKey] : null;
+        $prevLast = $existing ? (int)($existing['last_seen_at'] ?? 0) : 0;
+        $prevDay = $existing ? (string)($existing['active_day'] ?? '') : '';
+        $prevSlots = ($existing && is_array($existing['slots_hit'] ?? null)) ? array_values(array_unique(array_map('intval', $existing['slots_hit']))) : [];
+        $prevWindowStart = $existing ? (int)($existing['cookie_window_start'] ?? 0) : 0;
+        $prevCookie1h = $existing ? (int)($existing['cookie_fetches_1h'] ?? 0) : 0;
+
+        if (!$isCookieFetch && $existing && $prevDay === $todayPkt && ($now - $prevLast) < 60) {
+            return ['cookieFetches1h' => $prevCookie1h, 'slotsHitCount' => count($prevSlots)];
+        }
+
+        if ($prevDay !== $todayPkt) {
+            $minutesToday = 1;
+            $cookie24h = 0;
+            $slotsHit = [];
+            $firstSeen = $now;
+        } else {
+            $gap = max(0, $now - $prevLast);
+            $prevMinutes = (int)($existing['active_minutes_today'] ?? 0);
+            $minutesToday = ($gap >= 50 && $gap <= 600) ? ($prevMinutes + max(1, min(2, (int)round($gap / 60)))) : ($gap > 600 ? $prevMinutes + 1 : max(1, $prevMinutes));
+            $cookie24h = (int)($existing['cookie_fetches_24h'] ?? 0);
+            $slotsHit = $prevSlots;
+            $firstSeen = (int)($existing['first_seen_at'] ?? $now);
+        }
+        if ($prevWindowStart <= 0 || ($now - $prevWindowStart) >= 3600) {
+            $windowStart = $now;
+            $cookie1h = 0;
+        } else {
+            $windowStart = $prevWindowStart;
+            $cookie1h = $prevCookie1h;
+        }
+        if ($isCookieFetch) {
+            $cookie1h++;
+            $cookie24h++;
+            if ($slotNum >= 1 && $slotNum <= 15 && !in_array($slotNum, $slotsHit, true)) {
+                $slotsHit[] = $slotNum;
+                sort($slotsHit);
+            }
+        }
+        $map[$activityKey] = [
+            'activity_key' => $activityKey,
+            'user_id' => $uid,
+            'email' => $email,
+            'plan' => $plan,
+            'reseller_id' => $resellerId,
+            'reseller_name' => $resellerName,
+            'ip' => $ip,
+            'device_id' => $deviceId !== '' ? $deviceId : (string)($existing['device_id'] ?? ''),
+            'ext_version' => $extVer !== '' ? $extVer : (string)($existing['ext_version'] ?? ''),
+            'first_seen_at' => $firstSeen,
+            'last_seen_at' => $now,
+            'active_day' => $todayPkt,
+            'active_minutes_today' => $minutesToday,
+            'cookie_fetches_1h' => $cookie1h,
+            'cookie_window_start' => $windowStart,
+            'cookie_fetches_24h' => $cookie24h,
+            'slots_hit' => $slotsHit,
+            'slots_hit_json' => json_encode($slotsHit, JSON_UNESCAPED_SLASHES) ?: '[]',
+            'endpoint_last' => $endpoint,
+        ];
+        $cutoff = $now - 48 * 3600;
+        foreach ($map as $k => $row) {
+            if (!is_array($row) || (int)($row['last_seen_at'] ?? 0) < $cutoff) {
+                unset($map[$k]);
+            }
+        }
+        @file_put_contents($file, json_encode($map, JSON_UNESCAPED_SLASHES), LOCK_EX);
+        return ['cookieFetches1h' => $cookie1h, 'slotsHitCount' => count($slotsHit)];
+    }
+
+    public static function readLiveActivityRows(int $sinceUnix = 0): array
+    {
+        if (Database::isEnabled()) {
+            try {
+                self::ensureLiveActivityTable();
+                $pdo = Database::pdo();
+                if ($sinceUnix > 0) {
+                    $stmt = $pdo->prepare('SELECT * FROM live_activity WHERE last_seen_at >= ? ORDER BY last_seen_at DESC LIMIT 5000');
+                    $stmt->execute([$sinceUnix]);
+                    return $stmt->fetchAll() ?: [];
+                }
+                return $pdo->query('SELECT * FROM live_activity ORDER BY last_seen_at DESC LIMIT 5000')->fetchAll() ?: [];
+            } catch (\Throwable $e) {
+                return [];
+            }
+        }
+        $file = self::liveActivityFile();
+        if (!is_file($file)) {
+            return [];
+        }
+        $map = json_decode((string)@file_get_contents($file), true);
+        if (!is_array($map)) {
+            return [];
+        }
+        $out = [];
+        foreach ($map as $row) {
+            if (!is_array($row)) {
+                continue;
+            }
+            if ($sinceUnix > 0 && (int)($row['last_seen_at'] ?? 0) < $sinceUnix) {
+                continue;
+            }
+            $out[] = $row;
+        }
+        usort($out, static fn(array $a, array $b): int => ((int)($b['last_seen_at'] ?? 0)) <=> ((int)($a['last_seen_at'] ?? 0)));
+        return $out;
+    }
 
     private static function sessionsIpFile(): string
     {
@@ -138,6 +422,7 @@ public const ADMIN_PASSWORD = 'admin@123';
 
     public static function recordActiveClientSession(array $user): void
     {
+        self::recordLiveActivity($user, ['endpoint' => 'session']);
         $ip = self::getClientIp();
         $uaKey = self::getClientUaKey();
         $locked = self::isPlanBasicOrLocked($user['plan'] ?? 'basic');
@@ -944,7 +1229,7 @@ public const ADMIN_PASSWORD = 'admin@123';
      * Single-query access check for high-traffic /api/cookies/* & /api/slots endpoints.
      * Avoids duplicate SELECTs on users and avoids writing sessions_by_ip on every cookie poll.
      */
-    public static function resolveSlotRequestAccess(bool $checkForcedLogout = true): array
+    public static function resolveSlotRequestAccess(bool $checkForcedLogout = true, bool $forRawCookies = false): array
     {
         $token = self::getBearerToken();
         if ($token) {
@@ -1031,6 +1316,17 @@ public const ADMIN_PASSWORD = 'admin@123';
             ];
         }
 
+        if ($forRawCookies) {
+            $settings = Db::readSettings();
+            $policy = array_merge(
+                Db::defaultSettings()['accessPolicy'],
+                is_array($settings['accessPolicy'] ?? null) ? $settings['accessPolicy'] : []
+            );
+            if (!empty($policy['strictBearerCookieAuth'])) {
+                return ['forcedLogout' => null, 'flowLocked' => true, 'strictBearerBlocked' => true, 'user' => null];
+            }
+        }
+
         return ['forcedLogout' => null, 'flowLocked' => self::isRequestFlowLocked(), 'user' => null];
     }
 
@@ -1055,11 +1351,20 @@ public const ADMIN_PASSWORD = 'admin@123';
                 return true;
             }
             self::recordActiveClientSession($user);
-            return self::isPlanBasicOrLocked($user['plan'] ?? 'basic') || self::isUserPlanExpired($user);
+            $isBasic = self::isPlanBasicOrLocked($user['plan'] ?? 'basic');
+            $isSuspended = (($user['status'] ?? 'active') === 'suspended');
+            $noCredits = (!$isBasic && array_key_exists('credits', $user) && (int)$user['credits'] <= 0);
+            return $isBasic || $isSuspended || $noCredits || self::isUserPlanExpired($user);
         }
 
         $uaKey = self::getClientUaKey();
         $ip = self::getClientIp();
+        $checkUserLocked = static function (array $u): bool {
+            $isBasic = self::isPlanBasicOrLocked($u['plan'] ?? 'basic');
+            $isSuspended = (($u['status'] ?? 'active') === 'suspended');
+            $noCredits = (!$isBasic && array_key_exists('credits', $u) && (int)$u['credits'] <= 0);
+            return $isBasic || $isSuspended || $noCredits || self::isUserPlanExpired($u);
+        };
         if (Database::isEnabled()) {
             $pdo = Database::pdo();
             $stmt = $pdo->prepare('SELECT session_key, user_id, email, plan, locked FROM sessions_by_ip WHERE session_key IN (?, ?)');
@@ -1076,7 +1381,7 @@ public const ADMIN_PASSWORD = 'admin@123';
                         Db::sanitizeEmail($recent['email'] ?? '')
                     );
                     if ($u) {
-                        return self::isPlanBasicOrLocked($u['plan'] ?? 'basic');
+                        return $checkUserLocked($u);
                     }
                 }
                 return !empty($recent['locked']);
@@ -1085,7 +1390,8 @@ public const ADMIN_PASSWORD = 'admin@123';
             $uStmt->execute([$ip]);
             $row = $uStmt->fetch();
             if (is_array($row)) {
-                return self::isPlanBasicOrLocked($row['plan'] ?? 'basic');
+                $u = Db::findUserByTokenMysql((string)($row['id'] ?? ''), Db::sanitizeEmail((string)($row['email'] ?? '')));
+                return $u ? $checkUserLocked($u) : true;
             }
             return true;
         }
@@ -1096,7 +1402,7 @@ public const ADMIN_PASSWORD = 'admin@123';
                 $users = Db::readUsers();
                 $u = self::findUserByTokenPayload($users, ['userId' => $recent['userId'] ?? null, 'email' => $recent['email'] ?? null]);
                 if ($u) {
-                    return self::isPlanBasicOrLocked($u['plan'] ?? 'basic');
+                    return $checkUserLocked($u);
                 }
             }
             return !empty($recent['locked']);
@@ -1105,7 +1411,7 @@ public const ADMIN_PASSWORD = 'admin@123';
         $users = Db::readUsers();
         $idx = Db::getUserIndexes($users);
         if (isset($idx['latestByIp'][$ip]['user'])) {
-            return self::isPlanBasicOrLocked($idx['latestByIp'][$ip]['user']['plan'] ?? 'basic');
+            return $checkUserLocked($idx['latestByIp'][$ip]['user']);
         }
         return true;
     }

@@ -90,6 +90,11 @@ final class ResellerRoutes
         }
 
         // Admin Reseller Management
+        if ($method === 'POST' && $path === '/admin/resellers/enforce-single-device') {
+            Helpers::requireAdmin();
+            self::adminEnforceSingleDevice();
+            return true;
+        }
         if ($method === 'GET' && $path === '/admin/resellers/analytics') {
             Helpers::requireAdmin();
             self::adminResellerAnalytics();
@@ -344,10 +349,17 @@ final class ResellerRoutes
         $activeUsers = 0;
         $activeDemoUsers = 0;
         $expiredUsers = 0;
+        $multiDeviceUsers = 0;
+        $totalDevicesAllocated = 0;
         foreach ($myUsers as $u) {
             $exp = !empty($u['planExpiresAt']) ? (strtotime((string)$u['planExpiresAt']) ?: 0) : 0;
             $bu = $billedMap[$u['id']] ?? null;
             $isDm = Helpers::isDemoUser($u);
+            $uMaxDev = max(1, (int)($u['maxDevices'] ?? 1));
+            $totalDevicesAllocated += $uMaxDev;
+            if ($uMaxDev > 1) {
+                $multiDeviceUsers++;
+            }
             if ($exp <= $now) {
                 $expiredUsers++;
             } elseif (!$bu || empty($bu['isUnpaidOverdue'])) {
@@ -372,6 +384,7 @@ final class ResellerRoutes
                 'remainingUsers' => $rem,
                 'creditsQuota' => $r['creditsQuota'] ?? 1000000,
                 'whatsapp' => $r['whatsapp'] ?? '',
+                'allowMultiDevice' => !empty($r['allowMultiDevice']),
                 'status' => $billingInfo['isSuspended'] ? 'suspended' : ($r['status'] ?? 'active'),
                 'rawStatus' => $r['status'] ?? 'active',
                 'isOverdue' => $billingInfo['isOverdue'],
@@ -386,6 +399,8 @@ final class ResellerRoutes
                 'totalUsers' => count($myUsers),
                 'activeUsers' => $activeUsers,
                 'activeDemoUsers' => $activeDemoUsers,
+                'multiDeviceUsers' => $multiDeviceUsers,
+                'totalDevicesAllocated' => $totalDevicesAllocated,
                 'demoPlans' => $planCounts['demo'] ?? 0,
                 'pendingUsers' => 0,
                 'expiredUsers' => $expiredUsers,
@@ -655,8 +670,16 @@ final class ResellerRoutes
             $durationDays = Helpers::getPlanDurationDays($chosenPlan, $settings);
             $expiresAt = Db::isoNow($durationDays * 86400);
             $assignedCredits = $chosenPlan === 'max' ? (int)$planCredits['max'] : (int)$planCredits['pro'];
+            $allowMultiDev = !empty($freshResellerMeta['allowMultiDevice']);
             $rawMaxDev = $body['maxDevices'] ?? ($body['devices'] ?? 1);
-            $maxDevices = is_numeric($rawMaxDev) ? max(1, min(5, (int)$rawMaxDev)) : 1;
+            $reqDevices = is_numeric($rawMaxDev) ? max(1, min(5, (int)$rawMaxDev)) : 1;
+            if (!$allowMultiDev && $reqDevices > 1) {
+                Http::json([
+                    'error' => 'MultiDeviceDisabled',
+                    'message' => 'Multi-device allocation is disabled for your reseller account (1 Device only). Contact Admin to enable multi-device allocation.',
+                ], 403);
+            }
+            $maxDevices = $allowMultiDev ? $reqDevices : 1;
             $billedDevices = $maxDevices;
         }
         $localPart = explode('@', $cleanEmail)[0] ?? 'user';
@@ -969,13 +992,24 @@ final class ResellerRoutes
             $user['plan'] = $nextPlan;
         }
         if (!$wasDemoBefore && isset($body['maxDevices']) && is_numeric($body['maxDevices'])) {
+            $freshRForDev = $useMysqlFast ? (Db::findResellerByIdMysql((int)$reqReseller['id']) ?: $reqReseller) : $reqReseller;
+            $allowMultiDev = !empty($freshRForDev['allowMultiDevice']);
+            $curMaxDev = max(1, (int)($user['maxDevices'] ?? 1));
             $nextMaxDev = max(1, min(5, (int)$body['maxDevices']));
-            $user['maxDevices'] = $nextMaxDev;
-            $user['billedDevices'] = max($nextMaxDev, (int)($user['billedDevices'] ?? 1));
-            $curSess = Helpers::normalizeActiveDeviceSessions($user);
-            if (count($curSess) > $nextMaxDev) {
-                usort($curSess, static fn(array $a, array $b): int => ((int)($a['lastSeenAt'] ?? 0)) <=> ((int)($b['lastSeenAt'] ?? 0)));
-                $user['activeDeviceSessions'] = array_values(array_slice($curSess, -$nextMaxDev));
+            if (!$allowMultiDev && $nextMaxDev > 1 && $nextMaxDev !== $curMaxDev) {
+                Http::json([
+                    'error' => 'MultiDeviceDisabled',
+                    'message' => 'Multi-device allocation is disabled for your reseller account. Contact Admin to enable it.',
+                ], 403);
+            }
+            if ($allowMultiDev || $nextMaxDev === 1) {
+                $user['maxDevices'] = $nextMaxDev;
+                $user['billedDevices'] = max($nextMaxDev, (int)($user['billedDevices'] ?? 1));
+                $curSess = Helpers::normalizeActiveDeviceSessions($user);
+                if (count($curSess) > $nextMaxDev) {
+                    usort($curSess, static fn(array $a, array $b): int => ((int)($a['lastSeenAt'] ?? 0)) <=> ((int)($b['lastSeenAt'] ?? 0)));
+                    $user['activeDeviceSessions'] = array_values(array_slice($curSess, -$nextMaxDev));
+                }
             }
         }
         if (!empty($body['status'])) $user['status'] = $body['status'];
@@ -1164,6 +1198,8 @@ final class ResellerRoutes
             $bu['creditsTotal'] = (int)($raw['creditsTotal'] ?? 0);
             $bu['deviceSwitchCount'] = (int)($raw['deviceSwitchCount'] ?? 0);
             $bu['isLocked'] = !empty($raw['isLocked']);
+            $bu['maxDevices'] = max(1, (int)($raw['maxDevices'] ?? 1));
+            $bu['activeDevicesCount'] = count(Helpers::normalizeActiveDeviceSessions($raw));
             $usersOut[] = $bu;
         }
         usort($usersOut, static function ($a, $b) {
@@ -1181,6 +1217,7 @@ final class ResellerRoutes
                 'email' => (string)($reseller['email'] ?? ''),
                 'whatsapp' => (string)($reseller['whatsapp'] ?? ''),
                 'allowedUsers' => (int)($reseller['allowedUsers'] ?? 50),
+                'allowMultiDevice' => !empty($reseller['allowMultiDevice']),
                 'status' => $billing['isSuspended'] ? 'suspended' : ($reseller['status'] ?? 'active'),
                 'rawStatus' => (string)($reseller['status'] ?? 'active'),
             ],
@@ -1346,6 +1383,19 @@ final class ResellerRoutes
             // Single source of truth: identical billing formula to /api/reseller/me & adminClearDues
             $info = Helpers::getResellerBillingInfo($r, $users, $settings);
             $allowed = (int)($r['allowedUsers'] ?? 50);
+            $ridInt = (int)($r['id'] ?? 0);
+            $multiDevUsers = 0;
+            $totalDevicesAlloc = 0;
+            foreach ($users as $uItem) {
+                if ((int)($uItem['resellerId'] ?? 0) !== $ridInt) {
+                    continue;
+                }
+                $uMax = max(1, (int)($uItem['maxDevices'] ?? 1));
+                $totalDevicesAlloc += $uMax;
+                if ($uMax > 1) {
+                    $multiDevUsers++;
+                }
+            }
 
             $formatted[] = [
                 'id' => $r['id'],
@@ -1356,6 +1406,10 @@ final class ResellerRoutes
                 'allowedUsers' => $allowed,
                 'usersCreated' => $info['usersCount'],
                 'remainingUsers' => max(0, $allowed - $info['usersCount']),
+                'allowMultiDevice' => !empty($r['allowMultiDevice']),
+                'multiDeviceUsers' => $multiDevUsers,
+                'totalDevicesAllocated' => $totalDevicesAlloc,
+                'extraDevices' => max(0, $totalDevicesAlloc - $info['usersCount']),
                 'paidUsersCount' => $info['paidUsersCount'],
                 'graceUsersCount' => $info['graceUsersCount'],
                 'overdueUsersCount' => $info['overdueUsersCount'],
@@ -1424,6 +1478,7 @@ final class ResellerRoutes
             'maxCredits' => (isset($body['maxCredits']) && $body['maxCredits'] !== '' && $body['maxCredits'] !== null) ? max(100, (int)$body['maxCredits']) : null,
             'whatsapp' => !empty($body['whatsapp']) ? trim((string)$body['whatsapp']) : '',
             'addedBy' => !empty($body['addedBy']) ? substr(trim((string)$body['addedBy']), 0, 60) : 'Admin',
+            'allowMultiDevice' => !empty($body['allowMultiDevice']),
             'status' => $body['status'] ?? 'active',
             'createdAt' => Db::isoNow(),
         ];
@@ -1456,6 +1511,9 @@ final class ResellerRoutes
                 if (array_key_exists('addedBy', $body)) {
                     $rAb = trim((string)$body['addedBy']);
                     $r['addedBy'] = $rAb !== '' ? substr($rAb, 0, 60) : 'Admin';
+                }
+                if (array_key_exists('allowMultiDevice', $body)) {
+                    $r['allowMultiDevice'] = (bool)$body['allowMultiDevice'];
                 }
                 if (!empty($body['status'])) $r['status'] = $body['status'];
                 if (array_key_exists('discount', $body)) $r['discount'] = max(0, (float)$body['discount']);
@@ -1537,5 +1595,92 @@ final class ResellerRoutes
             }
         }
         Http::json(['error' => 'NotFound', 'message' => 'Payment request not found'], 404);
+    }
+
+    private static function adminEnforceSingleDevice(): void
+    {
+        $body = Http::body();
+        $dryRun = !empty($body['dryRun']);
+        $targetResellerId = isset($body['resellerId']) && is_numeric($body['resellerId']) ? (int)$body['resellerId'] : 0;
+        $scope = strtolower(trim((string)($body['scope'] ?? ($targetResellerId > 0 ? 'reseller' : 'unauthorized'))));
+
+        $resellers = Db::readResellers();
+        $resellerAllowMap = [];
+        $resellerNameMap = [];
+        foreach ($resellers as $r) {
+            if (!is_array($r) || !isset($r['id'])) {
+                continue;
+            }
+            $rid = (int)$r['id'];
+            $resellerAllowMap[$rid] = !empty($r['allowMultiDevice']);
+            $resellerNameMap[$rid] = (string)($r['name'] ?? ("Reseller #$rid"));
+        }
+
+        $useMysqlFast = \App\Database::isEnabled();
+        $users = $useMysqlFast
+            ? ($targetResellerId > 0 ? Db::readUsersByResellerMysql($targetResellerId) : Db::readAllResellerUsersMysql())
+            : Db::readUsers();
+
+        $matched = [];
+        $changedJson = false;
+        foreach ($users as $i => $u) {
+            if (!is_array($u) || empty($u['resellerId'])) {
+                continue;
+            }
+            $rid = (int)$u['resellerId'];
+            if ($targetResellerId > 0 && $rid !== $targetResellerId) {
+                continue;
+            }
+            if ($scope === 'unauthorized' && !empty($resellerAllowMap[$rid])) {
+                continue;
+            }
+            $curMax = max(1, (int)($u['maxDevices'] ?? 1));
+            if ($curMax <= 1) {
+                continue;
+            }
+
+            $matched[] = [
+                'id' => (int)$u['id'],
+                'email' => (string)($u['email'] ?? ''),
+                'resellerId' => $rid,
+                'resellerName' => $resellerNameMap[$rid] ?? (string)($u['resellerName'] ?? "Reseller #$rid"),
+                'previousMaxDevices' => $curMax,
+            ];
+
+            if (!$dryRun) {
+                // Option A: preserve historical billedDevices while shifting active cap to 1 Device
+                $u['maxDevices'] = 1;
+                $curSess = Helpers::normalizeActiveDeviceSessions($u);
+                if (count($curSess) > 1) {
+                    usort($curSess, static fn(array $a, array $b): int => ((int)($a['lastSeenAt'] ?? 0)) <=> ((int)($b['lastSeenAt'] ?? 0)));
+                    $u['activeDeviceSessions'] = array_values(array_slice($curSess, -1));
+                }
+                $u['sessionVersion'] = ((int)($u['sessionVersion'] ?? 1)) + 1;
+                $u['updatedAt'] = Db::isoNow();
+                if ($useMysqlFast) {
+                    Db::upsertSingleUser($u);
+                } else {
+                    $users[$i] = $u;
+                    $changedJson = true;
+                }
+            }
+        }
+
+        if (!$dryRun && !$useMysqlFast && $changedJson) {
+            Db::writeUsers($users, ['immediate' => true]);
+        }
+
+        $cnt = count($matched);
+        Http::json([
+            'success' => true,
+            'dryRun' => $dryRun,
+            'affectedCount' => $cnt,
+            'affectedUsers' => array_slice($matched, 0, 100),
+            'message' => $dryRun
+                ? "Found {$cnt} multi-device reseller user(s) ready to shift to 1 Device."
+                : ($cnt > 0
+                    ? "Shifted {$cnt} reseller user(s) to 1 Device (historical billing preserved, extra sessions signed out)."
+                    : 'No multi-device reseller users matched for shifting.'),
+        ]);
     }
 }
