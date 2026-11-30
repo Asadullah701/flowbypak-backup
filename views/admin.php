@@ -1301,14 +1301,14 @@
               <div class="kpi-sub" id="repKpiTodaySub">Expiring next 24h: 0 · Active: 0</div>
             </div>
             <div class="kpi-card" style="border-color:rgba(239,68,68,0.38);">
-              <div class="kpi-label">Same-IP Multi-Account Alerts</div>
+              <div class="kpi-label">Thieves &amp; Bots Detected</div>
               <div class="kpi-val" id="repKpiCulprits" style="color:#f87171;">0</div>
-              <div class="kpi-sub" id="repKpiCulpritsSub">24/7 Harvester suspects: 0</div>
+              <div class="kpi-sub" id="repKpiCulpritsSub">Same-IP clusters: 0 · Watchlist: 0</div>
             </div>
           </div>
 
           <!-- Inline Server-Side Cookie Security Policy Bar (Zero Extension Changes) -->
-          <div class="card" style="margin-bottom:16px;border-color:rgba(139,92,246,0.34);">
+          <div class="card" style="margin-bottom:14px;border-color:rgba(139,92,246,0.34);">
             <div class="card-head" style="margin-bottom:10px;">
               <div>
                 <h3 class="card-title">Server-Side Cookie Security Shield <span class="badge badge-emerald" style="margin-left:6px;">No Extension Edit Needed</span></h3>
@@ -1316,7 +1316,7 @@
               </div>
               <button id="repSaveSecPolicyBtn" type="button" class="btn btn-primary btn-sm">Save Security Policy</button>
             </div>
-            <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:10px;">
+            <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px;">
               <label style="display:flex;align-items:flex-start;gap:10px;background:rgba(255,255,255,0.025);border:1px solid var(--border);border-radius:10px;padding:10px 12px;cursor:pointer;">
                 <input id="secStrictBearerToggle" type="checkbox" style="margin-top:2px;width:16px;height:16px;accent-color:#8b5cf6;" />
                 <span>
@@ -1331,48 +1331,51 @@
                   <span style="display:block;font-size:11px;color:var(--text-muted);margin-top:2px;">Stops bulk 10-server cookie dumps on /api/slots; extra slots are logged per pull.</span>
                 </span>
               </label>
+              <label style="display:flex;align-items:flex-start;gap:10px;background:rgba(255,255,255,0.025);border:1px solid var(--border);border-radius:10px;padding:10px 12px;cursor:pointer;">
+                <input id="secBlockBlankExtToggle" type="checkbox" style="margin-top:2px;width:16px;height:16px;accent-color:#ef4444;" />
+                <span>
+                  <strong style="display:block;font-size:12.5px;color:var(--text-primary);">Block No-Ext Scripts (403)</strong>
+                  <span style="display:block;font-size:11px;color:var(--text-muted);margin-top:2px;">Blocks custom Python/Node/cURL scripts with blank ext_v. Enable only if users are on v1.7+.</span>
+                </span>
+              </label>
               <div style="background:rgba(255,255,255,0.025);border:1px solid var(--border);border-radius:10px;padding:10px 12px;">
                 <label for="secScrapeGuardMode" style="display:block;font-size:12.5px;font-weight:700;color:var(--text-primary);margin-bottom:5px;">Multi-Slot Scrape Guard</label>
                 <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
-                  <select id="secScrapeGuardMode" class="select" style="width:auto;min-width:130px;padding:5px 8px;font-size:12px;">
+                  <select id="secScrapeGuardMode" class="select" style="width:auto;min-width:128px;padding:5px 8px;font-size:12px;">
                     <option value="off">Off</option>
                     <option value="alert">Alert Only (Safe)</option>
                     <option value="throttle">Auto-Throttle (429)</option>
                   </select>
-                  <input id="secMaxSlotsHr" class="input" type="number" min="2" max="15" value="6" title="Max distinct slots per hour" style="width:62px;padding:5px 8px;font-size:12px;" />
+                  <input id="secMaxSlotsHr" class="input" type="number" min="2" max="15" value="4" title="Max distinct slots per hour" style="width:58px;padding:5px 8px;font-size:12px;" />
                   <span style="font-size:11px;color:var(--text-muted);">slots/hr</span>
                 </div>
               </div>
             </div>
           </div>
 
+          <!-- Easy Color-Coded Reading Guide -->
+          <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 14px;margin-bottom:14px;border-radius:12px;background:rgba(255,255,255,0.025);border:1px solid var(--border);font-size:12px;">
+            <strong style="color:var(--text-primary);">Quick Guide:</strong>
+            <span style="display:inline-flex;align-items:center;gap:6px;"><span class="badge badge-rose">THIEF / BOT</span> <span style="color:var(--text-muted);">5+ servers scraped, 80+ pulls/hr, or fake v1.5 bot → <strong>Suspend</strong></span></span>
+            <span style="display:inline-flex;align-items:center;gap:6px;"><span class="badge badge-amber">WATCHLIST</span> <span style="color:var(--text-muted);">Same IP (2+), modded ext v1.9.4, or 3+ IPs → <strong>Check</strong></span></span>
+            <span style="display:inline-flex;align-items:center;gap:6px;"><span class="badge badge-emerald">NORMAL USER</span> <span style="color:var(--text-muted);">1–2 servers on v1.7–v1.9 → <strong>Genuine (Safe)</strong></span></span>
+          </div>
+
           <!-- Reports Subtabs -->
           <div id="reportsSubtabs" class="subtabs" style="margin-bottom:14px;">
-            <button type="button" class="subtab-btn active" data-reptab="radar">Same-IP &amp; Culprit Radar</button>
+            <button type="button" class="subtab-btn active" data-reptab="radar">Thieves, Bots &amp; Same-IP Radar</button>
             <button type="button" class="subtab-btn" data-reptab="live">Live Online Users</button>
             <button type="button" class="subtab-btn" data-reptab="daily">Daily Reports (New / Expired)</button>
             <button type="button" class="subtab-btn" data-reptab="devices">Reseller Device Audit</button>
           </div>
 
-          <!-- SUBTAB 1: SAME-IP MULTI-ACCOUNT & 24/7 HARVESTER RADAR -->
+          <!-- SUBTAB 1: THIEVES, BOTS & SAME-IP RADAR -->
           <div id="reptab-radar" class="reptab-pane">
-            <div class="card" style="margin-bottom:16px;border-color:rgba(239,68,68,0.32);">
+            <div class="card" style="margin-bottom:16px;border-color:rgba(239,68,68,0.42);">
               <div class="card-head">
                 <div>
-                  <h3 class="card-title" style="color:#fca5a5;">Same-IP Multi-Account Clusters (2+ Accounts Running Together)</h3>
-                  <p class="card-desc">Shows every IP address currently running multiple FlowByPak accounts simultaneously (e.g., RDP/VPS cookie harvesters or resellers sharing accounts).</p>
-                </div>
-              </div>
-              <div id="repSameIpContainer">
-                <div class="empty-state">Loading multi-account IP radar...</div>
-              </div>
-            </div>
-
-            <div class="card">
-              <div class="card-head">
-                <div>
-                  <h3 class="card-title">24/7 Always-On &amp; Heavy Cookie Poller Suspects</h3>
-                  <p class="card-desc">Flags accounts staying online for 6+ hours/day, pulling 4+ distinct servers, or polling cookies abnormally fast.</p>
+                  <h3 class="card-title" style="color:#fca5a5;">1. Confirmed Cookie Thieves, Bots &amp; Watchlist</h3>
+                  <p class="card-desc">Automatically ranked worst-first. Normal 1-server paying users are excluded here so you only see real threats.</p>
                 </div>
               </div>
               <div class="table-wrap">
@@ -1380,17 +1383,29 @@
                   <thead>
                     <tr>
                       <th>Account &amp; Origin</th>
-                      <th>Risk &amp; Reasons</th>
-                      <th>Online Today</th>
-                      <th>Cookie Pulls &amp; Servers</th>
-                      <th>IPs</th>
+                      <th>Verdict &amp; Why Flagged</th>
+                      <th>Servers Scraped</th>
+                      <th>Cookie Pulls &amp; Online</th>
+                      <th>IP &amp; Ext</th>
                       <th>Actions</th>
                     </tr>
                   </thead>
                   <tbody id="repHarvestersBody">
-                    <tr><td colspan="6" class="empty-state">Loading harvester telemetry...</td></tr>
+                    <tr><td colspan="6" class="empty-state">Loading culprit radar...</td></tr>
                   </tbody>
                 </table>
+              </div>
+            </div>
+
+            <div class="card" style="border-color:rgba(245,158,11,0.34);">
+              <div class="card-head">
+                <div>
+                  <h3 class="card-title" style="color:#fcd34d;">2. Same-IP Multi-Account Clusters (2+ Accounts Running Together)</h3>
+                  <p class="card-desc">Shows every IP address currently running multiple FlowByPak accounts simultaneously (RDP/VPS farms or shared accounts).</p>
+                </div>
+              </div>
+              <div id="repSameIpContainer">
+                <div class="empty-state">Loading multi-account IP radar...</div>
               </div>
             </div>
           </div>
@@ -1398,25 +1413,39 @@
           <!-- SUBTAB 2: LIVE ONLINE USERS -->
           <div id="reptab-live" class="reptab-pane hidden">
             <div class="card">
-              <div class="card-head">
+              <div class="card-head" style="margin-bottom:10px;">
                 <div>
                   <h3 class="card-title">Active Sessions Right Now</h3>
-                  <p class="card-desc">Every active user session seen within the selected radar window.</p>
+                  <p class="card-desc">Color-coded by verdict so you can tell confirmed thieves/bots apart from normal customers in 1 glance.</p>
                 </div>
-                <div class="search-box" style="max-width:280px;">
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
-                  <input id="repLiveSearchInput" class="input" type="search" placeholder="Filter by email, IP or reseller..." />
+                <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                  <select id="repLiveSortSelect" class="select" style="width:auto;min-width:142px;">
+                    <option value="threats" selected>Sort: Threats First</option>
+                    <option value="latest">Sort: Latest Active</option>
+                    <option value="pulls">Sort: Highest Pulls/1h</option>
+                  </select>
+                  <div class="search-box" style="max-width:240px;">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+                    <input id="repLiveSearchInput" class="input" type="search" placeholder="Email, IP or reseller..." />
+                  </div>
                 </div>
+              </div>
+              <div id="repLiveFilterPills" style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:12px;">
+                <button type="button" class="btn btn-primary btn-xs" data-live-filter="all">All Live (0)</button>
+                <button type="button" class="btn btn-ghost btn-xs" data-live-filter="threats" style="border-color:rgba(239,68,68,0.45);color:#fca5a5;">Thieves &amp; Bots (0)</button>
+                <button type="button" class="btn btn-ghost btn-xs" data-live-filter="suspicious" style="border-color:rgba(245,158,11,0.45);color:#fcd34d;">Watchlist (0)</button>
+                <button type="button" class="btn btn-ghost btn-xs" data-live-filter="normal" style="border-color:rgba(16,185,129,0.4);color:#6ee7b7;">Normal Users (0)</button>
+                <button type="button" class="btn btn-ghost btn-xs" data-live-filter="noext">No Ext Header (0)</button>
               </div>
               <div class="table-wrap">
                 <table>
                   <thead>
                     <tr>
+                      <th>Verdict</th>
                       <th>User &amp; Reseller</th>
-                      <th>Plan &amp; Devices</th>
                       <th>IP &amp; Ext</th>
-                      <th>Online Today</th>
-                      <th>Cookie Syncs</th>
+                      <th>Servers</th>
+                      <th>Pulls &amp; Online</th>
                       <th>Last Seen</th>
                       <th>Actions</th>
                     </tr>
@@ -4656,8 +4685,11 @@
       const today = data.today || {};
       const policy = data.accessPolicy || {};
 
-      // Sidebar alert badge
-      const alertCount = Number(live.sameIpClusterCount || 0);
+      // Sidebar alert badge (Thieves/Bots + Same-IP Clusters)
+      const thievesCount = Number(live.confirmedThievesCount || 0);
+      const watchCount = Number(live.suspiciousCount || 0);
+      const clusterCount = Number(live.sameIpClusterCount || 0);
+      const alertCount = thievesCount > 0 ? thievesCount : clusterCount;
       const badge = $('navReportsAlertBadge');
       if (badge) {
         if (alertCount > 0) {
@@ -4689,16 +4721,17 @@
         $('repKpiTodaySub').textContent =
           'Expiring 24h: ' + Number(today.expiringNext24h || 0) + ' · Active Total: ' + Number(today.activeUsers || 0).toLocaleString();
       }
-      if ($('repKpiCulprits')) $('repKpiCulprits').textContent = alertCount.toLocaleString();
+      if ($('repKpiCulprits')) $('repKpiCulprits').textContent = thievesCount.toLocaleString();
       if ($('repKpiCulpritsSub')) {
-        $('repKpiCulpritsSub').textContent = '24/7 Harvester suspects: ' + Number(live.harvesterSuspectCount || 0);
+        $('repKpiCulpritsSub').textContent = 'Same-IP clusters: ' + clusterCount + ' · Watchlist: ' + watchCount;
       }
 
       // Sync Security Policy Controls
       if ($('secStrictBearerToggle')) $('secStrictBearerToggle').checked = Boolean(policy.strictBearerCookieAuth ?? true);
       if ($('secSingleSlotInlineToggle')) $('secSingleSlotInlineToggle').checked = Boolean(policy.singleSlotInlineCookies ?? true);
+      if ($('secBlockBlankExtToggle')) $('secBlockBlankExtToggle').checked = Boolean(policy.blockBlankExtVersion ?? false);
       if ($('secScrapeGuardMode')) $('secScrapeGuardMode').value = policy.multiSlotScrapeGuard || 'alert';
-      if ($('secMaxSlotsHr')) $('secMaxSlotsHr').value = Number(policy.maxSlotsPerHour || 6);
+      if ($('secMaxSlotsHr')) $('secMaxSlotsHr').value = Number(policy.maxSlotsPerHour || 4);
 
       // 1. Same-IP Multi-Account Clusters
       const clusters = Array.isArray(data.multiAccountIps) ? data.multiAccountIps : [];
@@ -4752,25 +4785,31 @@
         }
       }
 
-      // 2. 24/7 Harvester Suspects
+      // 2. Confirmed Thieves, Bots & Watchlist
       const suspects = Array.isArray(data.harvesterSuspects) ? data.harvesterSuspects : [];
       const harvBody = $('repHarvestersBody');
       if (harvBody) {
         if (!suspects.length) {
-          harvBody.innerHTML = '<tr><td colspan="6" class="empty-state" style="color:#34d399;">No 24/7 harvester or heavy cookie-scraping suspects detected right now.</td></tr>';
+          harvBody.innerHTML = '<tr><td colspan="6" class="empty-state" style="color:#34d399;">All clear! No cookie thieves, bot floods, or watchlist accounts detected.</td></tr>';
         } else {
           harvBody.innerHTML = suspects.map((s) => {
             const isSusp = String(s.status || '').toLowerCase() === 'suspended';
-            const rCls = s.riskLevel === 'CRITICAL' ? 'badge-rose' : (s.riskLevel === 'HIGH' ? 'badge-amber' : 'badge-blue');
-            const reasonsHtml = (s.reasons || []).map((r) => '<span class="badge badge-muted" style="font-size:10px;margin:2px 3px 0 0;">' + esc(r) + '</span>').join('');
-            const slotsStr = (s.slotsHit && s.slotsHit.length) ? ('#' + s.slotsHit.join(', #')) : '—';
+            const isRed = s.verdict === 'THIEF' || s.verdict === 'BOT';
+            const vCls = isRed ? 'badge-rose' : 'badge-amber';
+            const rowBg = isRed ? 'background:rgba(239,68,68,0.06);' : 'background:rgba(245,158,11,0.04);';
+            const reasonsHtml = (s.reasons || []).map((r) => '<span class="badge badge-muted" style="font-size:10.5px;margin:3px 4px 0 0;">' + esc(r) + '</span>').join('');
+            const slotsArr = Array.isArray(s.slotsHit) ? s.slotsHit : [];
+            const slotsStr = slotsArr.length ? ('#' + slotsArr.join(', #')) : '—';
+            const extTag = s.extVersion
+              ? '<span class="badge ' + (s.extVersion === '1.5' || /^\d+\.\d+\.\d+/.test(s.extVersion) ? 'badge-rose' : 'badge-muted') + '" style="font-size:10px;margin-top:3px;">ext v' + esc(s.extVersion) + '</span>'
+              : '<span class="badge badge-rose" style="font-size:10px;margin-top:3px;">NO EXT (Script)</span>';
             return (
-              '<tr>' +
+              '<tr style="' + rowBg + '">' +
                 '<td><div class="user-cell-name">' + esc(s.email || ('User #' + s.userId)) + '</div><div class="user-cell-email">' + esc(s.resellerName || 'Direct / Admin') + ' · ' + esc(String(s.plan || '').toUpperCase()) + (isSusp ? ' · <strong style="color:#f87171;">SUSPENDED</strong>' : '') + '</div></td>' +
-                '<td><span class="badge ' + rCls + '">' + esc(s.riskLevel) + ' (' + s.riskScore + ')</span><div>' + reasonsHtml + '</div></td>' +
-                '<td style="font-family:var(--font-mono);font-weight:700;color:' + (s.activeMinutesToday >= 360 ? '#f87171' : '#fbbf24') + ';">' + formatMinutesHm(s.activeMinutesToday) + '</td>' +
-                '<td style="font-family:var(--font-mono);font-size:12px;">' + Number(s.cookieFetches1h || 0) + '/1h · ' + Number(s.cookieFetches24h || 0) + ' today<div style="font-size:10.5px;color:var(--text-muted);">Servers: ' + esc(slotsStr) + '</div></td>' +
-                '<td style="font-family:var(--font-mono);font-size:11.5px;">' + esc((s.ips || []).slice(0, 2).join(', ')) + (s.ipCount > 2 ? (' +' + (s.ipCount - 2)) : '') + '</td>' +
+                '<td><span class="badge ' + vCls + '" style="font-weight:800;">' + esc(s.verdictLabel || s.riskLevel) + '</span><div style="margin-top:2px;">' + reasonsHtml + '</div></td>' +
+                '<td><div style="font-family:var(--font-mono);font-weight:800;color:' + (slotsArr.length >= 4 ? '#f87171' : '#fbbf24') + ';">' + slotsArr.length + ' server(s)</div><div style="font-size:11px;color:var(--text-muted);font-family:var(--font-mono);">' + esc(slotsStr) + '</div></td>' +
+                '<td style="font-family:var(--font-mono);font-size:12px;"><strong style="color:' + (Number(s.cookieFetches1h || 0) >= 80 ? '#f87171' : '#fff') + ';">' + Number(s.cookieFetches1h || 0).toLocaleString() + '/1h</strong><div style="font-size:11px;color:var(--text-muted);">Online: ' + formatMinutesHm(s.activeMinutesToday) + ' · ' + formatAgoSec(s.lastSeenAgoSec) + '</div></td>' +
+                '<td style="font-family:var(--font-mono);font-size:11.5px;"><div>' + esc((s.ips || []).slice(0, 2).join(', ')) + (s.ipCount > 2 ? (' +' + (s.ipCount - 2)) : '') + '</div>' + extTag + '</td>' +
                 '<td><div class="actions-cell">' +
                   (isSusp
                     ? '<button type="button" class="btn btn-ghost btn-xs" data-rep-act="unsuspend" data-uid="' + s.userId + '" data-email="' + esc(s.email) + '">Unsuspend</button>'
@@ -4876,40 +4915,108 @@
       }
     }
 
+    let repLiveFilterMode = 'all';
+
     function renderRepLiveUsersTable() {
       const data = state.reportsData;
       const body = $('repLiveUsersBody');
       if (!data || !body) return;
-      const q = ($('repLiveSearchInput')?.value || '').trim().toLowerCase();
-      const list = (Array.isArray(data.liveActiveUsers) ? data.liveActiveUsers : []).filter((u) => {
-        if (!q) return true;
-        return ((u.email || '') + ' ' + (u.ip || '') + ' ' + (u.resellerName || '') + ' ' + (u.plan || '')).toLowerCase().includes(q);
+      const allLive = Array.isArray(data.liveActiveUsers) ? data.liveActiveUsers : [];
+
+      // Update counts on filter pills
+      let cThreats = 0, cSusp = 0, cNorm = 0, cNoExt = 0;
+      allLive.forEach((u) => {
+        if (u.verdict === 'THIEF' || u.verdict === 'BOT') cThreats++;
+        else if (u.verdict === 'SUSPICIOUS') cSusp++;
+        else cNorm++;
+        if (!u.extVersion) cNoExt++;
       });
+      const pillsWrap = $('repLiveFilterPills');
+      if (pillsWrap) {
+        pillsWrap.querySelectorAll('button[data-live-filter]').forEach((b) => {
+          const f = b.dataset.liveFilter;
+          const active = f === repLiveFilterMode;
+          b.classList.toggle('btn-primary', active);
+          b.classList.toggle('btn-ghost', !active);
+          if (f === 'all') b.textContent = 'All Live (' + allLive.length + ')';
+          else if (f === 'threats') b.textContent = 'Thieves & Bots (' + cThreats + ')';
+          else if (f === 'suspicious') b.textContent = 'Watchlist (' + cSusp + ')';
+          else if (f === 'normal') b.textContent = 'Normal Users (' + cNorm + ')';
+          else if (f === 'noext') b.textContent = 'No Ext Header (' + cNoExt + ')';
+        });
+      }
+
+      const q = ($('repLiveSearchInput')?.value || '').trim().toLowerCase();
+      let list = allLive.filter((u) => {
+        if (repLiveFilterMode === 'threats' && !(u.verdict === 'THIEF' || u.verdict === 'BOT')) return false;
+        if (repLiveFilterMode === 'suspicious' && u.verdict !== 'SUSPICIOUS') return false;
+        if (repLiveFilterMode === 'normal' && u.verdict !== 'NORMAL') return false;
+        if (repLiveFilterMode === 'noext' && u.extVersion) return false;
+        if (!q) return true;
+        return ((u.email || '') + ' ' + (u.ip || '') + ' ' + (u.resellerName || '') + ' ' + (u.plan || '') + ' ' + (u.verdictLabel || '')).toLowerCase().includes(q);
+      });
+
+      const sortBy = $('repLiveSortSelect')?.value || 'threats';
+      const vRank = { THIEF: 4, BOT: 3, SUSPICIOUS: 2, NORMAL: 1 };
+      list = list.slice().sort((a, b) => {
+        if (sortBy === 'threats') {
+          const ra = vRank[a.verdict || 'NORMAL'] || 1;
+          const rb = vRank[b.verdict || 'NORMAL'] || 1;
+          if (rb !== ra) return rb - ra;
+          if ((b.riskScore || 0) !== (a.riskScore || 0)) return (b.riskScore || 0) - (a.riskScore || 0);
+          return (b.cookieFetches1h || 0) - (a.cookieFetches1h || 0);
+        }
+        if (sortBy === 'pulls') {
+          return (b.cookieFetches1h || 0) - (a.cookieFetches1h || 0);
+        }
+        return (b.lastSeenAt || 0) - (a.lastSeenAt || 0);
+      });
+
       if (!list.length) {
         body.innerHTML = '<tr><td colspan="7" class="empty-state">No live active sessions match your filter in this window.</td></tr>';
         return;
       }
       body.innerHTML = list.map((u) => {
         const isSusp = String(u.status || '').toLowerCase() === 'suspended';
-        const slotsStr = (u.slotsHit && u.slotsHit.length) ? ('#' + u.slotsHit.join(', #')) : '—';
+        const isThreat = u.verdict === 'THIEF' || u.verdict === 'BOT';
+        const isWatch = u.verdict === 'SUSPICIOUS';
+        const vCls = isThreat ? 'badge-rose' : (isWatch ? 'badge-amber' : 'badge-emerald');
+        const rowStyle = isThreat
+          ? 'background:rgba(239,68,68,0.07);'
+          : (isWatch ? 'background:rgba(245,158,11,0.045);' : '');
+        const slotsArr = Array.isArray(u.slotsHit) ? u.slotsHit : [];
+        const slotsStr = slotsArr.length ? ('#' + slotsArr.join(', #')) : '—';
+        const extBadge = u.extVersion
+          ? '<div style="font-size:10.5px;color:' + (u.extVersion === '1.5' || /^\d+\.\d+\.\d+/.test(u.extVersion) ? '#f87171;font-weight:700;' : 'var(--text-muted);') + '">ext v' + esc(u.extVersion) + '</div>'
+          : '<div style="font-size:10.5px;color:' + (slotsArr.length >= 2 || Number(u.cookieFetches1h || 0) >= 60 ? '#f87171;font-weight:700;' : '#fbbf24;') + '">No ext_v</div>';
         return (
-          '<tr>' +
-            '<td><div class="user-cell-name">' + esc(u.email || ('User #' + u.userId)) + '</div><div class="user-cell-email">' + esc(u.resellerName || 'Direct / Admin') + '</div></td>' +
-            '<td><span class="badge badge-blue">' + esc(String(u.plan || '').toUpperCase()) + '</span>' + (u.maxDevices > 1 ? (' <span class="badge badge-amber">' + u.maxDevices + ' Dev</span>') : '') + '</td>' +
-            '<td style="font-family:var(--font-mono);font-size:12px;">' + esc(u.ip) + (u.extVersion ? ('<div style="font-size:10.5px;color:var(--text-muted);">ext v' + esc(u.extVersion) + '</div>') : '') + '</td>' +
-            '<td style="font-family:var(--font-mono);">' + formatMinutesHm(u.activeMinutesToday) + '</td>' +
-            '<td style="font-family:var(--font-mono);font-size:12px;">' + Number(u.cookieFetches1h || 0) + '/1h · ' + Number(u.cookieFetches24h || 0) + 'd<div style="font-size:10.5px;color:var(--text-muted);">' + esc(slotsStr) + '</div></td>' +
+          '<tr style="' + rowStyle + '">' +
+            '<td><span class="badge ' + vCls + '" style="font-weight:800;">' + esc(u.verdictLabel || 'NORMAL USER') + '</span><div style="font-size:10.5px;color:var(--text-muted);margin-top:3px;max-width:190px;line-height:1.3;">' + esc(u.verdictReason || '') + '</div></td>' +
+            '<td><div class="user-cell-name">' + esc(u.email || ('User #' + u.userId)) + '</div><div class="user-cell-email">' + esc(u.resellerName || 'Direct / Admin') + ' · ' + esc(String(u.plan || '').toUpperCase()) + (u.maxDevices > 1 ? (' · ' + u.maxDevices + ' Dev') : '') + (isSusp ? ' · <strong style="color:#f87171;">SUSPENDED</strong>' : '') + '</div></td>' +
+            '<td style="font-family:var(--font-mono);font-size:12px;">' + esc(u.ip) + extBadge + '</td>' +
+            '<td style="font-family:var(--font-mono);font-size:12px;"><strong style="color:' + (slotsArr.length >= 4 ? '#f87171' : (slotsArr.length >= 3 ? '#fbbf24' : '#34d399')) + ';">' + slotsArr.length + ' slot(s)</strong><div style="font-size:10.5px;color:var(--text-muted);">' + esc(slotsStr) + '</div></td>' +
+            '<td style="font-family:var(--font-mono);font-size:12px;"><strong style="color:' + (Number(u.cookieFetches1h || 0) >= 80 ? '#f87171' : 'var(--text-primary)') + ';">' + Number(u.cookieFetches1h || 0).toLocaleString() + '/1h</strong><div style="font-size:10.5px;color:var(--text-muted);">Online: ' + formatMinutesHm(u.activeMinutesToday) + '</div></td>' +
             '<td style="font-family:var(--font-mono);font-size:11.5px;color:#34d399;">' + formatAgoSec(u.lastSeenAgoSec) + '</td>' +
             '<td><div class="actions-cell">' +
               (isSusp
                 ? '<button type="button" class="btn btn-ghost btn-xs" data-rep-act="unsuspend" data-uid="' + u.userId + '" data-email="' + esc(u.email) + '">Unsuspend</button>'
-                : '<button type="button" class="btn btn-danger btn-xs" data-rep-act="suspend" data-uid="' + u.userId + '" data-email="' + esc(u.email) + '">Suspend</button>') +
+                : '<button type="button" class="btn ' + (isThreat ? 'btn-danger' : 'btn-ghost') + ' btn-xs" data-rep-act="suspend" data-uid="' + u.userId + '" data-email="' + esc(u.email) + '">Suspend</button>') +
               '<button type="button" class="btn btn-ghost btn-xs" data-rep-act="logout" data-uid="' + u.userId + '" data-email="' + esc(u.email) + '">Kick</button>' +
             '</div></td>' +
           '</tr>'
         );
       }).join('');
     }
+
+    if ($('repLiveFilterPills')) {
+      $('repLiveFilterPills').addEventListener('click', (e) => {
+        const b = e.target.closest('button[data-live-filter]');
+        if (!b) return;
+        repLiveFilterMode = b.dataset.liveFilter || 'all';
+        renderRepLiveUsersTable();
+      });
+    }
+    if ($('repLiveSortSelect')) $('repLiveSortSelect').addEventListener('change', renderRepLiveUsersTable);
 
     if ($('repRefreshBtn')) $('repRefreshBtn').addEventListener('click', () => loadReportsView(false));
     if ($('repWindowSelect')) $('repWindowSelect').addEventListener('change', () => loadReportsView(false));
@@ -4924,8 +5031,9 @@
           const payload = {
             strictBearerCookieAuth: Boolean($('secStrictBearerToggle')?.checked),
             singleSlotInlineCookies: Boolean($('secSingleSlotInlineToggle')?.checked),
+            blockBlankExtVersion: Boolean($('secBlockBlankExtToggle')?.checked),
             multiSlotScrapeGuard: $('secScrapeGuardMode')?.value || 'alert',
-            maxSlotsPerHour: Math.max(2, Math.min(15, parseInt($('secMaxSlotsHr')?.value || '6', 10) || 6)),
+            maxSlotsPerHour: Math.max(2, Math.min(15, parseInt($('secMaxSlotsHr')?.value || '4', 10) || 4)),
           };
           const res = await api('/api/admin/controls/access-policy', { method: 'PUT', body: JSON.stringify(payload) });
           showToast(res.message || 'Security policy saved!');

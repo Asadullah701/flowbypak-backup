@@ -1689,9 +1689,10 @@ final class AdminRoutes
             'portalGraceSeconds' => array_key_exists('portalGraceSeconds', $body) ? max(5, min(120, (int)$body['portalGraceSeconds'])) : (int)$cur['portalGraceSeconds'],
             'strictBearerCookieAuth' => array_key_exists('strictBearerCookieAuth', $body) ? (bool)$body['strictBearerCookieAuth'] : (bool)($cur['strictBearerCookieAuth'] ?? true),
             'singleSlotInlineCookies' => array_key_exists('singleSlotInlineCookies', $body) ? (bool)$body['singleSlotInlineCookies'] : (bool)($cur['singleSlotInlineCookies'] ?? true),
+            'blockBlankExtVersion' => array_key_exists('blockBlankExtVersion', $body) ? (bool)$body['blockBlankExtVersion'] : (bool)($cur['blockBlankExtVersion'] ?? false),
             'multiSlotScrapeGuard' => $rawGuard,
-            'maxSlotsPerHour' => array_key_exists('maxSlotsPerHour', $body) ? max(2, min(15, (int)$body['maxSlotsPerHour'])) : (int)($cur['maxSlotsPerHour'] ?? 6),
-            'maxCookieFetchesPerHour' => array_key_exists('maxCookieFetchesPerHour', $body) ? max(10, min(300, (int)$body['maxCookieFetchesPerHour'])) : (int)($cur['maxCookieFetchesPerHour'] ?? 45),
+            'maxSlotsPerHour' => array_key_exists('maxSlotsPerHour', $body) ? max(2, min(15, (int)$body['maxSlotsPerHour'])) : (int)($cur['maxSlotsPerHour'] ?? 4),
+            'maxCookieFetchesPerHour' => array_key_exists('maxCookieFetchesPerHour', $body) ? max(20, min(500, (int)$body['maxCookieFetchesPerHour'])) : (int)($cur['maxCookieFetchesPerHour'] ?? 80),
             'updatedAt' => Db::isoNow(),
         ];
         $settings['accessPolicy'] = $next;
@@ -2852,50 +2853,118 @@ final class AdminRoutes
             return $b['totalCookieFetches24h'] <=> $a['totalCookieFetches24h'];
         });
 
-        // Build 24/7 Harvester & Heavy Poller Suspects
+        // Calibrated Verdict & Culprit Classifier (tuned to real PakFlow extension traffic)
+        $userVerdictMap = [];
         $harvesterSuspects = [];
+        $confirmedThievesIds = [];
+        $suspiciousIds = [];
+
         foreach ($byUser24h as $uid => $agg) {
             $ipsList = array_keys($agg['ips']);
             $slotsList = array_map('intval', array_keys($agg['slotsHit']));
             sort($slotsList);
+            $slotsCnt = count($slotsList);
             $minToday = (int)$agg['activeMinutesToday'];
             $c1h = (int)$agg['cookieFetches1h'];
             $c24h = (int)$agg['cookieFetches24h'];
             $sharedCnt = (int)($userSharedIpMax[$uid] ?? 1);
+            $extVer = trim((string)($agg['extVersion'] ?? ''));
+            $isBlankExt = ($extVer === '' || $extVer === '0.0');
+            $isOldSpoofExt = (!$isBlankExt && version_compare($extVer, '1.6', '<'));
+            $isModdedExt = (!$isBlankExt && preg_match('/^\d+\.\d+\.\d+/', $extVer));
+            $ipCnt = count($ipsList);
 
             $score = 0;
             $reasons = [];
+            $verdict = 'NORMAL';
+            $verdictLabel = 'NORMAL USER';
+
+            if ($slotsCnt >= 5) {
+                $score += 65;
+                $reasons[] = "Scraped {$slotsCnt} servers (#" . implode(', #', $slotsList) . ')';
+            } elseif ($slotsCnt === 4) {
+                $score += 35;
+                $reasons[] = "Pulled 4 servers (#" . implode(', #', $slotsList) . ')';
+            }
+
+            if ($c1h >= 80) {
+                $score += 65;
+                $reasons[] = "Bot flood: {$c1h} pulls/1h";
+            } elseif ($isOldSpoofExt && $c1h >= 30) {
+                $score += 55;
+                $reasons[] = "Old/spoofed ext v{$extVer} ({$c1h} pulls/1h)";
+            }
+
+            if ($isBlankExt && ($slotsCnt >= 2 || $c1h >= 60)) {
+                $score += 45;
+                $reasons[] = 'No extension header (custom script)';
+            }
+
+            if ($isModdedExt) {
+                $score += 30;
+                $reasons[] = "Unofficial/modified ext v{$extVer}";
+            }
+
+            if ($sharedCnt >= 2) {
+                $score += 30;
+                $reasons[] = "Same IP shared by {$sharedCnt} accounts";
+            }
+
+            if ($ipCnt >= 3) {
+                $score += 25;
+                $reasons[] = "Switched {$ipCnt} IPs today";
+            }
+
             if ($minToday >= 360) {
-                $score += 40;
+                $score += 35;
                 $reasons[] = 'Always-on ' . round($minToday / 60, 1) . 'h today';
-            } elseif ($minToday >= 180) {
+            } elseif ($minToday >= 240 && $slotsCnt >= 3) {
                 $score += 20;
                 $reasons[] = 'Long session ' . round($minToday / 60, 1) . 'h today';
             }
-            if (count($slotsList) >= 5) {
-                $score += 40;
-                $reasons[] = 'Pulled ' . count($slotsList) . ' distinct servers';
-            } elseif (count($slotsList) >= 3) {
-                $score += 20;
-                $reasons[] = 'Switched ' . count($slotsList) . ' servers';
-            }
-            if ($c1h >= 15) {
-                $score += 35;
-                $reasons[] = "High cookie polling ({$c1h}/hr)";
-            } elseif ($c24h >= 30) {
-                $score += 20;
-                $reasons[] = "{$c24h} cookie pulls today";
-            }
-            if ($sharedCnt >= 2) {
-                $score += 30;
-                $reasons[] = "Shares IP with {$sharedCnt} accounts";
-            }
-            if (count($ipsList) >= 3) {
-                $score += 25;
-                $reasons[] = 'Switched ' . count($ipsList) . ' IPs in 24h';
+
+            if ($slotsCnt >= 5 || ($slotsCnt >= 4 && $isBlankExt)) {
+                $verdict = 'THIEF';
+                $verdictLabel = 'COOKIE THIEF';
+                $confirmedThievesIds[$uid] = true;
+            } elseif ($c1h >= 80 || ($isOldSpoofExt && $c1h >= 30)) {
+                $verdict = 'BOT';
+                $verdictLabel = 'BOT FLOOD';
+                $confirmedThievesIds[$uid] = true;
+            } elseif ($score >= 25) {
+                $verdict = 'SUSPICIOUS';
+                if ($isModdedExt) {
+                    $verdictLabel = 'MODIFIED EXT';
+                } elseif ($sharedCnt >= 2) {
+                    $verdictLabel = 'SAME IP (' . $sharedCnt . ')';
+                } elseif ($ipCnt >= 3) {
+                    $verdictLabel = 'MULTI-IP (' . $ipCnt . ')';
+                } elseif ($minToday >= 360) {
+                    $verdictLabel = '24/7 ALWAYS-ON';
+                } else {
+                    $verdictLabel = 'WATCHLIST';
+                }
+                $suspiciousIds[$uid] = true;
+            } else {
+                $verdict = 'NORMAL';
+                $verdictLabel = $isBlankExt && $c1h > 0 ? 'NORMAL (OLD EXT)' : 'NORMAL USER';
             }
 
-            if ($score >= 25) {
+            $primaryReason = !empty($reasons)
+                ? implode(' · ', array_slice($reasons, 0, 2))
+                : ($slotsCnt <= 1
+                    ? ('1 server · ' . ($extVer !== '' ? "ext v{$extVer}" : 'single slot'))
+                    : ("{$slotsCnt} servers · " . ($extVer !== '' ? "ext v{$extVer}" : 'normal')));
+
+            $userVerdictMap[$uid] = [
+                'verdict' => $verdict,
+                'verdictLabel' => $verdictLabel,
+                'verdictReason' => $primaryReason,
+                'riskScore' => $score,
+                'reasons' => $reasons,
+            ];
+
+            if ($verdict !== 'NORMAL') {
                 $harvesterSuspects[] = [
                     'userId' => $uid,
                     'email' => $agg['email'],
@@ -2905,23 +2974,53 @@ final class AdminRoutes
                     'resellerId' => $agg['resellerId'],
                     'resellerName' => $agg['resellerName'],
                     'ips' => $ipsList,
-                    'ipCount' => count($ipsList),
+                    'ipCount' => $ipCnt,
                     'deviceCount' => count($agg['devices']),
                     'activeMinutesToday' => $minToday,
                     'cookieFetches1h' => $c1h,
                     'cookieFetches24h' => $c24h,
                     'slotsHit' => $slotsList,
-                    'extVersion' => $agg['extVersion'],
+                    'extVersion' => $extVer,
                     'lastSeenAt' => $agg['lastSeenAt'],
                     'lastSeenAgoSec' => max(0, $now - (int)$agg['lastSeenAt']),
                     'riskScore' => $score,
-                    'riskLevel' => $score >= 65 ? 'CRITICAL' : ($score >= 40 ? 'HIGH' : 'MEDIUM'),
+                    'riskLevel' => ($verdict === 'THIEF' || $verdict === 'BOT') ? 'CRITICAL' : ($score >= 45 ? 'HIGH' : 'MEDIUM'),
+                    'verdict' => $verdict,
+                    'verdictLabel' => $verdictLabel,
+                    'verdictReason' => $primaryReason,
                     'reasons' => $reasons,
                 ];
             }
         }
-        usort($harvesterSuspects, static fn(array $a, array $b): int => $b['riskScore'] <=> $a['riskScore']);
-        $harvesterSuspects = array_slice($harvesterSuspects, 0, 60);
+        usort($harvesterSuspects, static function (array $a, array $b): int {
+            $rank = ['THIEF' => 3, 'BOT' => 3, 'SUSPICIOUS' => 2, 'NORMAL' => 1];
+            $ra = $rank[$a['verdict'] ?? 'NORMAL'] ?? 1;
+            $rb = $rank[$b['verdict'] ?? 'NORMAL'] ?? 1;
+            if ($rb !== $ra) return $rb <=> $ra;
+            return ((int)$b['riskScore']) <=> ((int)$a['riskScore']);
+        });
+        $harvesterSuspects = array_slice($harvesterSuspects, 0, 80);
+
+        // Enrich liveActiveTable & multiAccountIps with exact verdicts
+        foreach ($liveActiveTable as $li => $lt) {
+            $vInfo = $userVerdictMap[(int)$lt['userId']] ?? [
+                'verdict' => 'NORMAL', 'verdictLabel' => 'NORMAL USER', 'verdictReason' => 'Normal activity', 'riskScore' => 0, 'reasons' => [],
+            ];
+            $liveActiveTable[$li]['verdict'] = $vInfo['verdict'];
+            $liveActiveTable[$li]['verdictLabel'] = $vInfo['verdictLabel'];
+            $liveActiveTable[$li]['verdictReason'] = $vInfo['verdictReason'];
+            $liveActiveTable[$li]['riskScore'] = $vInfo['riskScore'];
+        }
+        foreach ($multiAccountIps as $ci => $cl) {
+            foreach ($cl['accounts'] as $ai => $acc) {
+                $vInfo = $userVerdictMap[(int)$acc['userId']] ?? [
+                    'verdict' => 'SUSPICIOUS', 'verdictLabel' => 'SAME IP', 'verdictReason' => 'Shared IP', 'riskScore' => 30, 'reasons' => [],
+                ];
+                $multiAccountIps[$ci]['accounts'][$ai]['verdict'] = $vInfo['verdict'];
+                $multiAccountIps[$ci]['accounts'][$ai]['verdictLabel'] = $vInfo['verdictLabel'];
+                $multiAccountIps[$ci]['accounts'][$ai]['verdictReason'] = $vInfo['verdictReason'];
+            }
+        }
 
         $resellerAuditList = array_values($resellerDeviceStats);
         usort($resellerAuditList, static function (array $a, array $b): int {
@@ -2945,6 +3044,8 @@ final class AdminRoutes
                 'breakdown15m' => $liveBreakdown15m,
                 'sameIpClusterCount' => count($multiAccountIps),
                 'harvesterSuspectCount' => count($harvesterSuspects),
+                'confirmedThievesCount' => count($confirmedThievesIds),
+                'suspiciousCount' => count($suspiciousIds),
             ],
             'today' => $todayStats,
             'dailyTrend' => $dailyTrend,

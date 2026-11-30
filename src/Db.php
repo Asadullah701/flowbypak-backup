@@ -1287,9 +1287,10 @@ final class Db
                 'portalGraceSeconds' => 15,
                 'strictBearerCookieAuth' => true,
                 'singleSlotInlineCookies' => true,
+                'blockBlankExtVersion' => false,
                 'multiSlotScrapeGuard' => 'alert',
-                'maxSlotsPerHour' => 6,
-                'maxCookieFetchesPerHour' => 45,
+                'maxSlotsPerHour' => 4,
+                'maxCookieFetchesPerHour' => 80,
             ],
             'serverShuffle' => [
                 'enabled' => false,

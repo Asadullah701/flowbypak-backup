@@ -509,11 +509,25 @@ final class CookieSlotRoutes
             Db::defaultSettings()['accessPolicy'],
             is_array($settings['accessPolicy'] ?? null) ? $settings['accessPolicy'] : []
         );
+        if (!empty($policy['blockBlankExtVersion'])) {
+            $extVerNow = Helpers::getPakFlowExtVersionString();
+            if ($extVerNow === '' || $extVerNow === '0.0') {
+                Http::json([
+                    'success' => false,
+                    'flowLocked' => true,
+                    'cookieCount' => 0,
+                    'cookies' => [],
+                    'data' => [],
+                    'error' => 'ExtensionRequired',
+                    'message' => 'Official PakFlow Chrome Extension (v1.7+) is required to sync Flow sessions.',
+                ], 403);
+            }
+        }
         if (($policy['multiSlotScrapeGuard'] ?? 'alert') !== 'throttle') {
             return;
         }
-        $maxSlots = max(2, (int)($policy['maxSlotsPerHour'] ?? 6));
-        $maxFetches = max(10, (int)($policy['maxCookieFetchesPerHour'] ?? 45));
+        $maxSlots = max(2, (int)($policy['maxSlotsPerHour'] ?? 4));
+        $maxFetches = max(20, (int)($policy['maxCookieFetchesPerHour'] ?? 80));
         if ((int)($stats['slotsHitCount'] ?? 0) > $maxSlots || (int)($stats['cookieFetches1h'] ?? 0) > $maxFetches) {
             Http::json([
                 'success' => false,
