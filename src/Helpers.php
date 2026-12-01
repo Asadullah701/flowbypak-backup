@@ -1189,6 +1189,20 @@ public const ADMIN_PASSWORD = 'admin@123';
 
     public static function isTokenSessionRevoked(array $user, array $payload): bool
     {
+        static $globalLogoutCache = null;
+        if ($globalLogoutCache === null) {
+            $globalLogoutCache = 0;
+            try {
+                $st = Db::readSettings();
+                $globalLogoutCache = (int)($st['globalForceLogoutAt'] ?? 0);
+            } catch (\Throwable $_e) {
+                $globalLogoutCache = 0;
+            }
+        }
+        $tokenIat = (int)($payload['iat'] ?? 0);
+        if ($globalLogoutCache > 0 && $tokenIat > 0 && $tokenIat < $globalLogoutCache) {
+            return true;
+        }
         $tokenVer = (int)($payload['sessionVersion'] ?? 1);
         $resetFloor = (int)($user['resetSessionFloor'] ?? 0);
         if ($resetFloor > 0 && $tokenVer < $resetFloor) {

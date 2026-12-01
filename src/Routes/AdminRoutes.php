@@ -43,6 +43,16 @@ final class AdminRoutes
             self::adminReportsForceLogout();
             return true;
         }
+        if ($method === 'POST' && $path === '/admin/reports/force-logout-all') {
+            Helpers::requireAdmin();
+            self::adminReportsForceLogoutAll();
+            return true;
+        }
+        if ($method === 'POST' && $path === '/admin/reports/clear-logout-cooldown') {
+            Helpers::requireAdmin();
+            self::adminReportsClearLogoutCooldown();
+            return true;
+        }
         if ($method === 'GET' && preg_match('#^/admin/reports/user-inspector/(\d+)$#', $path, $m)) {
             Helpers::requireAdmin();
             self::adminReportsUserInspector((int)$m[1]);
@@ -3601,11 +3611,12 @@ final class AdminRoutes
             $ipCountryMap = array_merge($ipCountryMap, Helpers::resolveIpCountries($extraGeoIps));
         }
 
+        $globalFlAt = (int)($settings['globalForceLogoutAt'] ?? 0);
         foreach ($harvesterSuspects as $hi => $hs) {
             $firstIp = (string)($hs['ips'][0] ?? '');
             $harvesterSuspects[$hi]['country'] = ($firstIp !== '' && isset($ipCountryMap[$firstIp])) ? $ipCountryMap[$firstIp] : $defaultCountry;
             $uForLo = $usersById[(int)($hs['userId'] ?? 0)] ?? null;
-            $fLoAt = $uForLo ? (int)($uForLo['forcedLogoutAt'] ?? 0) : 0;
+            $fLoAt = max($uForLo ? (int)($uForLo['forcedLogoutAt'] ?? 0) : 0, $globalFlAt);
             $lLogTs = $uForLo ? ((int)($uForLo['lastLoginTs'] ?? 0) ?: (!empty($uForLo['lastLoginAt']) ? (strtotime((string)$uForLo['lastLoginAt']) ?: 0) : 0)) : 0;
             $harvesterSuspects[$hi]['forcedLogoutAt'] = $fLoAt;
             $harvesterSuspects[$hi]['forcedLogoutCount'] = $uForLo ? (int)($uForLo['forcedLogoutCount'] ?? 0) : 0;
@@ -3619,7 +3630,7 @@ final class AdminRoutes
             $ltIp = (string)($lt['ip'] ?? '');
             $liveActiveTable[$li]['country'] = ($ltIp !== '' && isset($ipCountryMap[$ltIp])) ? $ipCountryMap[$ltIp] : $defaultCountry;
             $uObjL = $usersById[(int)$lt['userId']] ?? null;
-            $fLoAt = $uObjL ? (int)($uObjL['forcedLogoutAt'] ?? 0) : 0;
+            $fLoAt = max($uObjL ? (int)($uObjL['forcedLogoutAt'] ?? 0) : 0, $globalFlAt);
             $lLogTs = $uObjL ? ((int)($uObjL['lastLoginTs'] ?? 0) ?: (!empty($uObjL['lastLoginAt']) ? (strtotime((string)$uObjL['lastLoginAt']) ?: 0) : 0)) : 0;
             $liveActiveTable[$li]['forcedLogoutAt'] = $fLoAt;
             $liveActiveTable[$li]['forcedLogoutCount'] = $uObjL ? (int)($uObjL['forcedLogoutCount'] ?? 0) : 0;
@@ -3724,11 +3735,26 @@ final class AdminRoutes
             return $tb <=> $ta;
         });
 
+        $rawCd = is_array($settings['forceLogoutCooldown'] ?? null) ? $settings['forceLogoutCooldown'] : null;
+        $cdUntilTs = $rawCd ? (int)($rawCd['untilTs'] ?? 0) : 0;
+        $cdRemSec = $cdUntilTs > $now ? ($cdUntilTs - $now) : 0;
+        $cooldownOut = [
+            'active' => $cdRemSec > 0,
+            'remainingSec' => $cdRemSec,
+            'untilTs' => $cdUntilTs,
+            'startedAt' => $rawCd ? (int)($rawCd['startedAt'] ?? 0) : 0,
+            'minutes' => $rawCd ? (int)($rawCd['minutes'] ?? 0) : 0,
+            'scope' => $rawCd ? (string)($rawCd['scope'] ?? 'all') : 'all',
+            'affectedCount' => $rawCd ? (int)($rawCd['affectedCount'] ?? 0) : 0,
+            'lastGlobalLogoutAt' => $globalFlAt,
+        ];
+
         Http::json([
             'success' => true,
             'generatedAt' => $now,
             'windowMinutes' => $ipWindowMin,
             'daysWindow' => $daysWindow,
+            'forceLogoutCooldown' => $cooldownOut,
             'live' => [
                 'online5m' => count($liveUsers5m),
                 'online15m' => count($liveUsers15m),
@@ -4002,6 +4028,160 @@ final class AdminRoutes
             'success' => true,
             'message' => "Force logged out {$user['email']} from all devices (Chrome, Desktop & Portal). Watch Monitor to see when they log back in!",
             'forcedLogoutAt' => $user['forcedLogoutAt'],
+        ]);
+    }
+
+    private static function adminReportsForceLogoutAll(): void
+    {
+        $body = Http::body();
+        $scope = strtolower(trim((string)($body['scope'] ?? 'all')));
+        if (!in_array($scope, ['all', 'active24h', 'suspects'], true)) {
+            $scope = 'all';
+        }
+        $cooldownMinutes = max(0, min(240, (int)($body['cooldownMinutes'] ?? 0)));
+        $suspectIdsInput = is_array($body['userIds'] ?? null) ? array_values(array_unique(array_filter(array_map('intval', $body['userIds'])))) : [];
+        $now = time();
+        $affectedCount = 0;
+
+        $settings = Db::readSettings();
+        $useMysqlFast = \App\Database::isEnabled();
+
+        if ($scope === 'all') {
+            // Instant O(1) global revocation across EVERY Chrome Extension, Desktop App, Web Portal & API token!
+            $settings['globalForceLogoutAt'] = $now;
+            if ($useMysqlFast) {
+                try {
+                    $pdo = \App\Database::pdo();
+                    $stmt = $pdo->prepare('UPDATE users SET session_version = COALESCE(session_version, 1) + 1, active_device_id = NULL, updated_at = ?');
+                    $stmt->execute([Db::isoNow()]);
+                    $affectedCount = (int)$stmt->rowCount();
+                    try {
+                        $pdo->exec('DELETE FROM client_sessions');
+                    } catch (\Throwable $_ce) {}
+                } catch (\Throwable $_e) {}
+            } else {
+                $users = Db::readUsers();
+                foreach ($users as $i => $u) {
+                    $nextVer = ((int)($u['sessionVersion'] ?? 1)) + 1;
+                    $users[$i]['sessionVersion'] = $nextVer;
+                    $users[$i]['resetSessionFloor'] = $nextVer;
+                    $users[$i]['singleDeviceEnforced'] = true;
+                    $users[$i]['sessionLoggedOut'] = true;
+                    $users[$i]['activeDeviceSessions'] = [];
+                    $users[$i]['forcedLogoutAt'] = $now;
+                    $users[$i]['forcedLogoutCount'] = ((int)($u['forcedLogoutCount'] ?? 0)) + 1;
+                    $users[$i]['updatedAt'] = Db::isoNow();
+                    $affectedCount++;
+                }
+                Db::writeUsers($users, ['immediate' => true]);
+            }
+        } else {
+            // Targeted bulk force logout (Active 24h OR Suspects Only)
+            $targetIds = [];
+            if ($scope === 'suspects' && !empty($suspectIdsInput)) {
+                foreach ($suspectIdsInput as $sid) {
+                    $targetIds[$sid] = true;
+                }
+            } else {
+                $rows = Helpers::readLiveActivityRows($now - 24 * 3600);
+                foreach ($rows as $r) {
+                    $uid = (int)($r['user_id'] ?? 0);
+                    if ($uid > 0) {
+                        $targetIds[$uid] = true;
+                    }
+                }
+            }
+            $idsList = array_keys($targetIds);
+            if ($useMysqlFast) {
+                foreach ($idsList as $uid) {
+                    $u = Db::findUserByIdMysql($uid);
+                    if (!$u) continue;
+                    $nextVer = ((int)($u['sessionVersion'] ?? 1)) + 1;
+                    $u['sessionVersion'] = $nextVer;
+                    $u['resetSessionFloor'] = $nextVer;
+                    $u['singleDeviceEnforced'] = true;
+                    $u['sessionLoggedOut'] = true;
+                    $u['activeDeviceSessions'] = [];
+                    $u['forcedLogoutAt'] = $now;
+                    $u['forcedLogoutCount'] = ((int)($u['forcedLogoutCount'] ?? 0)) + 1;
+                    $u['updatedAt'] = Db::isoNow();
+                    Db::upsertSingleUser($u);
+                    Helpers::purgeActiveClientSessionsForUser($u['id'], (string)($u['email'] ?? ''));
+                    Helpers::recordUserActivityEvent($uid, 'FORCE_LOGOUT', 'Bulk Force Logout by Admin (' . $scope . ')', ['ip' => '', 'clientType' => 'admin']);
+                    $affectedCount++;
+                }
+            } else {
+                $users = Db::readUsers();
+                $changed = false;
+                foreach ($users as $i => $u) {
+                    $uid = (int)($u['id'] ?? 0);
+                    if (isset($targetIds[$uid])) {
+                        $nextVer = ((int)($u['sessionVersion'] ?? 1)) + 1;
+                        $users[$i]['sessionVersion'] = $nextVer;
+                        $users[$i]['resetSessionFloor'] = $nextVer;
+                        $users[$i]['singleDeviceEnforced'] = true;
+                        $users[$i]['sessionLoggedOut'] = true;
+                        $users[$i]['activeDeviceSessions'] = [];
+                        $users[$i]['forcedLogoutAt'] = $now;
+                        $users[$i]['forcedLogoutCount'] = ((int)($u['forcedLogoutCount'] ?? 0)) + 1;
+                        $users[$i]['updatedAt'] = Db::isoNow();
+                        Helpers::purgeActiveClientSessionsForUser($u['id'], (string)($u['email'] ?? ''));
+                        Helpers::recordUserActivityEvent($uid, 'FORCE_LOGOUT', 'Bulk Force Logout by Admin (' . $scope . ')', ['ip' => '', 'clientType' => 'admin']);
+                        $affectedCount++;
+                        $changed = true;
+                    }
+                }
+                if ($changed) {
+                    Db::writeUsers($users, ['immediate' => true]);
+                }
+            }
+        }
+
+        if ($cooldownMinutes > 0) {
+            $settings['forceLogoutCooldown'] = [
+                'untilTs' => $now + ($cooldownMinutes * 60),
+                'startedAt' => $now,
+                'minutes' => $cooldownMinutes,
+                'scope' => $scope,
+                'affectedCount' => $affectedCount,
+            ];
+        } else {
+            $settings['forceLogoutCooldown'] = [
+                'untilTs' => 0,
+                'startedAt' => $now,
+                'minutes' => 0,
+                'scope' => $scope,
+                'affectedCount' => $affectedCount,
+            ];
+        }
+        Db::writeSettings($settings);
+
+        $scopeLabel = $scope === 'all' ? 'ALL users' : ($scope === 'suspects' ? 'flagged suspects' : 'active 24h users');
+        $cdMsg = $cooldownMinutes > 0 ? " Login cooldown active for {$cooldownMinutes} min." : ' Users can re-login immediately (watch Monitor to track returns).';
+        Http::json([
+            'success' => true,
+            'scope' => $scope,
+            'affectedCount' => $affectedCount,
+            'cooldownMinutes' => $cooldownMinutes,
+            'untilTs' => $cooldownMinutes > 0 ? ($now + $cooldownMinutes * 60) : 0,
+            'message' => "Force logged out {$affectedCount} {$scopeLabel}!{$cdMsg}",
+        ]);
+    }
+
+    private static function adminReportsClearLogoutCooldown(): void
+    {
+        $settings = Db::readSettings();
+        $settings['forceLogoutCooldown'] = [
+            'untilTs' => 0,
+            'startedAt' => 0,
+            'minutes' => 0,
+            'scope' => 'all',
+            'affectedCount' => 0,
+        ];
+        Db::writeSettings($settings);
+        Http::json([
+            'success' => true,
+            'message' => 'Login cooldown cancelled — users can now sign in immediately.',
         ]);
     }
 

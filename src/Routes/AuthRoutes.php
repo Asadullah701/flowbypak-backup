@@ -434,6 +434,31 @@ final class AuthRoutes
             ], 403);
         }
 
+        // Enforce Admin "Force Logout All" Login Cooldown Timer (if active)
+        $flCooldown = is_array($settings['forceLogoutCooldown'] ?? null) ? $settings['forceLogoutCooldown'] : null;
+        if ($flCooldown && !empty($flCooldown['untilTs'])) {
+            $cdUntil = (int)$flCooldown['untilTs'];
+            $cdNow = time();
+            if ($cdUntil > $cdNow) {
+                $cdScope = strtolower((string)($flCooldown['scope'] ?? 'all'));
+                $cdStart = (int)($flCooldown['startedAt'] ?? 0);
+                $userFlAt = (int)($user['forcedLogoutAt'] ?? 0);
+                $applies = ($cdScope === 'all') || ($userFlAt > 0 && $userFlAt >= ($cdStart - 5));
+                if ($applies) {
+                    $remSec = max(1, $cdUntil - $cdNow);
+                    $remMin = intdiv($remSec, 60);
+                    $remS = $remSec % 60;
+                    $waitTxt = $remMin > 0 ? "{$remMin}m {$remS}s" : "{$remS}s";
+                    Http::json([
+                        'success' => false,
+                        'error' => 'LoginCooldownActive',
+                        'cooldownRemainingSec' => $remSec,
+                        'message' => "System security refresh in progress. Please login again in {$waitTxt}.",
+                    ], 429);
+                }
+            }
+        }
+
         if (!empty($user['resellerId'])) {
             $rid = (int)$user['resellerId'];
             $r = null;

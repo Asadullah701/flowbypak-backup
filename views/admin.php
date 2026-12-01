@@ -1283,9 +1283,18 @@
               </div>
               <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
                 <span id="repLastUpdated" style="font-size:11.5px;color:var(--text-muted);font-family:var(--font-mono);">Not loaded</span>
+                <button id="repOpenForceLogoutAllBtn" type="button" class="btn btn-danger btn-sm" title="Force logout all users (with optional login cooldown timer)">Force Logout All</button>
                 <button id="repToggleShieldBtn" type="button" class="btn btn-ghost btn-sm" style="border-color:rgba(139,92,246,0.45);color:#ddd6fe;">Security Shield &#9662;</button>
                 <button id="repRefreshBtn" type="button" class="btn btn-primary btn-sm">Refresh</button>
               </div>
+            </div>
+            <!-- Live Login Cooldown Banner (shown only while cooldown timer is active) -->
+            <div id="repCooldownBanner" class="hidden" style="margin-top:10px;padding:9px 12px;border-radius:9px;background:rgba(245,158,11,0.12);border:1px solid rgba(245,158,11,0.45);display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
+              <div style="display:flex;align-items:center;gap:8px;font-size:12.5px;color:#fde68a;font-weight:700;">
+                <span style="width:8px;height:8px;border-radius:99px;background:#f59e0b;box-shadow:0 0 8px #f59e0b;display:inline-block;"></span>
+                <span id="repCooldownText">Login Cooldown Active: 00:00 remaining</span>
+              </div>
+              <button id="repCancelCooldownBtn" type="button" class="btn btn-ghost btn-xs" style="border-color:rgba(245,158,11,0.55);color:#fde68a;">Cancel Cooldown Now</button>
             </div>
           </div>
 
@@ -2438,6 +2447,50 @@
   </div>
 
   <!-- MODAL: VIEW RESELLER'S USERS -->
+  <!-- Modal: Force Logout All + Cooldown Timer -->
+  <div id="forceLogoutAllModal" class="modal-backdrop hidden">
+    <div class="modal-box" style="max-width:480px;width:94%;">
+      <div class="modal-head" style="padding:14px 18px;border-bottom:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;">
+        <div>
+          <h3 style="margin:0;font-size:16px;font-weight:800;color:#fda4af;">Force Logout All Users</h3>
+          <div style="font-size:11.5px;color:var(--text-muted);margin-top:2px;">Signs out Chrome Extension, Desktop App &amp; Web Portal sessions</div>
+        </div>
+        <button type="button" id="flaCloseBtn" class="btn btn-ghost btn-xs" style="font-size:15px;padding:3px 9px;">&times;</button>
+      </div>
+      <div style="padding:16px 18px;">
+        <div style="margin-bottom:12px;">
+          <label for="flaScopeSelect" style="display:block;font-size:12px;font-weight:700;color:var(--text-secondary);margin-bottom:5px;">Target Users</label>
+          <select id="flaScopeSelect" class="select" style="width:100%;">
+            <option value="all" selected>All Users (Everyone on Chrome, Desktop &amp; Portal)</option>
+            <option value="active24h">Active Users Only (Last 24 Hours)</option>
+            <option value="suspects">Flagged Suspects Only (Active Thieves &amp; Watchlist)</option>
+          </select>
+        </div>
+        <div style="margin-bottom:12px;">
+          <label for="flaCooldownSelect" style="display:block;font-size:12px;font-weight:700;color:var(--text-secondary);margin-bottom:5px;">Login Cooldown Timer (Wait before users can re-login)</label>
+          <select id="flaCooldownSelect" class="select" style="width:100%;">
+            <option value="0" selected>No Cooldown (0 min — Can re-login immediately)</option>
+            <option value="2">2 Minutes Cooldown</option>
+            <option value="5">5 Minutes Cooldown</option>
+            <option value="10">10 Minutes Cooldown</option>
+            <option value="15">15 Minutes Cooldown</option>
+            <option value="30">30 Minutes Cooldown</option>
+            <option value="60">60 Minutes Cooldown</option>
+            <option value="custom">Custom Minutes...</option>
+          </select>
+          <input id="flaCustomMinInput" class="input hidden" type="number" min="1" max="240" value="5" placeholder="Enter cooldown minutes (1-240)" style="width:100%;margin-top:8px;" />
+        </div>
+        <div style="padding:10px 12px;border-radius:8px;background:rgba(244,63,94,0.09);border:1px solid rgba(244,63,94,0.3);font-size:11.5px;color:#fecdd3;line-height:1.45;">
+          <strong>Note:</strong> Your Super Admin session is <strong>never</strong> logged out. As soon as users sign back in, they appear live in Monitor with a purple <strong>RE-LOGGED IN</strong> tag!
+        </div>
+      </div>
+      <div style="padding:12px 18px;border-top:1px solid var(--border);display:flex;justify-content:flex-end;gap:8px;">
+        <button type="button" id="flaCancelBtn" class="btn btn-ghost btn-sm">Cancel</button>
+        <button type="button" id="flaConfirmBtn" class="btn btn-danger btn-sm">Force Logout Now</button>
+      </div>
+    </div>
+  </div>
+
   <!-- Modal: Ghost Admin User Panel + Live Forensic Logs (Zero Logout, Zero IP Mix!) -->
   <div id="ghostUserPanelModal" class="modal-backdrop hidden">
     <div class="modal-box" style="max-width:960px;width:96%;max-height:92vh;display:flex;flex-direction:column;">
@@ -5251,6 +5304,9 @@
         }
       }
 
+      // Sync Force Logout All Cooldown Timer Banner
+      syncReportsCooldownBanner(data.forceLogoutCooldown || null);
+
       // Update clean separated tab counts
       const actSuspCount = Array.isArray(data.activeSuspects) ? data.activeSuspects.length : Number(live.activeSuspectsCount || 0);
       const liveOnlyCount = Array.isArray(data.liveOnlineUsers) ? data.liveOnlineUsers.length : Number(live.liveOnlineOnlyCount || 0);
@@ -6038,6 +6094,119 @@
       $('repToggleShieldBtn').addEventListener('click', () => {
         const hidden = $('repShieldPanel').classList.toggle('hidden');
         $('repToggleShieldBtn').innerHTML = hidden ? 'Security Shield &#9662;' : 'Security Shield &#9652;';
+      });
+    }
+
+    // Force Logout All + Live Cooldown Timer
+    let repCooldownUntilTs = 0;
+    let repCooldownScope = 'all';
+    let repCooldownTickTimer = null;
+
+    function updateCooldownCountdownText() {
+      const banner = $('repCooldownBanner');
+      const txt = $('repCooldownText');
+      if (!banner || !txt) return;
+      const nowSec = Math.floor(Date.now() / 1000);
+      const rem = repCooldownUntilTs - nowSec;
+      if (rem <= 0) {
+        repCooldownUntilTs = 0;
+        banner.classList.add('hidden');
+        if (repCooldownTickTimer) {
+          clearInterval(repCooldownTickTimer);
+          repCooldownTickTimer = null;
+        }
+        return;
+      }
+      const m = Math.floor(rem / 60);
+      const s = rem % 60;
+      const mmss = String(m).padStart(2, '0') + ':' + String(s).padStart(2, '0');
+      const scopeTxt = repCooldownScope === 'suspects' ? 'Suspects' : (repCooldownScope === 'active24h' ? 'Active 24h' : 'All Users');
+      txt.textContent = 'Login Cooldown Active (' + scopeTxt + '): ' + mmss + ' remaining';
+      banner.classList.remove('hidden');
+    }
+
+    function syncReportsCooldownBanner(cd) {
+      if (!cd || !cd.active || !cd.untilTs) {
+        repCooldownUntilTs = 0;
+        updateCooldownCountdownText();
+        return;
+      }
+      repCooldownUntilTs = Number(cd.untilTs || 0);
+      repCooldownScope = String(cd.scope || 'all');
+      updateCooldownCountdownText();
+      if (!repCooldownTickTimer && repCooldownUntilTs > 0) {
+        repCooldownTickTimer = setInterval(updateCooldownCountdownText, 1000);
+      }
+    }
+
+    if ($('repOpenForceLogoutAllBtn')) {
+      $('repOpenForceLogoutAllBtn').addEventListener('click', () => {
+        $('forceLogoutAllModal')?.classList.remove('hidden');
+      });
+    }
+    if ($('flaCloseBtn')) $('flaCloseBtn').addEventListener('click', () => $('forceLogoutAllModal')?.classList.add('hidden'));
+    if ($('flaCancelBtn')) $('flaCancelBtn').addEventListener('click', () => $('forceLogoutAllModal')?.classList.add('hidden'));
+    if ($('forceLogoutAllModal')) {
+      $('forceLogoutAllModal').addEventListener('click', (e) => {
+        if (e.target === $('forceLogoutAllModal')) $('forceLogoutAllModal').classList.add('hidden');
+      });
+    }
+    if ($('flaCooldownSelect')) {
+      $('flaCooldownSelect').addEventListener('change', () => {
+        const isCust = $('flaCooldownSelect').value === 'custom';
+        $('flaCustomMinInput')?.classList.toggle('hidden', !isCust);
+      });
+    }
+    if ($('flaConfirmBtn')) {
+      $('flaConfirmBtn').addEventListener('click', async () => {
+        const scope = $('flaScopeSelect')?.value || 'all';
+        const selCd = $('flaCooldownSelect')?.value || '0';
+        const cdMin = selCd === 'custom'
+          ? Math.max(1, Math.min(240, parseInt($('flaCustomMinInput')?.value || '5', 10) || 5))
+          : Math.max(0, parseInt(selCd, 10) || 0);
+        const scopeName = scope === 'all' ? 'ALL USERS' : (scope === 'suspects' ? 'ALL FLAGGED SUSPECTS' : 'ALL ACTIVE 24H USERS');
+        const msgConfirm = 'Force logout ' + scopeName + ' from Chrome, Desktop & Portal?' + (cdMin > 0 ? ('\n\nLogin Cooldown: ' + cdMin + ' minute(s).') : '\n\nNo cooldown (users can re-login immediately).');
+        if (!confirm(msgConfirm)) return;
+
+        const btn = $('flaConfirmBtn');
+        btn.disabled = true;
+        btn.textContent = 'Logging out...';
+        try {
+          const payload = { scope, cooldownMinutes: cdMin };
+          if (scope === 'suspects' && state.reportsData && Array.isArray(state.reportsData.activeSuspects)) {
+            payload.userIds = state.reportsData.activeSuspects.map((x) => Number(x.userId)).filter((n) => n > 0);
+          }
+          const res = await api('/api/admin/reports/force-logout-all', {
+            method: 'POST',
+            body: JSON.stringify(payload),
+          });
+          $('forceLogoutAllModal')?.classList.add('hidden');
+          showToast(res.message || 'Force logout completed!');
+          if (res.untilTs && res.untilTs > 0) {
+            syncReportsCooldownBanner({ active: true, untilTs: res.untilTs, scope });
+          }
+          await loadReportsView(true);
+        } catch (err) {
+          showToast(err.message || 'Force logout failed', true);
+        } finally {
+          btn.disabled = false;
+          btn.textContent = 'Force Logout Now';
+        }
+      });
+    }
+    if ($('repCancelCooldownBtn')) {
+      $('repCancelCooldownBtn').addEventListener('click', async () => {
+        const btn = $('repCancelCooldownBtn');
+        btn.disabled = true;
+        try {
+          const res = await api('/api/admin/reports/clear-logout-cooldown', { method: 'POST', body: '{}' });
+          syncReportsCooldownBanner(null);
+          showToast(res.message || 'Cooldown cancelled');
+        } catch (err) {
+          showToast(err.message || 'Failed to cancel cooldown', true);
+        } finally {
+          btn.disabled = false;
+        }
       });
     }
 
