@@ -1325,6 +1325,83 @@ public const ADMIN_PASSWORD = 'admin@123';
         return $out;
     }
 
+    public static function isAdminForcedLogout(array $user, array $payload): bool
+    {
+        static $globalLogoutCache = null;
+        if ($globalLogoutCache === null) {
+            $globalLogoutCache = 0;
+            try {
+                $st = Db::readSettings();
+                $globalLogoutCache = (int)($st['globalForceLogoutAt'] ?? 0);
+            } catch (\Throwable $_e) {
+                $globalLogoutCache = 0;
+            }
+        }
+        $tokenIat = (int)($payload['iat'] ?? 0);
+        if ($globalLogoutCache > 0 && $tokenIat > 0 && $tokenIat < $globalLogoutCache) {
+            return true;
+        }
+        $forcedLogoutAt = (int)($user['forcedLogoutAt'] ?? 0);
+        if ($forcedLogoutAt > 0) {
+            if ($tokenIat > 0 && $tokenIat <= ($forcedLogoutAt + 2)) {
+                return true;
+            }
+            $lastLoginTs = (int)($user['lastLoginTs'] ?? 0);
+            if ($lastLoginTs <= $forcedLogoutAt) {
+                return true;
+            }
+        }
+        if (!empty($user['sessionLoggedOut']) && empty($user['activeDevices'])) {
+            return true;
+        }
+        return false;
+    }
+
+    public static function buildSessionRevokedPayload(array $user, array $payload): array
+    {
+        if (self::isAdminForcedLogout($user, $payload)) {
+            $warnMsg = 'Warning: Your account violated platform rules, so Admin has logged out your account. Please follow the rules before signing in again.';
+            return [
+                'success' => false,
+                'authenticated' => false,
+                'locked' => true,
+                'forceLogout' => true,
+                'adminForcedLogout' => true,
+                'loggedOutOtherDevice' => false,
+                'error' => 'admin_force_logout',
+                'message' => $warnMsg,
+            ];
+        }
+        $maxDevsMsg = self::getUserMaxDevices($user);
+        $limitNote = $maxDevsMsg === 1
+            ? 'Only 1 active device is allowed at a time.'
+            : "Your plan allows up to {$maxDevsMsg} active devices.";
+        return [
+            'success' => false,
+            'authenticated' => false,
+            'locked' => true,
+            'forceLogout' => true,
+            'adminForcedLogout' => false,
+            'loggedOutOtherDevice' => true,
+            'error' => 'device_session_revoked',
+            'message' => "Logged out: Your account was signed in on another device. {$limitNote}",
+        ];
+    }
+
+    public static function buildAdminSuspendedPayload(): array
+    {
+        $warnMsg = 'Warning: Your account violated platform rules, so Admin has suspended your account. Please contact Flow by Pak support if you believe this is a mistake.';
+        return [
+            'success' => false,
+            'authenticated' => false,
+            'locked' => true,
+            'forceLogout' => true,
+            'suspendedByAdmin' => true,
+            'error' => 'account_suspended',
+            'message' => $warnMsg,
+        ];
+    }
+
     public static function isTokenSessionRevoked(array $user, array $payload): bool
     {
         static $globalLogoutCache = null;
@@ -1748,11 +1825,7 @@ public const ADMIN_PASSWORD = 'admin@123';
         }
 
         if (($user['status'] ?? '') === 'suspended') {
-            Http::json([
-                'locked' => true,
-                'error' => 'Your account has been suspended',
-                'message' => 'Your account has been suspended',
-            ], 403);
+            Http::json(self::buildAdminSuspendedPayload(), 403);
         }
 
         $userModified = false;
@@ -1781,18 +1854,7 @@ public const ADMIN_PASSWORD = 'admin@123';
                     Db::writeUsers($users);
                 }
             }
-            $maxDevsMsg = self::getUserMaxDevices($user);
-            $limitNote = $maxDevsMsg === 1
-                ? 'Only 1 active device is allowed at a time.'
-                : "Your plan allows up to {$maxDevsMsg} active devices.";
-            Http::json([
-                'authenticated' => false,
-                'locked' => true,
-                'forceLogout' => true,
-                'loggedOutOtherDevice' => true,
-                'error' => 'Logged out: Your account was signed in on another device.',
-                'message' => "Logged out: Your account was signed in on another device. {$limitNote}",
-            ], 401);
+            Http::json(self::buildSessionRevokedPayload($user, $payload), 401);
         }
 
         if ($userModified) {
@@ -1910,6 +1972,9 @@ public const ADMIN_PASSWORD = 'admin@123';
                 'error' => 'Your account has been removed by Admin.',
             ];
         }
+        if (($user['status'] ?? '') === 'suspended') {
+            return self::buildAdminSuspendedPayload();
+        }
         if (self::isUserPlanExpired($user)) {
             return [
                 'success' => false,
@@ -1938,13 +2003,7 @@ public const ADMIN_PASSWORD = 'admin@123';
             return null;
         }
         if (self::isTokenSessionRevoked($user, $payload)) {
-            return [
-                'success' => false,
-                'forceLogout' => true,
-                'loggedOutOtherDevice' => true,
-                'locked' => true,
-                'error' => 'Logged out: Your account was signed in on another device.',
-            ];
+            return self::buildSessionRevokedPayload($user, $payload);
         }
         return null;
     }
@@ -1990,6 +2049,13 @@ public const ADMIN_PASSWORD = 'admin@123';
                     'user' => null,
                 ];
             }
+            if ($checkForcedLogout && ($user['status'] ?? '') === 'suspended') {
+                return [
+                    'forcedLogout' => self::buildAdminSuspendedPayload(),
+                    'flowLocked' => true,
+                    'user' => $user,
+                ];
+            }
             if ($checkForcedLogout && self::isUserPlanExpired($user)) {
                 return [
                     'forcedLogout' => [
@@ -2021,13 +2087,7 @@ public const ADMIN_PASSWORD = 'admin@123';
                     }
                 } elseif (self::isTokenSessionRevoked($user, $payload)) {
                     return [
-                        'forcedLogout' => [
-                            'success' => false,
-                            'forceLogout' => true,
-                            'loggedOutOtherDevice' => true,
-                            'locked' => true,
-                            'error' => 'Logged out: Your account was signed in on another device.',
-                        ],
+                        'forcedLogout' => self::buildSessionRevokedPayload($user, $payload),
                         'flowLocked' => true,
                         'user' => $user,
                     ];

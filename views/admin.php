@@ -5644,7 +5644,11 @@
         const isBad = ev === '1.5' || ev === '1.6' || (Number.isFinite(evNum) && evNum > maxOfficial + 0.001);
         return '<span class="badge ' + (isBad ? 'badge-rose' : 'badge-blue') + '" style="font-size:10px;margin-top:3px;">Ext v' + esc(ev) + '</span>';
       }
-      return '<span class="badge badge-rose" style="font-size:10px;margin-top:3px;">NO EXT</span>';
+      const pulls = Number(row.cookieFetches24h || row.cookieFetches1h || row.suspensionSnapshot?.cookieFetches24h || 0);
+      if (pulls > 0) {
+        return '<span class="badge badge-rose" style="font-size:10px;margin-top:3px;" title="Pulled cookies directly without Chrome Extension connected!">NO EXT (API)</span>';
+      }
+      return '<span class="badge badge-muted" style="font-size:10px;margin-top:3px;" title="Web portal login only — extension not installed or not connected yet (0 cookie pulls)">Web Portal (No Ext)</span>';
     }
 
     function renderRepHarvestersTable() {
@@ -5684,9 +5688,24 @@
         return hay.includes(q);
       });
 
+      // Priority Sort: Confirmed Thieves (0,0 credits first) -> Watchlist (0,0 credits cookie pullers at VERY TOP!) -> Others
+      const prioRank = (x) => {
+        const isConf = (x.verdict === 'THIEF' || x.verdict === 'BOT');
+        const isZeroZero = (Number(x.creditsUsedToday || 0) <= 0 && Number(x.creditsSpentEver || 0) <= 0);
+        const hasPulls = (Number(x.cookieFetches24h || 0) > 0 || Number(x.cookieFetches1h || 0) > 0);
+        if (isConf && isZeroZero) return 4;
+        if (isConf) return 3;
+        if (isZeroZero && hasPulls) return 2;
+        return 1;
+      };
       list = list.slice().sort((a, b) => {
-        if (Number(b.riskScore || 0) !== Number(a.riskScore || 0)) return Number(b.riskScore || 0) - Number(a.riskScore || 0);
-        return Number(b.cookieFetches1h || 0) - Number(a.cookieFetches1h || 0);
+        const pa = prioRank(a), pb = prioRank(b);
+        if (pb !== pa) return pb - pa;
+        const p24a = Number(a.cookieFetches24h || 0), p24b = Number(b.cookieFetches24h || 0);
+        if (p24b !== p24a) return p24b - p24a;
+        const p1a = Number(a.cookieFetches1h || 0), p1b = Number(b.cookieFetches1h || 0);
+        if (p1b !== p1a) return p1b - p1a;
+        return Number(b.riskScore || 0) - Number(a.riskScore || 0);
       });
 
       if (!list.length) {

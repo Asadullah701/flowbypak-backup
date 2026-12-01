@@ -3343,7 +3343,12 @@ final class AdminRoutes
             }
 
             // Soft Watchlist Signals (AMBER only — never falsely branded as Confirmed Thief!)
+            $isZeroCreditWatch = ($neverSpentCredits && $noCreditsToday && (($c1h >= 8 && $flow1hCnt >= 2) || ($c24h >= 15 && $flow24hCnt >= 2) || $c24h >= 25));
             if (!$isNoExtScraper && !$isFastBurstScraper && !$isMassZeroHarvester && !$isShadowGrabber && !$isSeqSweep && !$isBot) {
+                if ($isZeroCreditWatch) {
+                    $score += 55;
+                    $reasons[] = "0 credits (0 today, 0 ever) · pulling cookies ({$c1h}/1h · {$c24h}/24h · {$flow24hCnt} srv)";
+                }
                 if ($isModdedExt) {
                     $score += 45;
                     $reasons[] = "Modified/unofficial ext v{$extVer}";
@@ -3351,10 +3356,6 @@ final class AdminRoutes
                 if ($sharedCnt >= 2) {
                     $score += 35;
                     $reasons[] = "Shared IP ({$sharedCnt} accounts on same IP)";
-                }
-                if ($neverSpentCredits && $flow1hCnt >= 4 && $c1h >= 25) {
-                    $score += 35;
-                    $reasons[] = "0 credits spent ever · {$c1h}/1h across {$flow1hCnt} servers";
                 }
                 if ($ipCnt >= 4) {
                     $score += 30;
@@ -3392,7 +3393,8 @@ final class AdminRoutes
             } elseif ($score >= 25) {
                 $trustGrade = 'C';
                 $verdict = 'SUSPICIOUS';
-                if ($isModdedExt) $verdictLabel = 'Modded Ext';
+                if ($isZeroCreditWatch) $verdictLabel = '0-Credit Watch';
+                elseif ($isModdedExt) $verdictLabel = 'Modded Ext';
                 elseif ($sharedCnt >= 2) $verdictLabel = 'Same IP (' . $sharedCnt . ')';
                 elseif ($isOldUncachedExt && $c1h >= 120) $verdictLabel = 'Old Ext v' . $extVer;
                 else $verdictLabel = 'Watchlist';

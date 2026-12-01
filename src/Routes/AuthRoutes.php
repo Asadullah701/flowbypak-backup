@@ -428,10 +428,7 @@ final class AuthRoutes
         }
 
         if (($user['status'] ?? '') === 'suspended') {
-            Http::json([
-                'error' => 'AccountSuspended',
-                'message' => 'Your account has been suspended. Please contact Flow by Pak support.',
-            ], 403);
+            Http::json(Helpers::buildAdminSuspendedPayload(), 403);
         }
 
         // Enforce Admin "Force Logout All" Login Cooldown Timer (if active)
@@ -1470,7 +1467,7 @@ final class AuthRoutes
         }
 
         if (($user['status'] ?? '') === 'suspended' || !empty($user['isLocked'])) {
-            Http::json(['success' => false, 'error' => 'Suspended', 'message' => 'Your account is suspended. Contact support.'], 403);
+            Http::json(Helpers::buildAdminSuspendedPayload(), 403);
         }
 
         $curPlan = strtolower(trim((string)($user['plan'] ?? 'basic')));
