@@ -3207,6 +3207,26 @@ final class AdminRoutes
         }
         usort($detectedExtensionIds, static fn(array $a, array $b): int => $b['users'] <=> $a['users']);
 
+        // Compute the highest official published Chrome Extension version dynamically from settings
+        // so publishing v2.0, v2.1, v3.0, etc. NEVER falsely flags real users as "Modded Ext"!
+        $officialExtCandidates = ['2.0'];
+        foreach ([
+            $settings['extensions']['flow']['version'] ?? '',
+            $settings['windowsApp']['version'] ?? '',
+            $settings['minExtVersion'] ?? '',
+        ] as $candVer) {
+            $cleanCand = ltrim(trim((string)$candVer), 'vV');
+            if ($cleanCand !== '' && preg_match('/^\d+(?:\.\d+){1,3}$/', $cleanCand)) {
+                $officialExtCandidates[] = $cleanCand;
+            }
+        }
+        $officialExtMaxVer = '2.0';
+        foreach ($officialExtCandidates as $candVer) {
+            if (version_compare($candVer, $officialExtMaxVer, '>')) {
+                $officialExtMaxVer = $candVer;
+            }
+        }
+
         // STRICT HIGH-CONFIDENCE VERDICT ENGINE (ZERO FALSE POSITIVES ON REAL USERS!)
         // Normal users switching servers, browsing, using Nano Banana (0 video credits), or using Urban VPN are NEVER called THIEF!
         // Only UNMISTAKABLE bot/script/mass-scraper behavior is flagged as THIEF.
@@ -3252,7 +3272,8 @@ final class AdminRoutes
             $isDesktop = ($clientType === 'desktop');
             $isBlankExt = (!$isDesktop && ($extVer === '' || $extVer === '0.0'));
             $isOldUncachedExt = (!$isDesktop && !$isBlankExt && version_compare($extVer, '1.7', '<'));
-            $isModdedExt = (!$isDesktop && !$isBlankExt && (preg_match('/^\d+\.\d+\.\d+/', $extVer) || version_compare($extVer, '2.0', '>=')));
+            $isKnownOfficialVer = in_array($extVer, $officialExtCandidates, true);
+            $isModdedExt = (!$isDesktop && !$isBlankExt && !$isKnownOfficialVer && (preg_match('/^\d+\.\d+\.\d+/', $extVer) || version_compare($extVer, $officialExtMaxVer, '>')));
             $ipCnt = count($ipsList);
 
             // Pure Datacenter VPS detection (DO NOT flag normal VPN / Urban VPN users as thieves!)
@@ -3792,6 +3813,7 @@ final class AdminRoutes
             'serverHeatmap' => $serverHeatmap,
             'liveCctvEvents' => $liveCctvEvents,
             'detectedExtensionIds' => $detectedExtensionIds,
+            'officialExtVersion' => $officialExtMaxVer,
             'live' => [
                 'online5m' => count($liveUsers5m),
                 'online15m' => count($liveUsers15m),

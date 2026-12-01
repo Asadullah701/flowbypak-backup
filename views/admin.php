@@ -5639,7 +5639,9 @@
         return '<span class="badge" style="background:rgba(168,85,247,0.18);color:#d8b4fe;border:1px solid rgba(168,85,247,0.45);font-size:10px;margin-top:3px;">Desktop v' + esc(dv) + '</span>';
       }
       if (ev) {
-        const isBad = ev === '1.5' || ev === '1.6' || /^\d+\.\d+\.\d+/.test(ev) || parseFloat(ev) >= 2.0;
+        const maxOfficial = parseFloat(state.reportsData?.officialExtVersion || '2.0') || 2.0;
+        const evNum = parseFloat(ev);
+        const isBad = ev === '1.5' || ev === '1.6' || (Number.isFinite(evNum) && evNum > maxOfficial + 0.001);
         return '<span class="badge ' + (isBad ? 'badge-rose' : 'badge-blue') + '" style="font-size:10px;margin-top:3px;">Ext v' + esc(ev) + '</span>';
       }
       return '<span class="badge badge-rose" style="font-size:10px;margin-top:3px;">NO EXT</span>';
