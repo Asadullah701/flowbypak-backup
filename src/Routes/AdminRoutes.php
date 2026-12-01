@@ -1786,6 +1786,10 @@ final class AdminRoutes
             'strictBearerCookieAuth' => array_key_exists('strictBearerCookieAuth', $body) ? (bool)$body['strictBearerCookieAuth'] : (bool)($cur['strictBearerCookieAuth'] ?? true),
             'singleSlotInlineCookies' => array_key_exists('singleSlotInlineCookies', $body) ? (bool)$body['singleSlotInlineCookies'] : (bool)($cur['singleSlotInlineCookies'] ?? true),
             'blockBlankExtVersion' => array_key_exists('blockBlankExtVersion', $body) ? (bool)$body['blockBlankExtVersion'] : (bool)($cur['blockBlankExtVersion'] ?? false),
+            'enforceOfficialExtIds' => array_key_exists('enforceOfficialExtIds', $body) ? (bool)$body['enforceOfficialExtIds'] : (bool)($cur['enforceOfficialExtIds'] ?? false),
+            'allowedExtensionIds' => array_key_exists('allowedExtensionIds', $body)
+                ? trim(substr((string)$body['allowedExtensionIds'], 0, 500))
+                : trim((string)($cur['allowedExtensionIds'] ?? '')),
             'multiSlotScrapeGuard' => $rawGuard,
             'maxSlotsPerHour' => array_key_exists('maxSlotsPerHour', $body) ? max(2, min(15, (int)$body['maxSlotsPerHour'])) : (int)($cur['maxSlotsPerHour'] ?? 4),
             'maxCookieFetchesPerHour' => array_key_exists('maxCookieFetchesPerHour', $body) ? max(60, min(500, (int)$body['maxCookieFetchesPerHour'])) : (int)($cur['maxCookieFetchesPerHour'] ?? 180),
@@ -3185,7 +3189,23 @@ final class AdminRoutes
             }
         }
 
-        // 4-Algorithm + Server Sweep + Trust Grade Bulletproof Stealth Catcher Engine
+        $extOriginIdCounts = [];
+        foreach ($activityRows as $rowExtScan) {
+            $eoid = strtolower(trim((string)($rowExtScan['ext_origin_id'] ?? '')));
+            $euid = (int)($rowExtScan['user_id'] ?? 0);
+            if ($eoid !== '' && $euid > 0) {
+                $extOriginIdCounts[$eoid][$euid] = true;
+            }
+        }
+        $detectedExtensionIds = [];
+        foreach ($extOriginIdCounts as $eoid => $uMapE) {
+            $detectedExtensionIds[] = ['id' => $eoid, 'users' => count($uMapE)];
+        }
+        usort($detectedExtensionIds, static fn(array $a, array $b): int => $b['users'] <=> $a['users']);
+
+        // STRICT HIGH-CONFIDENCE VERDICT ENGINE (ZERO FALSE POSITIVES ON REAL USERS!)
+        // Normal users switching servers, browsing, using Nano Banana (0 video credits), or using Urban VPN are NEVER called THIEF!
+        // Only UNMISTAKABLE bot/script/mass-scraper behavior is flagged as THIEF.
         $userVerdictMap = [];
         $harvesterSuspects = [];
         $confirmedThievesIds = [];
@@ -3231,243 +3251,137 @@ final class AdminRoutes
             $isModdedExt = (!$isDesktop && !$isBlankExt && preg_match('/^\d+\.\d+\.\d+/', $extVer));
             $ipCnt = count($ipsList);
 
-            // Network / VPS / Proxy detection from GeoIP
+            // Pure Datacenter VPS detection (DO NOT flag normal VPN / Urban VPN users as thieves!)
             $isVpsIp = false;
             $isProxyIp = false;
             foreach ($ipsList as $uIp) {
                 $g = $ipCountryMap[$uIp] ?? null;
                 if (is_array($g)) {
-                    if (!empty($g['isHosting'])) $isVpsIp = true;
+                    if (!empty($g['isHosting']) && empty($g['isProxy'])) $isVpsIp = true;
                     if (!empty($g['isProxy'])) $isProxyIp = true;
                 }
             }
-            $isVpsOrProxy = $isVpsIp || $isProxyIp;
+            $isVpsOrProxy = $isVpsIp;
 
             $score = 0;
             $reasons = [];
             $verdict = 'NORMAL';
-            $verdictLabel = 'NORMAL USER';
+            $verdictLabel = 'Normal';
 
-            // IDLE REAL USER PROTECTION:
-            // User logged in & left browser open (1 server, <=3 pulls all day, no rapid burst, no shadow regrab, residential IP)
-            // -> NEVER flagged as thief even when creditsUsed = 0!
-            $isIdleSafeUser = ($flow24hCnt <= 1 && $c1h <= 2 && $c24h <= 3 && $rapidBurst === 0 && $shadowCnt === 0 && !$isBlankExt && $sharedCnt <= 1 && $ipCnt <= 1 && $cookieDaysCnt <= 1);
-
-            $isSingleServerPolling = ($flow24hCnt <= 2 && $ipCnt <= 1 && $sharedCnt <= 1);
             $noCreditsToday = ($creditsUsed <= 0);
             $neverSpentCredits = ($creditsSpentEver <= 0 && $uCredTot > 0);
-
-            // ALGO 1: Slow Stealth Scraper (10-20/hr!) — fresh 200 OK pulls across 3+ servers with 0 ETag 304 cache & 0 /user/projects & 0 credits
-            $isStealthSlowThief = !$isIdleSafeUser && $noCreditsToday && $etag304Hits === 0 && $projectsHits === 0 && (
-                ($c1h >= 8 && $flow1hCnt >= 3)
-                || ($c24h >= 12 && $flow24hCnt >= 3 && $neverSpentCredits)
-                || ($c1h >= 15 && $flow1hCnt >= 2 && $neverSpentCredits)
-            );
-
-            // ALGO 2: Multi-Day 0-Credit Repeat Puller (returns 2+ separate days pulling cookies, NEVER generated once!)
-            $isMultiDayZeroThief = !$isIdleSafeUser && $cookieDaysCnt >= 2 && $neverSpentCredits && $c24h >= 4;
-
-            // ALGO 3: Admin Cookie-Upload Shadow Grabber (re-grabs 3+ newly uploaded servers within 15m of admin upload!)
-            $isShadowGrabber = ($shadowCnt >= 3 && $noCreditsToday);
-
-            // ALGO 4: VPS / RDP / Proxy Cookie Harvester (datacenter/proxy IP pulling cookies with 0 credits — even slow 8-20/hr!)
-            $isVpsThief = !$isIdleSafeUser && $isVpsOrProxy && $noCreditsToday && ($c1h >= 8 || $flow1hCnt >= 3 || $c24h >= 15);
-
-            // ALGO 5: Sequential Server Sweep (#1 -> #2 -> #3 -> #4 in order with 0 credits generated in between!)
             $swInfo = $userSweepMap[$uid] ?? ['maxZeroCreditServers' => 0, 'maxSeqSteps' => 0, 'isSequentialSweep' => false];
-            $isSeqSweep = !$isIdleSafeUser && !empty($swInfo['isSequentialSweep']);
+            $isSeqSweep = !empty($swInfo['isSequentialSweep']) && $neverSpentCredits && $c1h >= 12;
             $maxZeroStreak = (int)($swInfo['maxZeroCreditServers'] ?? 0);
 
-            // ALGO 6: /24 Subnet Rotating-Proxy Cluster (3+ accounts on same /24 subnet pulling cookies with 0 credits)
-            $subnetShared = (int)($userSubnetSharedMax[$uid] ?? 1);
-            $isSubnetFarm = ($subnetShared >= 3 && $noCreditsToday && ($c1h >= 6 || $flow1hCnt >= 2));
+            // HIGH-CONFIDENCE THIEF SIGNALS ONLY (zero false positives on real customers!):
+            // 1) No-Ext API Script: direct API pulls without Chrome Extension or Desktop App
+            $isNoExtScraper = ($isBlankExt && ($c1h >= 10 || $flow1hCnt >= 3 || $c5m >= 5));
+            // 2) Fast Bot Burst: hitting different Flow servers within <=8 seconds 5+ times, OR 20+ pulls in 5m across 5+ servers
+            $isFastBurstScraper = ($rapidBurst >= 5) || ($c5m >= 20 && $flow1hCnt >= 5);
+            // 3) Mass 0-Credit Lifetime Harvester: NEVER spent a single credit EVER AND pulling 6+ Flow servers with >=60 pulls/1h
+            $isMassZeroHarvester = ($neverSpentCredits && $flow1hCnt >= 6 && $c1h >= 60);
+            // 4) Admin Upload Shadow Grabber: re-grabbed 4+ freshly updated servers within 15m of admin upload with 0 lifetime credits
+            $isShadowGrabber = ($shadowCnt >= 4 && $neverSpentCredits);
+            // 5) Multi-Server Bot Flood: >=200 pulls/1h across >=4 servers
+            $isBot = ($c1h >= 200 && ($flow1hCnt >= 4 || $isBlankExt));
 
-            // Efficiency ratio: real heavy users spend many credits per cookie pull; thieves spend ~0!
-            $creditsPerPull = ($c24h > 0) ? round($creditsUsed / $c24h, 1) : ($creditsUsed > 0 ? 99.0 : 0.0);
-            $isCamouflageThief = ($creditsUsed > 0 && $creditsUsed <= 40 && $flow1hCnt >= 5 && $c1h >= 30 && $creditsPerPull < 1.0);
-
-            // Classic Zero-Credit / Fast Burst / No-Ext / Bot rules
-            $isZeroCreditThief = !$isIdleSafeUser && $noCreditsToday && (
-                ($flow1hCnt >= 3 && $c1h >= 15)
-                || ($flow1hCnt >= 4 && $c24h >= 15)
-                || ($c1h >= 40 && ($flow1hCnt >= 2 || $neverSpentCredits))
-                || ($c24h >= 80 && $neverSpentCredits)
-            );
-            $isZeroCreditWatch = !$isIdleSafeUser && !$isZeroCreditThief && !$isStealthSlowThief && !$isMultiDayZeroThief && !$isShadowGrabber && !$isVpsThief && $noCreditsToday && (
-                ($c1h >= 8 && $flow1hCnt >= 2)
-                || ($c24h >= 18 && $neverSpentCredits && $flow24hCnt >= 2)
-                || ($c5m >= 5 && $flow1hCnt >= 2)
-            );
-            $isZeroCreditPuller = $isZeroCreditThief || $isZeroCreditWatch || $isStealthSlowThief || $isMultiDayZeroThief || $isShadowGrabber || $isVpsThief;
+            // Track pure 0-credit heavy pullers (for Watchlist / Filter only — NOT auto-Thief unless proven above!)
+            $isZeroCreditPuller = $isMassZeroHarvester || $isShadowGrabber || ($neverSpentCredits && $flow1hCnt >= 4 && $c1h >= 25);
             if ($isZeroCreditPuller) {
                 $zeroCreditPullersIds[$uid] = true;
             }
 
-            $isFastBurstScraper = ($rapidBurst >= 4) || ($c5m >= 15 && $flow1hCnt >= 4);
-            $isNoExtScraper = ($isBlankExt && ($c1h >= 10 || $flow1hCnt >= 3 || $c5m >= 5));
-            $isBot = ($c1h >= 200 && ($flow1hCnt >= 3 || $isBlankExt || $ipCnt >= 2));
-
+            if ($isNoExtScraper) {
+                $score += 95;
+                $reasons[] = "No-Extension API script ({$c1h} pulls/1h · {$flow1hCnt} servers)";
+            }
+            if ($isFastBurstScraper) {
+                $score += 92;
+                $reasons[] = "Bot speed burst ({$c5m}/5m · {$rapidBurst} rapid <8s switches)";
+            }
             if ($isShadowGrabber) {
                 $score += 95;
-                $reasons[] = "Shadow Grabber: re-pulled {$shadowCnt} servers within 15m of admin cookie upload (#" . implode(', #', $shadowList) . ')';
+                $reasons[] = "Shadow Grabber: re-pulled {$shadowCnt} servers right after admin upload (0 credits ever)";
+            }
+            if ($isMassZeroHarvester) {
+                $score += 90;
+                $reasons[] = "Mass 0-credit harvester ({$c1h}/1h across {$flow1hCnt} servers · 0 credits spent ever)";
             }
             if ($isSeqSweep) {
-                $score += 92;
-                $reasons[] = "Sequential Server Sweep ({$maxZeroStreak} servers in order with 0 credits generated)";
-            }
-            if ($isCamouflageThief) {
-                $score += 75;
-                $reasons[] = "Low credit camouflage ({$creditsUsed} cr vs {$c1h} pulls across {$flow1hCnt} servers)";
-            }
-            if ($isSubnetFarm) {
-                $score += 40;
-                $reasons[] = "Same /24 proxy subnet shared by {$subnetShared} accounts";
-            }
-            if ($isStealthSlowThief) {
-                $score += 90;
-                $reasons[] = "Stealth scraper ({$c1h}/1h · {$c24h}/24h): 0 ETag cache, 0 Flow projects, 0 credits across " . max($flow1hCnt, $flow24hCnt) . " servers";
-            }
-            if ($isMultiDayZeroThief) {
-                $score += 90;
-                $reasons[] = "Multi-day 0-credit puller ({$cookieDaysCnt} days pulling cookies, 0 credits spent ever)";
-            }
-            if ($isVpsThief) {
                 $score += 85;
-                $reasons[] = ($isVpsIp ? 'VPS/RDP Datacenter IP' : 'Proxy/VPN IP') . " pulling cookies with 0 credits ({$c1h}/1h · {$c24h}/24h)";
-            } elseif ($isVpsOrProxy && $c24h >= 4) {
-                $score += 20;
-                $reasons[] = ($isVpsIp ? 'VPS/RDP IP' : 'Proxy/VPN IP');
+                $reasons[] = "Sequential sweep ({$maxZeroStreak} servers in order · 0 credits ever)";
             }
-
-            if ($isZeroCreditThief && !$isStealthSlowThief && !$isMultiDayZeroThief) {
-                $score += 90;
-                $reasons[] = "0 credits used" . ($neverSpentCredits ? ' (never generated!)' : ' today') . " · pulled {$c1h}/1h ({$c24h}/24h) across " . max($flow1hCnt, $flow24hCnt) . " server(s)";
-            } elseif ($isZeroCreditWatch) {
-                $score += 45;
-                $reasons[] = "0 credits used" . ($neverSpentCredits ? ' ever' : ' today') . " · {$c1h}/1h ({$c24h}/24h) cookie pulls";
-            }
-
-            if ($isFastBurstScraper) {
-                $score += 90;
-                $reasons[] = "Fast burst: {$c5m} pulls/5m · {$rapidBurst} rapid (<8s) across {$flow1hCnt} server(s)";
-            } elseif ($c5m >= 8 && $flow1hCnt >= 3) {
-                $score += 35;
-                $reasons[] = "Rapid 5m activity: {$c5m} pulls/5m across {$flow1hCnt} servers";
-            }
-
-            if ($isNoExtScraper) {
-                $score += 85;
-                $reasons[] = "No-ext API script ({$c5m}/5m · {$c1h}/1h · {$flow1hCnt} server(s))";
-            }
-
             if ($isBot) {
-                $score += 80;
-                $reasons[] = "Multi-server bot flood ({$c1h}/1h across {$flow1hCnt} servers)";
-            } elseif ($c1h >= 180 && $isSingleServerPolling) {
-                $score += 25;
-                $reasons[] = $isOldUncachedExt
-                    ? "Old ext v{$extVer} polling 1 server ({$c1h}/1h · {$c24h}/24h) — needs update"
-                    : "High single-server polling ({$c1h}/1h · {$c24h}/24h) — multi-tab/cache loop";
-            } elseif ($c24h >= 200) {
-                $score += 25;
-                $reasons[] = "High 24h volume ({$c24h}/24h · {$c1h}/1h" . ($creditsUsed > 0 ? " · {$creditsUsed} cr used" : ' · 0 cr used') . ')';
+                $score += 90;
+                $reasons[] = "Bot flood ({$c1h}/1h across {$flow1hCnt} servers)";
             }
 
-            if ($isModdedExt) {
-                $score += 30;
-                $reasons[] = "Unofficial/modified ext v{$extVer}";
-            }
-
-            if ($sharedCnt >= 2) {
-                $score += 30;
-                $reasons[] = "Same IP shared by {$sharedCnt} accounts";
-            }
-
-            if ($ipCnt >= 3) {
-                $score += 25;
-                $reasons[] = "Switched {$ipCnt} IPs today";
+            // Soft Watchlist Signals (AMBER only — never falsely branded as Confirmed Thief!)
+            if (!$isNoExtScraper && !$isFastBurstScraper && !$isMassZeroHarvester && !$isShadowGrabber && !$isSeqSweep && !$isBot) {
+                if ($isModdedExt) {
+                    $score += 45;
+                    $reasons[] = "Modified/unofficial ext v{$extVer}";
+                }
+                if ($sharedCnt >= 2) {
+                    $score += 35;
+                    $reasons[] = "Shared IP ({$sharedCnt} accounts on same IP)";
+                }
+                if ($neverSpentCredits && $flow1hCnt >= 4 && $c1h >= 25) {
+                    $score += 35;
+                    $reasons[] = "0 credits spent ever · {$c1h}/1h across {$flow1hCnt} servers";
+                }
+                if ($ipCnt >= 4) {
+                    $score += 30;
+                    $reasons[] = "Switched {$ipCnt} IPs today";
+                }
+                if ($isOldUncachedExt && $c1h >= 120) {
+                    $score += 25;
+                    $reasons[] = "Old ext v{$extVer} ({$c1h}/1h) — needs update";
+                }
+                if ($isVpsIp && $neverSpentCredits && $c1h >= 20) {
+                    $score += 30;
+                    $reasons[] = "Datacenter VPS IP ({$c1h}/1h · 0 credits ever)";
+                }
             }
 
             $score = min(100, $score);
-            $isThief = $isShadowGrabber || $isSeqSweep || $isCamouflageThief || $isStealthSlowThief || $isMultiDayZeroThief || $isVpsThief || $isZeroCreditThief || $isFastBurstScraper || $isNoExtScraper;
-            if ($isShadowGrabber || $isSeqSweep || $isStealthSlowThief || $isMultiDayZeroThief || $isVpsThief) {
+            $isThief = $isNoExtScraper || $isFastBurstScraper || $isMassZeroHarvester || $isShadowGrabber || $isSeqSweep;
+            if ($isShadowGrabber || $isSeqSweep || $isMassZeroHarvester) {
                 $stealthThievesIds[$uid] = true;
             }
 
-            // Compute crystal-clear Trust Grade: A+ (Trusted), B (Normal/Idle), C (Watch), D (High Risk), F (Confirmed Thief)
-            if ($isThief || $isBot || $score >= 80) {
+            if ($isThief || $isBot) {
                 $trustGrade = 'F';
-            } elseif ($score >= 45) {
-                $trustGrade = 'D';
-            } elseif ($score >= 20) {
-                $trustGrade = 'C';
-            } elseif ($creditsUsed >= 40 || $creditsSpentEver >= 200 || ($isDesktop && $score === 0)) {
-                $trustGrade = 'A+';
-            } else {
-                $trustGrade = 'B';
-            }
-
-            if ($isThief) {
-                $verdict = 'THIEF';
-                $verdictLabel = $isShadowGrabber
-                    ? 'SHADOW GRABBER'
-                    : ($isSeqSweep
-                        ? 'SERVER SWEEP'
-                        : ($isStealthSlowThief
-                            ? 'STEALTH THIEF'
-                            : ($isMultiDayZeroThief
-                                ? 'MULTI-DAY 0-CR'
-                                : ($isVpsThief
-                                    ? 'VPS COOKIE THIEF'
-                                    : ($isCamouflageThief
-                                        ? 'CAMOUFLAGE THIEF'
-                                        : ($isZeroCreditThief
-                                            ? '0-CREDIT THIEF'
-                                            : ($isFastBurstScraper ? 'FAST BURST THIEF' : 'API SCRIPT THIEF')))))));
-                $confirmedThievesIds[$uid] = true;
-            } elseif ($isBot) {
-                $verdict = 'BOT';
-                $verdictLabel = 'BOT FLOOD';
+                $verdict = $isThief ? 'THIEF' : 'BOT';
+                $verdictLabel = $isNoExtScraper
+                    ? 'No-Ext Script'
+                    : ($isFastBurstScraper
+                        ? 'Fast Bot'
+                        : ($isShadowGrabber
+                            ? 'Shadow Grabber'
+                            : ($isMassZeroHarvester
+                                ? '0-Credit Thief'
+                                : ($isSeqSweep ? 'Server Sweep' : 'Bot Flood'))));
                 $confirmedThievesIds[$uid] = true;
             } elseif ($score >= 25) {
+                $trustGrade = 'C';
                 $verdict = 'SUSPICIOUS';
-                if ($isZeroCreditWatch) {
-                    $verdictLabel = '0-CREDIT WATCH';
-                } elseif ($c5m >= 8 && $flow1hCnt >= 3) {
-                    $verdictLabel = 'FAST BURST (5m)';
-                } elseif ($c1h >= 180 && $isSingleServerPolling) {
-                    $verdictLabel = $isOldUncachedExt ? ('OLD EXT v' . $extVer) : 'HIGH POLL (1 SLOT)';
-                } elseif ($c24h >= 200 && $isOldUncachedExt) {
-                    $verdictLabel = 'OLD EXT (' . $c24h . '/24h)';
-                } elseif ($c24h >= 200) {
-                    $verdictLabel = 'HIGH VOL (' . $c24h . '/24h)';
-                } elseif ($isModdedExt) {
-                    $verdictLabel = 'MODIFIED EXT';
-                } elseif ($sharedCnt >= 2) {
-                    $verdictLabel = 'SAME IP (' . $sharedCnt . ')';
-                } elseif ($ipCnt >= 3) {
-                    $verdictLabel = 'MULTI-IP (' . $ipCnt . ')';
-                } else {
-                    $verdictLabel = 'WATCHLIST';
-                }
+                if ($isModdedExt) $verdictLabel = 'Modded Ext';
+                elseif ($sharedCnt >= 2) $verdictLabel = 'Same IP (' . $sharedCnt . ')';
+                elseif ($isOldUncachedExt && $c1h >= 120) $verdictLabel = 'Old Ext v' . $extVer;
+                else $verdictLabel = 'Watchlist';
                 $suspiciousIds[$uid] = true;
             } else {
+                $trustGrade = ($creditsUsed > 0 || $creditsSpentEver >= 100 || $isDesktop) ? 'A+' : 'B';
                 $verdict = 'NORMAL';
-                $verdictLabel = $isIdleSafeUser && $noCreditsToday
-                    ? ($isDesktop ? 'DESKTOP (IDLE)' : 'IDLE (SAFE)')
-                    : ($isDesktop
-                        ? 'DESKTOP USER'
-                        : ($slotsCnt >= 3 ? 'NORMAL (SWITCHED)' : ($isOldUncachedExt ? ('NORMAL (OLD v' . $extVer . ')') : 'NORMAL USER')));
+                $verdictLabel = $isDesktop ? 'Desktop' : 'Normal';
             }
 
-            $platDesc = $isDesktop ? ('Desktop v' . ($desktopVer ?: '1.0')) : ($extVer !== '' ? "ext v{$extVer}" : 'no ext');
+            $platDesc = $isDesktop ? ('Desktop v' . ($desktopVer ?: '1.0')) : ($extVer !== '' ? "Ext v{$extVer}" : 'Web');
             $primaryReason = !empty($reasons)
-                ? implode(' · ', array_slice($reasons, 0, 2))
-                : ($isIdleSafeUser && $noCreditsToday
-                    ? "Logged in & idle (1 server · {$platDesc})"
-                    : ($slotsCnt <= 1
-                        ? "Active on 1 server · {$platDesc}"
-                        : "Normal server switch ({$slotsCnt} today) · {$platDesc}"));
+                ? $reasons[0]
+                : ($creditsUsed > 0 ? "{$creditsUsed} cr used today · {$platDesc}" : $platDesc);
 
             $uSnap = ($uObjFull && is_array($uObjFull['suspensionSnapshot'] ?? null)) ? $uObjFull['suspensionSnapshot'] : null;
             $isSuspRow = ($agg['status'] === 'suspended');
@@ -3481,7 +3395,7 @@ final class AdminRoutes
                 'reasons' => $reasons,
                 'suspensionSnapshot' => $uSnap,
                 'isZeroCreditPuller' => $isZeroCreditPuller,
-                'isIdleSafe' => $isIdleSafeUser,
+                'isIdleSafe' => ($flow24hCnt <= 1 && $c1h <= 2),
                 'isVpsOrProxy' => $isVpsOrProxy,
                 'etag304Hits' => $etag304Hits,
                 'projectsHits' => $projectsHits,
@@ -3500,7 +3414,7 @@ final class AdminRoutes
                     'status' => $agg['status'],
                     'isSuspended' => $isSuspRow,
                     'isZeroCreditPuller' => $isZeroCreditPuller,
-                    'isIdleSafe' => $isIdleSafeUser,
+                    'isIdleSafe' => ($flow24hCnt <= 1 && $c1h <= 2),
                     'isVpsOrProxy' => $isVpsOrProxy,
                     'trustGrade' => $trustGrade,
                     'etag304Hits' => $etag304Hits,
@@ -3873,6 +3787,7 @@ final class AdminRoutes
             'forceLogoutCooldown' => $cooldownOut,
             'serverHeatmap' => $serverHeatmap,
             'liveCctvEvents' => $liveCctvEvents,
+            'detectedExtensionIds' => $detectedExtensionIds,
             'live' => [
                 'online5m' => count($liveUsers5m),
                 'online15m' => count($liveUsers15m),

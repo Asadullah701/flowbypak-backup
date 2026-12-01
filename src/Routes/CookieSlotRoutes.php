@@ -543,6 +543,46 @@ final class CookieSlotRoutes
                 ], 403);
             }
         }
+        // Official Chrome Extension ID Whitelist Lock:
+        // Blocks ANY modified/unpacked copy of PakFlow OR any third-party extension (since Chrome assigns a different Origin ID!).
+        if (!empty($policy['enforceOfficialExtIds'])) {
+            $platNow = Helpers::detectClientPlatform($extVerNow);
+            $isOfficialDesktop = ($platNow['clientType'] === 'desktop') && (stripos(Http::header('user-agent'), 'PakFlowDesktop/') !== false);
+            if (!$isOfficialDesktop) {
+                $allowedRaw = $policy['allowedExtensionIds'] ?? '';
+                $allowedIds = is_array($allowedRaw)
+                    ? $allowedRaw
+                    : (preg_split('/[\s,;]+/', (string)$allowedRaw, -1, PREG_SPLIT_NO_EMPTY) ?: []);
+                $allowedSet = [];
+                foreach ($allowedIds as $aid) {
+                    $cleanAid = strtolower(trim((string)$aid));
+                    if (preg_match('/^[a-p]{32}$/', $cleanAid)) {
+                        $allowedSet[$cleanAid] = true;
+                    }
+                }
+                if (!empty($allowedSet)) {
+                    $originExtId = Helpers::getChromeExtensionOriginId();
+                    if ($originExtId === '' || !isset($allowedSet[$originExtId])) {
+                        Helpers::recordUserActivityEvent(
+                            (int)$user['id'],
+                            'UNOFFICIAL_EXT',
+                            'Blocked unofficial/modified extension' . ($originExtId !== '' ? " (ID: {$originExtId})" : ' (missing Chrome Origin)'),
+                            ['slotNumber' => $slotNumber]
+                        );
+                        Http::json([
+                            'success' => false,
+                            'flowLocked' => true,
+                            'unofficialExtension' => true,
+                            'cookieCount' => 0,
+                            'cookies' => [],
+                            'data' => [],
+                            'error' => 'UnofficialExtension',
+                            'message' => 'Only the official PakFlow Chrome Web Store Extension or PakFlow Desktop App is allowed. Modified or third-party extensions are blocked.',
+                        ], 403);
+                    }
+                }
+            }
+        }
         if (($policy['multiSlotScrapeGuard'] ?? 'alert') !== 'throttle') {
             return;
         }

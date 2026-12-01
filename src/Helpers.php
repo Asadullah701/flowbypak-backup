@@ -247,6 +247,7 @@ public const ADMIN_PASSWORD = 'admin@123';
                     projects_hits INT NOT NULL DEFAULT 0,
                     shadow_regrab_json VARCHAR(255) NOT NULL DEFAULT "[]",
                     cookie_days_json VARCHAR(512) NOT NULL DEFAULT "[]",
+                    ext_origin_id VARCHAR(64) NOT NULL DEFAULT "",
                     endpoint_last VARCHAR(64) NOT NULL DEFAULT "",
                     INDEX idx_last_seen (last_seen_at),
                     INDEX idx_ip_last_seen (ip, last_seen_at),
@@ -282,6 +283,7 @@ public const ADMIN_PASSWORD = 'admin@123';
                 'projects_hits INT NOT NULL DEFAULT 0',
                 'shadow_regrab_json VARCHAR(255) NOT NULL DEFAULT "[]"',
                 'cookie_days_json VARCHAR(512) NOT NULL DEFAULT "[]"',
+                'ext_origin_id VARCHAR(64) NOT NULL DEFAULT ""',
             ];
             $existingCols = [];
             try {
@@ -301,6 +303,15 @@ public const ADMIN_PASSWORD = 'admin@123';
         } catch (\Throwable $e) {
             // Non-fatal: never block user traffic if telemetry table init fails
         }
+    }
+
+    public static function getChromeExtensionOriginId(): string
+    {
+        $origin = trim(Http::header('origin'));
+        if (preg_match('#^chrome-extension://([a-p]{32})$#i', $origin, $m)) {
+            return strtolower($m[1]);
+        }
+        return '';
     }
 
     public static function detectClientPlatform(string $extVer = ''): array
@@ -578,6 +589,7 @@ public const ADMIN_PASSWORD = 'admin@123';
         $platformInfo = self::detectClientPlatform($extVer);
         $clientType = $platformInfo['clientType'];
         $desktopVer = $platformInfo['desktopVersion'];
+        $extOriginId = self::getChromeExtensionOriginId();
         $deviceId = trim((string)($opts['deviceId'] ?? Http::header('x-device-id') ?: ($user['activeDeviceId'] ?? '')));
         $deviceId = substr($deviceId, 0, 120);
         $email = substr((string)($user['email'] ?? ''), 0, 255);
@@ -772,6 +784,7 @@ public const ADMIN_PASSWORD = 'admin@123';
                     : ($prevClientType !== '' ? $prevClientType : $clientType);
                 $finalDeskVer = $desktopVer !== '' ? $desktopVer : ($finalClientType === 'desktop' ? $prevDeskVer : '');
                 $finalDevId = $deviceId !== '' ? $deviceId : (is_array($existing) ? (string)($existing['device_id'] ?? '') : '');
+                $finalExtOriginId = $extOriginId !== '' ? $extOriginId : (is_array($existing) ? (string)($existing['ext_origin_id'] ?? '') : '');
                 $slotsJson = json_encode($slotsHit, JSON_UNESCAPED_SLASHES) ?: '[]';
                 $slots1hJson = json_encode($slotsHit1h, JSON_UNESCAPED_SLASHES) ?: '[]';
                 $shadowJson = json_encode($shadowRegrab, JSON_UNESCAPED_SLASHES) ?: '[]';
@@ -785,8 +798,8 @@ public const ADMIN_PASSWORD = 'admin@123';
                         cookie_fetches_5m, cookie_5m_window_start, last_cookie_fetch_at, last_cookie_slot, rapid_burst_hits,
                         cookie_fetches_1h, cookie_window_start, cookie_fetches_24h,
                         slots_hit_json, slots_hit_1h_json, credits_used_today,
-                        etag_304_hits, projects_hits, shadow_regrab_json, cookie_days_json, endpoint_last
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        etag_304_hits, projects_hits, shadow_regrab_json, cookie_days_json, ext_origin_id, endpoint_last
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     ON DUPLICATE KEY UPDATE
                         email = VALUES(email), plan = VALUES(plan),
                         reseller_id = VALUES(reseller_id), reseller_name = VALUES(reseller_name),
@@ -803,6 +816,7 @@ public const ADMIN_PASSWORD = 'admin@123';
                         credits_used_today = VALUES(credits_used_today),
                         etag_304_hits = VALUES(etag_304_hits), projects_hits = VALUES(projects_hits),
                         shadow_regrab_json = VALUES(shadow_regrab_json), cookie_days_json = VALUES(cookie_days_json),
+                        ext_origin_id = VALUES(ext_origin_id),
                         endpoint_last = VALUES(endpoint_last)'
                 );
                 $up->execute([
@@ -812,7 +826,7 @@ public const ADMIN_PASSWORD = 'admin@123';
                     $cookie5m, $win5mStart, $lastFetchAt, $lastSlot, $rapidBurst,
                     $cookie1h, $windowStart, $cookie24h,
                     $slotsJson, $slots1hJson, $creditsToday,
-                    $etag304Hits, $projectsHits, $shadowJson, $cookieDaysJson, $endpoint,
+                    $etag304Hits, $projectsHits, $shadowJson, $cookieDaysJson, $finalExtOriginId, $endpoint,
                 ]);
 
                 if (mt_rand(1, 250) === 1) {
