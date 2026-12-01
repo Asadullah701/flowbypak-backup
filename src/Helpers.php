@@ -430,6 +430,129 @@ public const ADMIN_PASSWORD = 'admin@123';
         return array_slice($rows, 0, $limit);
     }
 
+    public static function readGlobalActivityEvents(int $limit = 80, int $sinceTs = 0): array
+    {
+        $limit = max(1, min(150, $limit));
+        $cutoff = $sinceTs > 0 ? $sinceTs : (time() - 24 * 3600);
+        if (Database::isEnabled()) {
+            try {
+                self::ensureLiveActivityTable();
+                $pdo = Database::pdo();
+                $st = $pdo->prepare(
+                    'SELECT id, user_id, event_type, detail, ip, ext_version, client_type, slot_number, created_at
+                     FROM user_activity_events
+                     WHERE created_at >= ?
+                     ORDER BY created_at DESC, id DESC
+                     LIMIT ' . (int)$limit
+                );
+                $st->execute([$cutoff]);
+                return $st->fetchAll(\PDO::FETCH_ASSOC) ?: [];
+            } catch (\Throwable $_e) {
+                return [];
+            }
+        }
+        $file = self::userEventsFile();
+        $list = is_file($file) ? (json_decode((string)@file_get_contents($file), true) ?: []) : [];
+        if (!is_array($list)) {
+            return [];
+        }
+        $rows = array_values(array_filter($list, static fn($r): bool => is_array($r) && (int)($r['created_at'] ?? 0) >= $cutoff));
+        usort($rows, static fn($a, $b): int => ((int)($b['created_at'] ?? 0)) <=> ((int)($a['created_at'] ?? 0)));
+        return array_slice($rows, 0, $limit);
+    }
+
+    /**
+     * Analyzes recent forensic events to detect:
+     * 1) Sequential Server Sweeps (#1 -> #2 -> #3 -> #4 with 0 credits generated in between)
+     * 2) Longest zero-credit distinct server streak per user
+     * 3) Real-time per-server heatmap (pulls & unique users per server in last 1h)
+     */
+    public static function analyzeRecentSweepAndHeatmap(int $now = 0): array
+    {
+        $now = $now > 0 ? $now : time();
+        $since6h = $now - 6 * 3600;
+        $since1h = $now - 3600;
+        $events = self::readGlobalActivityEvents(1200, $since6h);
+        // Process chronologically (oldest -> newest)
+        $events = array_reverse($events);
+
+        $byUser = [];
+        $heatmap = [];
+        for ($s = 1; $s <= 15; $s++) {
+            $heatmap[$s] = ['slot' => $s, 'pulls1h' => 0, 'users1h' => []];
+        }
+
+        foreach ($events as $ev) {
+            $uid = (int)($ev['user_id'] ?? 0);
+            $type = strtoupper((string)($ev['event_type'] ?? ''));
+            $slot = (int)($ev['slot_number'] ?? 0);
+            $ts = (int)($ev['created_at'] ?? 0);
+            if ($uid <= 0) continue;
+
+            if (($type === 'COOKIE_PULL' || $type === 'SHADOW_REGRAB') && $slot >= 1 && $slot <= 15 && $ts >= $since1h) {
+                $heatmap[$slot]['pulls1h']++;
+                $heatmap[$slot]['users1h'][$uid] = true;
+            }
+
+            if (!isset($byUser[$uid])) {
+                $byUser[$uid] = [
+                    'curDistinct' => [],
+                    'maxZeroCreditServers' => 0,
+                    'prevSlot' => 0,
+                    'seqSteps' => 0,
+                    'maxSeqSteps' => 0,
+                    'lastSeqOrder' => [],
+                ];
+            }
+            if ($type === 'CREDITS_USED') {
+                // Real video/image generated -> resets zero-credit sweep streak!
+                $byUser[$uid]['curDistinct'] = [];
+                $byUser[$uid]['prevSlot'] = 0;
+                $byUser[$uid]['seqSteps'] = 0;
+            } elseif (($type === 'COOKIE_PULL' || $type === 'SHADOW_REGRAB') && $slot >= 1 && $slot <= 10) {
+                $byUser[$uid]['curDistinct'][$slot] = true;
+                $cntD = count($byUser[$uid]['curDistinct']);
+                if ($cntD > $byUser[$uid]['maxZeroCreditServers']) {
+                    $byUser[$uid]['maxZeroCreditServers'] = $cntD;
+                }
+                $prev = (int)$byUser[$uid]['prevSlot'];
+                if ($prev > 0 && abs($slot - $prev) === 1) {
+                    $byUser[$uid]['seqSteps']++;
+                    if ($byUser[$uid]['seqSteps'] > $byUser[$uid]['maxSeqSteps']) {
+                        $byUser[$uid]['maxSeqSteps'] = $byUser[$uid]['seqSteps'];
+                    }
+                } elseif ($prev !== $slot) {
+                    $byUser[$uid]['seqSteps'] = 0;
+                }
+                $byUser[$uid]['prevSlot'] = $slot;
+                if (count($byUser[$uid]['lastSeqOrder']) < 12) {
+                    $byUser[$uid]['lastSeqOrder'][] = $slot;
+                }
+            }
+        }
+
+        $userPatterns = [];
+        foreach ($byUser as $uid => $st) {
+            $userPatterns[$uid] = [
+                'maxZeroCreditServers' => (int)$st['maxZeroCreditServers'],
+                'maxSeqSteps' => (int)$st['maxSeqSteps'],
+                'isSequentialSweep' => ((int)$st['maxSeqSteps'] >= 3 && (int)$st['maxZeroCreditServers'] >= 4),
+            ];
+        }
+        $heatmapOut = [];
+        foreach ($heatmap as $s => $h) {
+            $heatmapOut[] = [
+                'slot' => $s,
+                'pulls1h' => (int)$h['pulls1h'],
+                'uniqueUsers1h' => count($h['users1h']),
+            ];
+        }
+        return [
+            'userPatterns' => $userPatterns,
+            'serverHeatmap' => $heatmapOut,
+        ];
+    }
+
     public static function recordLiveActivity(array $user, array $opts = []): array
     {
         $uid = (int)($user['id'] ?? 0);

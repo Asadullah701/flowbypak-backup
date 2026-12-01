@@ -53,6 +53,11 @@ final class AdminRoutes
             self::adminReportsClearLogoutCooldown();
             return true;
         }
+        if ($method === 'POST' && $path === '/admin/reports/bulk-suspend') {
+            Helpers::requireAdmin();
+            self::adminReportsBulkSuspend();
+            return true;
+        }
         if ($method === 'GET' && preg_match('#^/admin/reports/user-inspector/(\d+)$#', $path, $m)) {
             Helpers::requireAdmin();
             self::adminReportsUserInspector((int)$m[1]);
@@ -3152,7 +3157,35 @@ final class AdminRoutes
         $ipCountryMap = Helpers::resolveIpCountries($preGeoIps);
         $defaultCountry = Helpers::formatCountryMeta('');
 
-        // 4-Algorithm Bulletproof Stealth Catcher Engine (Catches even 10-20/hr slow thieves; NEVER flags idle real users!)
+        // Sequential Server Sweep (#1->#2->#3->#4 with 0 credits) + Live Server Heatmap + /24 Subnet Correlation
+        $sweepMeta = Helpers::analyzeRecentSweepAndHeatmap($now);
+        $userSweepMap = $sweepMeta['userPatterns'] ?? [];
+        $serverHeatmap = $sweepMeta['serverHeatmap'] ?? [];
+
+        // /24 IPv4 subnet cluster correlation (catches proxy-rotating thieves on same subnet!)
+        $bySubnet24 = [];
+        foreach ($byUser24h as $uidSub => $aggSub) {
+            foreach (array_keys($aggSub['ips']) as $sIp) {
+                if (filter_var($sIp, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4)) {
+                    $oct = explode('.', $sIp);
+                    if (count($oct) === 4) {
+                        $subKey = $oct[0] . '.' . $oct[1] . '.' . $oct[2] . '.*';
+                        $bySubnet24[$subKey][$uidSub] = true;
+                    }
+                }
+            }
+        }
+        $userSubnetSharedMax = [];
+        foreach ($bySubnet24 as $subKey => $uMapSub) {
+            $cntSub = count($uMapSub);
+            if ($cntSub >= 3) {
+                foreach (array_keys($uMapSub) as $uidSub) {
+                    $userSubnetSharedMax[$uidSub] = max($userSubnetSharedMax[$uidSub] ?? 1, $cntSub);
+                }
+            }
+        }
+
+        // 4-Algorithm + Server Sweep + Trust Grade Bulletproof Stealth Catcher Engine
         $userVerdictMap = [];
         $harvesterSuspects = [];
         $confirmedThievesIds = [];
@@ -3240,6 +3273,19 @@ final class AdminRoutes
             // ALGO 4: VPS / RDP / Proxy Cookie Harvester (datacenter/proxy IP pulling cookies with 0 credits — even slow 8-20/hr!)
             $isVpsThief = !$isIdleSafeUser && $isVpsOrProxy && $noCreditsToday && ($c1h >= 8 || $flow1hCnt >= 3 || $c24h >= 15);
 
+            // ALGO 5: Sequential Server Sweep (#1 -> #2 -> #3 -> #4 in order with 0 credits generated in between!)
+            $swInfo = $userSweepMap[$uid] ?? ['maxZeroCreditServers' => 0, 'maxSeqSteps' => 0, 'isSequentialSweep' => false];
+            $isSeqSweep = !$isIdleSafeUser && !empty($swInfo['isSequentialSweep']);
+            $maxZeroStreak = (int)($swInfo['maxZeroCreditServers'] ?? 0);
+
+            // ALGO 6: /24 Subnet Rotating-Proxy Cluster (3+ accounts on same /24 subnet pulling cookies with 0 credits)
+            $subnetShared = (int)($userSubnetSharedMax[$uid] ?? 1);
+            $isSubnetFarm = ($subnetShared >= 3 && $noCreditsToday && ($c1h >= 6 || $flow1hCnt >= 2));
+
+            // Efficiency ratio: real heavy users spend many credits per cookie pull; thieves spend ~0!
+            $creditsPerPull = ($c24h > 0) ? round($creditsUsed / $c24h, 1) : ($creditsUsed > 0 ? 99.0 : 0.0);
+            $isCamouflageThief = ($creditsUsed > 0 && $creditsUsed <= 40 && $flow1hCnt >= 5 && $c1h >= 30 && $creditsPerPull < 1.0);
+
             // Classic Zero-Credit / Fast Burst / No-Ext / Bot rules
             $isZeroCreditThief = !$isIdleSafeUser && $noCreditsToday && (
                 ($flow1hCnt >= 3 && $c1h >= 15)
@@ -3264,6 +3310,18 @@ final class AdminRoutes
             if ($isShadowGrabber) {
                 $score += 95;
                 $reasons[] = "Shadow Grabber: re-pulled {$shadowCnt} servers within 15m of admin cookie upload (#" . implode(', #', $shadowList) . ')';
+            }
+            if ($isSeqSweep) {
+                $score += 92;
+                $reasons[] = "Sequential Server Sweep ({$maxZeroStreak} servers in order with 0 credits generated)";
+            }
+            if ($isCamouflageThief) {
+                $score += 75;
+                $reasons[] = "Low credit camouflage ({$creditsUsed} cr vs {$c1h} pulls across {$flow1hCnt} servers)";
+            }
+            if ($isSubnetFarm) {
+                $score += 40;
+                $reasons[] = "Same /24 proxy subnet shared by {$subnetShared} accounts";
             }
             if ($isStealthSlowThief) {
                 $score += 90;
@@ -3331,24 +3389,41 @@ final class AdminRoutes
             }
 
             $score = min(100, $score);
-            $isThief = $isShadowGrabber || $isStealthSlowThief || $isMultiDayZeroThief || $isVpsThief || $isZeroCreditThief || $isFastBurstScraper || $isNoExtScraper;
-            if ($isShadowGrabber || $isStealthSlowThief || $isMultiDayZeroThief || $isVpsThief) {
+            $isThief = $isShadowGrabber || $isSeqSweep || $isCamouflageThief || $isStealthSlowThief || $isMultiDayZeroThief || $isVpsThief || $isZeroCreditThief || $isFastBurstScraper || $isNoExtScraper;
+            if ($isShadowGrabber || $isSeqSweep || $isStealthSlowThief || $isMultiDayZeroThief || $isVpsThief) {
                 $stealthThievesIds[$uid] = true;
+            }
+
+            // Compute crystal-clear Trust Grade: A+ (Trusted), B (Normal/Idle), C (Watch), D (High Risk), F (Confirmed Thief)
+            if ($isThief || $isBot || $score >= 80) {
+                $trustGrade = 'F';
+            } elseif ($score >= 45) {
+                $trustGrade = 'D';
+            } elseif ($score >= 20) {
+                $trustGrade = 'C';
+            } elseif ($creditsUsed >= 40 || $creditsSpentEver >= 200 || ($isDesktop && $score === 0)) {
+                $trustGrade = 'A+';
+            } else {
+                $trustGrade = 'B';
             }
 
             if ($isThief) {
                 $verdict = 'THIEF';
                 $verdictLabel = $isShadowGrabber
                     ? 'SHADOW GRABBER'
-                    : ($isStealthSlowThief
-                        ? 'STEALTH THIEF'
-                        : ($isMultiDayZeroThief
-                            ? 'MULTI-DAY 0-CR'
-                            : ($isVpsThief
-                                ? 'VPS COOKIE THIEF'
-                                : ($isZeroCreditThief
-                                    ? '0-CREDIT THIEF'
-                                    : ($isFastBurstScraper ? 'FAST BURST THIEF' : 'API SCRIPT THIEF')))));
+                    : ($isSeqSweep
+                        ? 'SERVER SWEEP'
+                        : ($isStealthSlowThief
+                            ? 'STEALTH THIEF'
+                            : ($isMultiDayZeroThief
+                                ? 'MULTI-DAY 0-CR'
+                                : ($isVpsThief
+                                    ? 'VPS COOKIE THIEF'
+                                    : ($isCamouflageThief
+                                        ? 'CAMOUFLAGE THIEF'
+                                        : ($isZeroCreditThief
+                                            ? '0-CREDIT THIEF'
+                                            : ($isFastBurstScraper ? 'FAST BURST THIEF' : 'API SCRIPT THIEF')))))));
                 $confirmedThievesIds[$uid] = true;
             } elseif ($isBot) {
                 $verdict = 'BOT';
@@ -3402,6 +3477,7 @@ final class AdminRoutes
                 'verdictLabel' => $verdictLabel,
                 'verdictReason' => $primaryReason,
                 'riskScore' => $score,
+                'trustGrade' => $trustGrade,
                 'reasons' => $reasons,
                 'suspensionSnapshot' => $uSnap,
                 'isZeroCreditPuller' => $isZeroCreditPuller,
@@ -3426,6 +3502,7 @@ final class AdminRoutes
                     'isZeroCreditPuller' => $isZeroCreditPuller,
                     'isIdleSafe' => $isIdleSafeUser,
                     'isVpsOrProxy' => $isVpsOrProxy,
+                    'trustGrade' => $trustGrade,
                     'etag304Hits' => $etag304Hits,
                     'projectsHits' => $projectsHits,
                     'shadowRegrabCount' => $shadowCnt,
@@ -3647,6 +3724,7 @@ final class AdminRoutes
                 $liveActiveTable[$li]['verdictLabel'] = $vUse['verdictLabel'];
                 $liveActiveTable[$li]['verdictReason'] = $vUse['verdictReason'];
                 $liveActiveTable[$li]['riskScore'] = $vUse['riskScore'];
+                $liveActiveTable[$li]['trustGrade'] = (string)($vUse['trustGrade'] ?? 'B');
                 $liveActiveTable[$li]['suspensionSnapshot'] = $vUse['suspensionSnapshot'];
                 $liveActiveTable[$li]['isSuspended'] = (strtolower((string)($lt['status'] ?? '')) === 'suspended');
                 $liveActiveTable[$li]['isZeroCreditPuller'] = !empty($vUse['isZeroCreditPuller']);
@@ -3749,12 +3827,52 @@ final class AdminRoutes
             'lastGlobalLogoutAt' => $globalFlAt,
         ];
 
+        // Real-Time CCTV Global Live Feed (last 80 events across ALL users!)
+        $rawGlobalEvents = Helpers::readGlobalActivityEvents(80, $now - 24 * 3600);
+        $cctvIpsMissing = [];
+        foreach ($rawGlobalEvents as $ge) {
+            $gIp = trim((string)($ge['ip'] ?? ''));
+            if ($gIp !== '' && !isset($ipCountryMap[$gIp])) {
+                $cctvIpsMissing[] = $gIp;
+            }
+        }
+        if (!empty($cctvIpsMissing)) {
+            $ipCountryMap = array_merge($ipCountryMap, Helpers::resolveIpCountries($cctvIpsMissing));
+        }
+        $liveCctvEvents = [];
+        foreach ($rawGlobalEvents as $ge) {
+            $eUid = (int)($ge['user_id'] ?? 0);
+            $uObjE = $usersById[$eUid] ?? null;
+            $eIp = trim((string)($ge['ip'] ?? ''));
+            $eTs = (int)($ge['created_at'] ?? 0);
+            $vE = $userVerdictMap[$eUid] ?? null;
+            $liveCctvEvents[] = [
+                'userId' => $eUid,
+                'email' => $uObjE ? (string)($uObjE['email'] ?? "User #$eUid") : "User #$eUid",
+                'plan' => $uObjE ? (string)($uObjE['plan'] ?? 'pro') : '',
+                'isSuspended' => $uObjE ? (strtolower((string)($uObjE['status'] ?? 'active')) === 'suspended' || !empty($uObjE['isLocked'])) : false,
+                'trustGrade' => $vE ? (string)($vE['trustGrade'] ?? 'B') : 'B',
+                'creditsUsedToday' => (int)($byUser24h[$eUid]['creditsUsedToday'] ?? 0),
+                'type' => (string)($ge['event_type'] ?? ''),
+                'detail' => (string)($ge['detail'] ?? ''),
+                'ip' => $eIp,
+                'country' => ($eIp !== '' && isset($ipCountryMap[$eIp])) ? $ipCountryMap[$eIp] : $defaultCountry,
+                'extVersion' => (string)($ge['ext_version'] ?? ''),
+                'clientType' => (string)($ge['client_type'] ?? ''),
+                'slotNumber' => (int)($ge['slot_number'] ?? 0),
+                'createdAt' => $eTs,
+                'agoSec' => $eTs > 0 ? max(0, $now - $eTs) : 0,
+            ];
+        }
+
         Http::json([
             'success' => true,
             'generatedAt' => $now,
             'windowMinutes' => $ipWindowMin,
             'daysWindow' => $daysWindow,
             'forceLogoutCooldown' => $cooldownOut,
+            'serverHeatmap' => $serverHeatmap,
+            'liveCctvEvents' => $liveCctvEvents,
             'live' => [
                 'online5m' => count($liveUsers5m),
                 'online15m' => count($liveUsers15m),
@@ -4035,7 +4153,7 @@ final class AdminRoutes
     {
         $body = Http::body();
         $scope = strtolower(trim((string)($body['scope'] ?? 'all')));
-        if (!in_array($scope, ['all', 'active24h', 'suspects'], true)) {
+        if (!in_array($scope, ['all', 'active24h', 'suspects', 'zero_credit', 'extension', 'selected'], true)) {
             $scope = 'all';
         }
         $cooldownMinutes = max(0, min(240, (int)($body['cooldownMinutes'] ?? 0)));
@@ -4076,11 +4194,22 @@ final class AdminRoutes
                 Db::writeUsers($users, ['immediate' => true]);
             }
         } else {
-            // Targeted bulk force logout (Active 24h OR Suspects Only)
+            // Surgical bulk force logout (Selected, 0-Credit Pullers, Chrome Ext Only, Suspects, or Active 24h)
             $targetIds = [];
-            if ($scope === 'suspects' && !empty($suspectIdsInput)) {
+            if (in_array($scope, ['selected', 'suspects', 'zero_credit'], true) && !empty($suspectIdsInput)) {
                 foreach ($suspectIdsInput as $sid) {
                     $targetIds[$sid] = true;
+                }
+            } elseif ($scope === 'extension') {
+                $rows = Helpers::readLiveActivityRows($now - 24 * 3600);
+                foreach ($rows as $r) {
+                    $uid = (int)($r['user_id'] ?? 0);
+                    $ct = strtolower(trim((string)($r['client_type'] ?? '')));
+                    $ev = trim((string)($r['ext_version'] ?? ''));
+                    $isDesk = ($ct === 'desktop') || ($ev !== '' && version_compare($ev, '2.0', '>='));
+                    if ($uid > 0 && !$isDesk) {
+                        $targetIds[$uid] = true;
+                    }
                 }
             } else {
                 $rows = Helpers::readLiveActivityRows($now - 24 * 3600);
@@ -4182,6 +4311,77 @@ final class AdminRoutes
         Http::json([
             'success' => true,
             'message' => 'Login cooldown cancelled — users can now sign in immediately.',
+        ]);
+    }
+
+    private static function adminReportsBulkSuspend(): void
+    {
+        $body = Http::body();
+        $ids = is_array($body['userIds'] ?? null)
+            ? array_values(array_unique(array_filter(array_map('intval', $body['userIds']))))
+            : [];
+        if (empty($ids)) {
+            Http::json(['success' => false, 'error' => 'Select at least 1 user first.'], 400);
+        }
+        $reason = trim((string)($body['reason'] ?? 'Bulk suspended by Admin (Monitor)'));
+        $useMysqlFast = \App\Database::isEnabled();
+        $count = 0;
+
+        if ($useMysqlFast) {
+            foreach (array_slice($ids, 0, 100) as $uid) {
+                $u = Db::findUserByIdMysql($uid);
+                if (!$u) continue;
+                $snap = self::captureUserSuspensionSnapshot($uid, $reason);
+                $u['status'] = 'suspended';
+                $u['isLocked'] = true;
+                $u['suspendedBy'] = 'admin';
+                $u['lockReason'] = $snap['reason'] ?? $reason;
+                $u['sessionVersion'] = ((int)($u['sessionVersion'] ?? 1)) + 1;
+                $u['resetSessionFloor'] = $u['sessionVersion'];
+                $u['singleDeviceEnforced'] = true;
+                $u['activeDeviceSessions'] = [];
+                $u['suspensionSnapshot'] = $snap;
+                $hist = is_array($u['suspensionHistory'] ?? null) ? $u['suspensionHistory'] : [];
+                array_unshift($hist, $snap);
+                $u['suspensionHistory'] = array_slice($hist, 0, 5);
+                $u['updatedAt'] = Db::isoNow();
+                Db::upsertSingleUser($u);
+                Helpers::purgeActiveClientSessionsForUser($u['id'], (string)($u['email'] ?? ''));
+                Helpers::recordUserActivityEvent($uid, 'SUSPENDED', $snap['reason'] ?? $reason, ['ip' => (string)($snap['lastIp'] ?? ''), 'clientType' => 'admin']);
+                $count++;
+            }
+        } else {
+            $users = Db::readUsers();
+            $idMap = array_fill_keys(array_slice($ids, 0, 100), true);
+            foreach ($users as $i => $u) {
+                $uid = (int)($u['id'] ?? 0);
+                if (!isset($idMap[$uid])) continue;
+                $snap = self::captureUserSuspensionSnapshot($uid, $reason);
+                $users[$i]['status'] = 'suspended';
+                $users[$i]['isLocked'] = true;
+                $users[$i]['suspendedBy'] = 'admin';
+                $users[$i]['lockReason'] = $snap['reason'] ?? $reason;
+                $users[$i]['sessionVersion'] = ((int)($u['sessionVersion'] ?? 1)) + 1;
+                $users[$i]['resetSessionFloor'] = $users[$i]['sessionVersion'];
+                $users[$i]['singleDeviceEnforced'] = true;
+                $users[$i]['activeDeviceSessions'] = [];
+                $users[$i]['suspensionSnapshot'] = $snap;
+                $hist = is_array($u['suspensionHistory'] ?? null) ? $u['suspensionHistory'] : [];
+                array_unshift($hist, $snap);
+                $users[$i]['suspensionHistory'] = array_slice($hist, 0, 5);
+                $users[$i]['updatedAt'] = Db::isoNow();
+                Helpers::purgeActiveClientSessionsForUser($u['id'], (string)($u['email'] ?? ''));
+                Helpers::recordUserActivityEvent($uid, 'SUSPENDED', $snap['reason'] ?? $reason, ['ip' => (string)($snap['lastIp'] ?? ''), 'clientType' => 'admin']);
+                $count++;
+            }
+            if ($count > 0) {
+                Db::writeUsers($users, ['immediate' => true]);
+            }
+        }
+        Http::json([
+            'success' => true,
+            'suspendedCount' => $count,
+            'message' => "Suspended {$count} selected user(s) & revoked all sessions.",
         ]);
     }
 

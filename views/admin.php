@@ -1378,14 +1378,56 @@
             </div>
           </div>
 
-          <!-- Clean 5-Tab Bar (Zero Mixing! Suspects, Live Online, Suspended, Same-IP all cleanly separated!) -->
+          <!-- Live Server Activity Heatmap Strip (#1 - #10) -->
+          <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:8px 12px;margin-bottom:10px;border-radius:10px;background:rgba(15,23,42,0.55);border:1px solid var(--border);">
+            <span style="font-size:11px;font-weight:800;color:var(--text-secondary);text-transform:uppercase;letter-spacing:0.4px;margin-right:4px;">Servers (1h):</span>
+            <div id="repServerHeatmapBar" style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;">
+              <span style="font-size:11px;color:var(--text-muted);">Loading...</span>
+            </div>
+            <button type="button" id="repClearSlotFilterBtn" class="btn btn-ghost btn-xs hidden" style="margin-left:auto;border-color:rgba(244,63,94,0.45);color:#fda4af;">Clear Server Filter &times;</button>
+          </div>
+
+          <!-- Selective Bulk Action Bar (appears whenever checkboxes are selected) -->
+          <div id="repBulkActionBar" class="hidden" style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:9px 14px;margin-bottom:10px;border-radius:10px;background:rgba(99,102,241,0.14);border:1px solid rgba(129,140,248,0.48);">
+            <span style="font-size:12.5px;font-weight:800;color:#e0e7ff;"><span id="repBulkSelCount">0</span> user(s) selected</span>
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+              <button type="button" id="repBulkLogoutBtn" class="btn btn-ghost btn-xs" style="border-color:rgba(251,191,36,0.6);color:#fde68a;">Force Logout Selected</button>
+              <button type="button" id="repBulkSuspendBtn" class="btn btn-danger btn-xs">Suspend Selected</button>
+              <button type="button" id="repBulkClearBtn" class="btn btn-ghost btn-xs">Clear</button>
+            </div>
+          </div>
+
+          <!-- Clean 6-Tab Bar (Zero Mixing! Suspects, CCTV Live Feed, Live Online, Suspended, Same-IP all cleanly separated!) -->
           <div id="reportsSubtabs" class="subtabs" style="margin-bottom:12px;">
             <button type="button" class="subtab-btn active" data-reptab="suspects" id="repTabBtnSuspects">Suspects &amp; Thieves (0)</button>
+            <button type="button" class="subtab-btn" data-reptab="cctv" id="repTabBtnCctv">Live CCTV Feed (0)</button>
             <button type="button" class="subtab-btn" data-reptab="live" id="repTabBtnLive">Live Online (0)</button>
             <button type="button" class="subtab-btn" data-reptab="suspended" id="repTabBtnSuspended">Suspended (0)</button>
             <button type="button" class="subtab-btn" data-reptab="sameip" id="repTabBtnSameIp">Same-IP Farms (0)</button>
             <button type="button" class="subtab-btn" data-reptab="daily">Daily Reports</button>
             <button type="button" class="subtab-btn" data-reptab="devices">Reseller Devices</button>
+          </div>
+
+          <!-- SUBTAB 1B: REAL-TIME LIVE CCTV EVENT FEED -->
+          <div id="reptab-cctv" class="reptab-pane hidden">
+            <div class="card" style="border-color:rgba(56,189,248,0.4);">
+              <div class="card-head" style="margin-bottom:10px;">
+                <div>
+                  <h3 class="card-title" style="color:#7dd3fc;">Live CCTV Stream (Real-Time Activity Feed)</h3>
+                  <p class="card-desc">Watch every cookie download, shadow re-grab, credit deduction, and login live across all users as it happens.</p>
+                </div>
+                <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;" id="repCctvFilterPills">
+                  <button type="button" class="btn btn-primary btn-xs" data-cctv-filter="all">All Events</button>
+                  <button type="button" class="btn btn-ghost btn-xs" data-cctv-filter="COOKIE_PULL" style="border-color:rgba(245,158,11,0.5);color:#fde68a;">Cookie Pulls</button>
+                  <button type="button" class="btn btn-ghost btn-xs" data-cctv-filter="SHADOW_REGRAB" style="border-color:rgba(244,63,94,0.55);color:#fda4af;">Shadow Re-Grabs</button>
+                  <button type="button" class="btn btn-ghost btn-xs" data-cctv-filter="CREDITS_USED" style="border-color:rgba(16,185,129,0.5);color:#6ee7b7;">Credits Used</button>
+                  <button type="button" class="btn btn-ghost btn-xs" data-cctv-filter="LOGIN" style="border-color:rgba(56,189,248,0.5);color:#bae6fd;">Logins</button>
+                </div>
+              </div>
+              <div id="repCctvFeedBody" style="max-height:540px;overflow-y:auto;border-radius:10px;background:#020617;border:1px solid var(--border);">
+                <div class="empty-state">Loading live CCTV feed...</div>
+              </div>
+            </div>
           </div>
 
           <!-- SUBTAB 1 (DEFAULT!): ACTIVE SUSPECTS & STEALTH THIEVES ONLY (ZERO SUSPENDED CLUTTER!) -->
@@ -1427,7 +1469,8 @@
                 <table>
                   <thead>
                     <tr>
-                      <th>Threat &amp; Score</th>
+                      <th style="width:30px;"><input type="checkbox" id="repHarvSelectAll" title="Select all shown" style="accent-color:#8b5cf6;cursor:pointer;" /></th>
+                      <th>Grade &amp; Threat</th>
                       <th>User &amp; Reseller</th>
                       <th>Country, ISP &amp; App</th>
                       <th>Credits &amp; Signals</th>
@@ -1436,7 +1479,7 @@
                     </tr>
                   </thead>
                   <tbody id="repHarvestersBody">
-                    <tr><td colspan="6" class="empty-state">Loading active stealth radar...</td></tr>
+                    <tr><td colspan="7" class="empty-state">Loading active stealth radar...</td></tr>
                   </tbody>
                 </table>
               </div>
@@ -1484,7 +1527,8 @@
                 <table>
                   <thead>
                     <tr>
-                      <th>Status</th>
+                      <th style="width:30px;"><input type="checkbox" id="repLiveSelectAll" title="Select all shown" style="accent-color:#8b5cf6;cursor:pointer;" /></th>
+                      <th>Grade &amp; Status</th>
                       <th>User &amp; Reseller</th>
                       <th>Country, ISP &amp; App</th>
                       <th>Credits Used</th>
@@ -1494,7 +1538,7 @@
                     </tr>
                   </thead>
                   <tbody id="repLiveUsersBody">
-                    <tr><td colspan="7" class="empty-state">Loading live online users...</td></tr>
+                    <tr><td colspan="8" class="empty-state">Loading live online users...</td></tr>
                   </tbody>
                 </table>
               </div>
@@ -2461,9 +2505,11 @@
         <div style="margin-bottom:12px;">
           <label for="flaScopeSelect" style="display:block;font-size:12px;font-weight:700;color:var(--text-secondary);margin-bottom:5px;">Target Users</label>
           <select id="flaScopeSelect" class="select" style="width:100%;">
-            <option value="all" selected>All Users (Everyone on Chrome, Desktop &amp; Portal)</option>
-            <option value="active24h">Active Users Only (Last 24 Hours)</option>
+            <option value="zero_credit" selected>0-Credit Cookie Pullers Only (Recommended)</option>
             <option value="suspects">Flagged Suspects Only (Active Thieves &amp; Watchlist)</option>
+            <option value="extension">Chrome Extension Users Only (Keep Desktop App Online)</option>
+            <option value="active24h">Active Users Only (Last 24 Hours)</option>
+            <option value="all">All Users (Everyone on Chrome, Desktop &amp; Portal)</option>
           </select>
         </div>
         <div style="margin-bottom:12px;">
@@ -5311,10 +5357,18 @@
       const actSuspCount = Array.isArray(data.activeSuspects) ? data.activeSuspects.length : Number(live.activeSuspectsCount || 0);
       const liveOnlyCount = Array.isArray(data.liveOnlineUsers) ? data.liveOnlineUsers.length : Number(live.liveOnlineOnlyCount || 0);
       const suspHistCount = Array.isArray(data.suspendedHistory) ? data.suspendedHistory.length : Number(live.suspendedCount || 0);
+      const cctvCount = Array.isArray(data.liveCctvEvents) ? data.liveCctvEvents.length : 0;
       if ($('repTabBtnSuspects')) $('repTabBtnSuspects').textContent = 'Suspects & Thieves (' + actSuspCount + ')';
+      if ($('repTabBtnCctv')) $('repTabBtnCctv').textContent = 'Live CCTV Feed (' + cctvCount + ')';
       if ($('repTabBtnLive')) $('repTabBtnLive').textContent = 'Live Online (' + liveOnlyCount + ')';
       if ($('repTabBtnSuspended')) $('repTabBtnSuspended').textContent = 'Suspended (' + suspHistCount + ')';
       if ($('repTabBtnSameIp')) $('repTabBtnSameIp').textContent = 'Same-IP Farms (' + clusterCount + ')';
+
+      // Render Live Server Heatmap Strip
+      renderRepServerHeatmap(data.serverHeatmap || []);
+
+      // Render Real-Time CCTV Stream
+      renderRepCctvFeed();
 
       // 2. Active Suspects & Stealth Thieves (Zero suspended clutter!)
       renderRepHarvestersTable();
@@ -5417,6 +5471,108 @@
 
     let repHarvFilterMode = 'all';
     let repLiveFilterMode = 'all';
+    let repCctvFilterMode = 'all';
+    let repSlotFilterNum = 0;
+    const repSelectedUserIds = new Set();
+
+    function syncRepBulkBar() {
+      const bar = $('repBulkActionBar');
+      const cntEl = $('repBulkSelCount');
+      if (!bar || !cntEl) return;
+      const n = repSelectedUserIds.size;
+      cntEl.textContent = String(n);
+      bar.classList.toggle('hidden', n <= 0);
+    }
+
+    function formatTrustGradeHtml(grade) {
+      const g = String(grade || 'B').toUpperCase();
+      const styles = {
+        'F': 'background:rgba(244,63,94,0.22);border:1px solid rgba(244,63,94,0.65);color:#fda4af;',
+        'D': 'background:rgba(249,115,22,0.2);border:1px solid rgba(249,115,22,0.55);color:#fdba74;',
+        'C': 'background:rgba(245,158,11,0.18);border:1px solid rgba(245,158,11,0.5);color:#fde68a;',
+        'B': 'background:rgba(148,163,184,0.14);border:1px solid rgba(148,163,184,0.35);color:#cbd5e1;',
+        'A+': 'background:rgba(16,185,129,0.2);border:1px solid rgba(16,185,129,0.55);color:#6ee7b7;',
+      };
+      return '<span style="display:inline-flex;align-items:center;justify-content:center;min-width:26px;height:22px;padding:0 5px;border-radius:6px;font-family:var(--font-mono);font-size:11px;font-weight:900;' + (styles[g] || styles.B) + '" title="Trust Grade (' + esc(g) + ')">' + esc(g) + '</span>';
+    }
+
+    function renderRepServerHeatmap(list) {
+      const bar = $('repServerHeatmapBar');
+      const clr = $('repClearSlotFilterBtn');
+      if (!bar) return;
+      if (clr) clr.classList.toggle('hidden', repSlotFilterNum <= 0);
+      const items = Array.isArray(list) ? list : [];
+      const shown = items.filter((s) => Number(s.slot) <= 10 || Number(s.pulls1h || 0) > 0);
+      if (!shown.length) {
+        bar.innerHTML = '<span style="font-size:11px;color:var(--text-muted);">No cookie traffic in last 1h</span>';
+        return;
+      }
+      bar.innerHTML = shown.map((s) => {
+        const num = Number(s.slot);
+        const pulls = Number(s.pulls1h || 0);
+        const users = Number(s.uniqueUsers1h || 0);
+        const active = repSlotFilterNum === num;
+        const hot = pulls >= 30;
+        const bg = active
+          ? 'background:#4f46e5;border-color:#818cf8;color:#fff;'
+          : (hot ? 'background:rgba(244,63,94,0.16);border-color:rgba(244,63,94,0.5);color:#fda4af;'
+            : (pulls > 0 ? 'background:rgba(56,189,248,0.12);border-color:rgba(56,189,248,0.35);color:#bae6fd;'
+              : 'background:rgba(255,255,255,0.03);border-color:var(--border);color:var(--text-muted);'));
+        return '<button type="button" data-slot-filter="' + num + '" style="cursor:pointer;border:1px solid;border-radius:7px;padding:3px 8px;font-family:var(--font-mono);font-size:11px;font-weight:700;' + bg + '" title="Click to filter users touching Server #' + num + '">S' + num + (pulls > 0 ? (' · ' + pulls + ' (' + users + 'u)') : '') + '</button>';
+      }).join('');
+    }
+
+    function renderRepCctvFeed() {
+      const body = $('repCctvFeedBody');
+      const data = state.reportsData;
+      if (!body || !data) return;
+      const allEv = Array.isArray(data.liveCctvEvents) ? data.liveCctvEvents : [];
+      const pills = $('repCctvFilterPills');
+      if (pills) {
+        pills.querySelectorAll('button[data-cctv-filter]').forEach((b) => {
+          const active = b.dataset.cctvFilter === repCctvFilterMode;
+          b.classList.toggle('btn-primary', active);
+          b.classList.toggle('btn-ghost', !active);
+        });
+      }
+      const list = allEv.filter((ev) => {
+        if (repCctvFilterMode !== 'all' && ev.type !== repCctvFilterMode) return false;
+        if (repSlotFilterNum > 0 && Number(ev.slotNumber || 0) !== repSlotFilterNum) return false;
+        return true;
+      });
+      if (!list.length) {
+        body.innerHTML = '<div class="empty-state" style="padding:26px;">No live CCTV events match this filter yet — new cookie pulls, logins &amp; credit generations appear here in real time.</div>';
+        return;
+      }
+      const badgeCls = (tp) => {
+        if (tp === 'SHADOW_REGRAB' || tp === 'SUSPENDED') return 'badge-rose';
+        if (tp === 'COOKIE_PULL' || tp === 'FORCE_LOGOUT') return 'badge-amber';
+        if (tp === 'CREDITS_USED' || tp === 'UNSUSPENDED') return 'badge-emerald';
+        return 'badge-blue';
+      };
+      body.innerHTML = list.map((ev) => {
+        const tsStr = ev.createdAt ? new Date(ev.createdAt * 1000).toTimeString().slice(0, 8) : '--:--:--';
+        const isZeroPull = (ev.type === 'COOKIE_PULL' || ev.type === 'SHADOW_REGRAB') && Number(ev.creditsUsedToday || 0) <= 0;
+        return (
+          '<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 12px;border-bottom:1px solid rgba(148,163,184,0.1);font-size:12px;' + (isZeroPull ? 'background:rgba(244,63,94,0.045);' : '') + '">' +
+            '<div style="display:flex;align-items:center;gap:8px;min-width:0;flex:1;flex-wrap:wrap;">' +
+              '<span style="font-family:var(--font-mono);font-size:11px;color:var(--text-muted);min-width:60px;">' + esc(tsStr) + '</span>' +
+              formatTrustGradeHtml(ev.trustGrade) +
+              '<span class="badge ' + badgeCls(ev.type) + '" style="font-size:10px;min-width:98px;justify-content:center;">' + esc(ev.type) + '</span>' +
+              '<strong style="color:#f8fafc;">' + esc(ev.email) + '</strong>' +
+              '<span style="color:#cbd5e1;">' + esc(ev.detail) + '</span>' +
+              '<span style="font-family:var(--font-mono);font-size:11px;color:' + (Number(ev.creditsUsedToday || 0) > 0 ? '#34d399' : '#fb7185') + ';">[' + Number(ev.creditsUsedToday || 0) + ' cr]</span>' +
+            '</div>' +
+            '<div style="display:flex;align-items:center;gap:6px;white-space:nowrap;">' +
+              '<span style="font-family:var(--font-mono);font-size:11px;color:var(--text-muted);">' + (ev.ip ? (formatCountryBadgeHtml(ev.country, false) + esc(ev.ip)) : '') + ' · ' + formatAgoSec(ev.agoSec) + '</span>' +
+              '<button type="button" class="btn btn-ghost btn-xs" data-rep-act="inspect" data-uid="' + ev.userId + '" style="border-color:rgba(139,92,246,0.5);color:#ddd6fe;">Panel</button>' +
+              '<button type="button" class="btn btn-ghost btn-xs" data-rep-act="logout" data-uid="' + ev.userId + '" data-email="' + esc(ev.email) + '" style="border-color:rgba(251,191,36,0.45);color:#fde68a;">Logout</button>' +
+              (ev.isSuspended ? '' : '<button type="button" class="btn btn-danger btn-xs" data-rep-act="suspend" data-uid="' + ev.userId + '" data-email="' + esc(ev.email) + '">Suspend</button>') +
+            '</div>' +
+          '</div>'
+        );
+      }).join('');
+    }
 
     function formatSuspendSnapshotHtml(snap) {
       if (!snap || typeof snap !== 'object') return '';
@@ -5556,6 +5712,7 @@
         if (repHarvFilterMode === 'threats' && !(s.verdict === 'THIEF' || s.verdict === 'BOT')) return false;
         if (repHarvFilterMode === 'vps' && !isVps) return false;
         if (repHarvFilterMode === 'high24h' && p24 < 200) return false;
+        if (repSlotFilterNum > 0 && !(Array.isArray(s.slotsHit) && s.slotsHit.includes(repSlotFilterNum))) return false;
         if (minPulls > 0 && p1 < minPulls) return false;
         if (!q) return true;
         const cStr = (s.country?.short || '') + ' ' + (s.country?.name || '') + ' ' + (s.country?.isp || '') + ' ' + (isVps ? 'vps proxy' : '');
@@ -5578,7 +5735,7 @@
       });
 
       if (!list.length) {
-        harvBody.innerHTML = '<tr><td colspan="6" class="empty-state" style="color:#34d399;padding:28px;">All clear! No active cookie thieves or stealth scrapers detected right now.</td></tr>';
+        harvBody.innerHTML = '<tr><td colspan="7" class="empty-state" style="color:#34d399;padding:28px;">All clear! No active cookie thieves or stealth scrapers detected right now.</td></tr>';
         return;
       }
 
@@ -5597,9 +5754,11 @@
         const p24 = Number(s.cookieFetches24h || 0);
         const riskVal = Math.min(100, Number(s.riskScore || 0));
         const sigMini = 'ETag:' + Number(s.etag304Hits || 0) + ' · Proj:' + Number(s.projectsHits || 0) + (Number(s.cookieDaysCount || 0) >= 2 ? (' · ' + s.cookieDaysCount + 'd') : '') + (Number(s.shadowRegrabCount || 0) > 0 ? (' · Shadow:' + s.shadowRegrabCount) : '');
+        const checkedAttr = repSelectedUserIds.has(Number(s.userId)) ? ' checked' : '';
         return (
           '<tr style="' + rowBg + '">' +
-            '<td><div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;"><span class="badge ' + vCls + '" style="font-weight:800;">' + esc(s.verdictLabel || s.riskLevel) + '</span><span style="font-family:var(--font-mono);font-size:11px;font-weight:800;color:' + (riskVal >= 80 ? '#fb7185' : '#fbbf24') + ';">' + riskVal + '/100</span></div>' + formatForceLogoutTagHtml(s) + '<div style="font-size:11px;color:var(--text-muted);margin-top:4px;max-width:240px;line-height:1.35;">' + esc(s.verdictReason || '') + '</div></td>' +
+            '<td><input type="checkbox" class="rep-row-chk" data-uid="' + s.userId + '"' + checkedAttr + ' style="accent-color:#8b5cf6;cursor:pointer;" /></td>' +
+            '<td><div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">' + formatTrustGradeHtml(s.trustGrade || (isRed ? 'F' : 'D')) + '<span class="badge ' + vCls + '" style="font-weight:800;">' + esc(s.verdictLabel || s.riskLevel) + '</span><span style="font-family:var(--font-mono);font-size:11px;font-weight:800;color:' + (riskVal >= 80 ? '#fb7185' : '#fbbf24') + ';">' + riskVal + '/100</span></div>' + formatForceLogoutTagHtml(s) + '<div style="font-size:11px;color:var(--text-muted);margin-top:4px;max-width:240px;line-height:1.35;">' + esc(s.verdictReason || '') + '</div></td>' +
             '<td><div class="user-cell-name">' + esc(s.email || ('User #' + s.userId)) + '</div><div class="user-cell-email">' + esc(s.resellerName || 'Direct / Admin') + ' · ' + esc(String(s.plan || '').toUpperCase()) + '</div></td>' +
             '<td style="font-family:var(--font-mono);font-size:11.5px;"><div>' + formatCountryBadgeHtml(s.country, false) + esc((s.ips || [])[0] || '—') + (s.ipCount > 1 ? (' <span style="color:#fbbf24;">+' + (s.ipCount - 1) + '</span>') : '') + '</div>' + (s.country?.isp ? '<div style="font-size:10px;color:var(--text-muted);margin-top:2px;max-width:190px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">' + esc(s.country.isp) + '</div>' : '') + formatClientBadgeHtml(s) + '</td>' +
             '<td>' + formatCreditsCellHtml(s) + '<div style="font-size:10px;color:var(--text-muted);font-family:var(--font-mono);margin-top:3px;">' + esc(sigMini) + '</div></td>' +
@@ -5701,6 +5860,7 @@
         if (repLiveFilterMode === 'vps' && !isVps) return false;
         if (repLiveFilterMode === 'logged_out' && !(u.reloggedAfterLogout || u.waitingAfterLogout)) return false;
         if (repLiveFilterMode === 'normal' && u.verdict !== 'NORMAL') return false;
+        if (repSlotFilterNum > 0 && !(Array.isArray(u.slotsHit) && u.slotsHit.includes(repSlotFilterNum))) return false;
         if (srcFilter === 'direct' && u.resellerId !== null && u.resellerId !== undefined) return false;
         if (srcFilter === 'reseller' && (u.resellerId === null || u.resellerId === undefined)) return false;
         if (!q) return true;
@@ -5730,7 +5890,7 @@
       });
 
       if (!list.length) {
-        body.innerHTML = '<tr><td colspan="7" class="empty-state">No active live users match this filter right now.</td></tr>';
+        body.innerHTML = '<tr><td colspan="8" class="empty-state">No active live users match this filter right now.</td></tr>';
         return;
       }
       body.innerHTML = list.map((u) => {
@@ -5747,9 +5907,11 @@
         const p1 = Number(u.cookieFetches1h || 0);
         const p24 = Number(u.cookieFetches24h || 0);
         const burstPill = (c5m >= 5 || rBurst >= 2) ? '<span class="badge badge-rose" style="font-size:10px;margin-right:4px;">' + c5m + '/5m</span>' : '';
+        const checkedAttr = repSelectedUserIds.has(Number(u.userId)) ? ' checked' : '';
         return (
           '<tr style="' + rowStyle + '">' +
-            '<td><span class="badge ' + vCls + '" style="font-weight:800;">' + esc(u.verdictLabel || 'NORMAL USER') + '</span>' + formatForceLogoutTagHtml(u) + '<div style="font-size:11px;color:var(--text-muted);margin-top:3px;max-width:220px;line-height:1.3;">' + esc(u.verdictReason || '') + '</div></td>' +
+            '<td><input type="checkbox" class="rep-row-chk" data-uid="' + u.userId + '"' + checkedAttr + ' style="accent-color:#8b5cf6;cursor:pointer;" /></td>' +
+            '<td><div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">' + formatTrustGradeHtml(u.trustGrade || (isThreat ? 'F' : (isWatch ? 'C' : 'B'))) + '<span class="badge ' + vCls + '" style="font-weight:800;">' + esc(u.verdictLabel || 'NORMAL USER') + '</span></div>' + formatForceLogoutTagHtml(u) + '<div style="font-size:11px;color:var(--text-muted);margin-top:3px;max-width:220px;line-height:1.3;">' + esc(u.verdictReason || '') + '</div></td>' +
             '<td><div class="user-cell-name">' + esc(u.email || ('User #' + u.userId)) + '</div><div class="user-cell-email">' + esc(u.resellerName || 'Direct / Admin') + ' · ' + esc(String(u.plan || '').toUpperCase()) + (u.maxDevices > 1 ? (' · ' + u.maxDevices + ' Dev') : '') + '</div></td>' +
             '<td style="font-family:var(--font-mono);font-size:12px;"><div style="display:flex;align-items:center;flex-wrap:wrap;gap:2px;">' + formatCountryBadgeHtml(u.country, false) + '<span>' + esc(u.ip) + '</span></div>' + (u.country?.isp ? '<div style="font-size:10px;color:var(--text-muted);margin-top:2px;max-width:185px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">' + esc(u.country.isp) + '</div>' : '') + formatClientBadgeHtml(u) + '</td>' +
             '<td>' + formatCreditsCellHtml(u) + '</td>' +
@@ -6164,8 +6326,14 @@
         const cdMin = selCd === 'custom'
           ? Math.max(1, Math.min(240, parseInt($('flaCustomMinInput')?.value || '5', 10) || 5))
           : Math.max(0, parseInt(selCd, 10) || 0);
-        const scopeName = scope === 'all' ? 'ALL USERS' : (scope === 'suspects' ? 'ALL FLAGGED SUSPECTS' : 'ALL ACTIVE 24H USERS');
-        const msgConfirm = 'Force logout ' + scopeName + ' from Chrome, Desktop & Portal?' + (cdMin > 0 ? ('\n\nLogin Cooldown: ' + cdMin + ' minute(s).') : '\n\nNo cooldown (users can re-login immediately).');
+        const scopeName = scope === 'all'
+          ? 'ALL USERS'
+          : (scope === 'zero_credit'
+            ? 'ALL 0-CREDIT COOKIE PULLERS'
+            : (scope === 'extension'
+              ? 'ALL CHROME EXTENSION USERS (Desktop stays online)'
+              : (scope === 'suspects' ? 'ALL FLAGGED SUSPECTS' : 'ALL ACTIVE 24H USERS')));
+        const msgConfirm = 'Force logout ' + scopeName + '?' + (cdMin > 0 ? ('\n\nLogin Cooldown: ' + cdMin + ' minute(s).') : '\n\nNo cooldown (users can re-login immediately).');
         if (!confirm(msgConfirm)) return;
 
         const btn = $('flaConfirmBtn');
@@ -6175,6 +6343,9 @@
           const payload = { scope, cooldownMinutes: cdMin };
           if (scope === 'suspects' && state.reportsData && Array.isArray(state.reportsData.activeSuspects)) {
             payload.userIds = state.reportsData.activeSuspects.map((x) => Number(x.userId)).filter((n) => n > 0);
+          } else if (scope === 'zero_credit' && state.reportsData) {
+            const pool = (state.reportsData.activeSuspects || []).concat(state.reportsData.liveOnlineUsers || []);
+            payload.userIds = Array.from(new Set(pool.filter((x) => x.isZeroCreditPuller).map((x) => Number(x.userId)).filter((n) => n > 0)));
           }
           const res = await api('/api/admin/reports/force-logout-all', {
             method: 'POST',
@@ -6207,6 +6378,109 @@
         } finally {
           btn.disabled = false;
         }
+      });
+    }
+
+    // Server Heatmap filter + CCTV filter + Bulk Checkboxes
+    if ($('repServerHeatmapBar')) {
+      $('repServerHeatmapBar').addEventListener('click', (e) => {
+        const b = e.target.closest('button[data-slot-filter]');
+        if (!b) return;
+        const num = Number(b.dataset.slotFilter || 0);
+        repSlotFilterNum = (repSlotFilterNum === num) ? 0 : num;
+        renderRepServerHeatmap(state.reportsData?.serverHeatmap || []);
+        renderRepHarvestersTable();
+        renderRepLiveUsersTable();
+        renderRepCctvFeed();
+      });
+    }
+    if ($('repClearSlotFilterBtn')) {
+      $('repClearSlotFilterBtn').addEventListener('click', () => {
+        repSlotFilterNum = 0;
+        renderRepServerHeatmap(state.reportsData?.serverHeatmap || []);
+        renderRepHarvestersTable();
+        renderRepLiveUsersTable();
+        renderRepCctvFeed();
+      });
+    }
+    if ($('repCctvFilterPills')) {
+      $('repCctvFilterPills').addEventListener('click', (e) => {
+        const b = e.target.closest('button[data-cctv-filter]');
+        if (!b) return;
+        repCctvFilterMode = b.dataset.cctvFilter || 'all';
+        renderRepCctvFeed();
+      });
+    }
+    if ($('view-reports')) {
+      $('view-reports').addEventListener('change', (e) => {
+        const chk = e.target;
+        if (chk.classList && chk.classList.contains('rep-row-chk')) {
+          const uid = Number(chk.dataset.uid || 0);
+          if (uid > 0) {
+            if (chk.checked) repSelectedUserIds.add(uid);
+            else repSelectedUserIds.delete(uid);
+            syncRepBulkBar();
+          }
+        } else if (chk.id === 'repHarvSelectAll' || chk.id === 'repLiveSelectAll') {
+          const tbodyId = chk.id === 'repHarvSelectAll' ? 'repHarvestersBody' : 'repLiveUsersBody';
+          const boxes = document.querySelectorAll('#' + tbodyId + ' input.rep-row-chk');
+          boxes.forEach((b) => {
+            b.checked = chk.checked;
+            const uid = Number(b.dataset.uid || 0);
+            if (uid > 0) {
+              if (chk.checked) repSelectedUserIds.add(uid);
+              else repSelectedUserIds.delete(uid);
+            }
+          });
+          syncRepBulkBar();
+        }
+      });
+    }
+    if ($('repBulkClearBtn')) {
+      $('repBulkClearBtn').addEventListener('click', () => {
+        repSelectedUserIds.clear();
+        document.querySelectorAll('#view-reports input.rep-row-chk, #repHarvSelectAll, #repLiveSelectAll').forEach((b) => { b.checked = false; });
+        syncRepBulkBar();
+      });
+    }
+    if ($('repBulkLogoutBtn')) {
+      $('repBulkLogoutBtn').addEventListener('click', async () => {
+        const ids = Array.from(repSelectedUserIds);
+        if (!ids.length) return;
+        if (!confirm('Force logout ' + ids.length + ' selected user(s) from all devices?')) return;
+        const btn = $('repBulkLogoutBtn');
+        btn.disabled = true;
+        try {
+          const res = await api('/api/admin/reports/force-logout-all', {
+            method: 'POST',
+            body: JSON.stringify({ scope: 'selected', userIds: ids, cooldownMinutes: 0 }),
+          });
+          showToast(res.message || ('Force logged out ' + ids.length + ' user(s)'));
+          repSelectedUserIds.clear();
+          syncRepBulkBar();
+          await loadReportsView(true);
+        } catch (err) { showToast(err.message, true); }
+        finally { btn.disabled = false; }
+      });
+    }
+    if ($('repBulkSuspendBtn')) {
+      $('repBulkSuspendBtn').addEventListener('click', async () => {
+        const ids = Array.from(repSelectedUserIds);
+        if (!ids.length) return;
+        if (!confirm('Suspend ' + ids.length + ' selected user(s) and revoke all sessions?')) return;
+        const btn = $('repBulkSuspendBtn');
+        btn.disabled = true;
+        try {
+          const res = await api('/api/admin/reports/bulk-suspend', {
+            method: 'POST',
+            body: JSON.stringify({ userIds: ids }),
+          });
+          showToast(res.message || ('Suspended ' + ids.length + ' user(s)'));
+          repSelectedUserIds.clear();
+          syncRepBulkBar();
+          await loadReportsView(true);
+        } catch (err) { showToast(err.message, true); }
+        finally { btn.disabled = false; }
       });
     }
 
