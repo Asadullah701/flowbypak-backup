@@ -2915,12 +2915,16 @@ final class AdminRoutes
             }
             $devId = (string)($row['device_id'] ?? '');
             $extVer = trim((string)($row['ext_version'] ?? ''));
+            $extOrigId = trim((string)($row['ext_origin_id'] ?? ''));
             $clientType = trim((string)($row['client_type'] ?? ''));
             $desktopVer = trim((string)($row['desktop_version'] ?? ''));
+            // Never misclassify Chrome extensions or spoofed ext_v>=2.0 bots as Desktop App!
+            if ($clientType === 'desktop' && ($extOrigId !== '' || $desktopVer === '' || $desktopVer === '1.0')) {
+                $clientType = ($extVer !== '' && $extVer !== '0.0') ? 'extension' : 'web_script';
+                $desktopVer = '';
+            }
             if ($clientType === '') {
-                if ($extVer !== '' && version_compare($extVer, '2.0', '>=')) {
-                    $clientType = 'desktop';
-                } elseif ($extVer !== '' && $extVer !== '0.0') {
+                if (($extVer !== '' && $extVer !== '0.0') || $extOrigId !== '') {
                     $clientType = 'extension';
                 } else {
                     $clientType = 'web_script';
@@ -3248,7 +3252,7 @@ final class AdminRoutes
             $isDesktop = ($clientType === 'desktop');
             $isBlankExt = (!$isDesktop && ($extVer === '' || $extVer === '0.0'));
             $isOldUncachedExt = (!$isDesktop && !$isBlankExt && version_compare($extVer, '1.7', '<'));
-            $isModdedExt = (!$isDesktop && !$isBlankExt && preg_match('/^\d+\.\d+\.\d+/', $extVer));
+            $isModdedExt = (!$isDesktop && !$isBlankExt && (preg_match('/^\d+\.\d+\.\d+/', $extVer) || version_compare($extVer, '2.0', '>=')));
             $ipCnt = count($ipsList);
 
             // Pure Datacenter VPS detection (DO NOT flag normal VPN / Urban VPN users as thieves!)

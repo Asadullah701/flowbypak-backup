@@ -5635,11 +5635,11 @@
       const ct = String(row.clientType || row.suspensionSnapshot?.clientType || '').toLowerCase();
       const dv = String(row.desktopVersion || row.suspensionSnapshot?.desktopVersion || '').trim();
       const ev = String(row.extVersion || row.suspensionSnapshot?.extVersion || '').trim();
-      if (ct === 'desktop' || (ev && parseFloat(ev) >= 2.0)) {
-        return '<span class="badge" style="background:rgba(168,85,247,0.18);color:#d8b4fe;border:1px solid rgba(168,85,247,0.45);font-size:10px;margin-top:3px;">Desktop ' + esc(dv ? ('v' + dv) : 'App') + '</span>';
+      if (ct === 'desktop' && dv && dv !== '1.0') {
+        return '<span class="badge" style="background:rgba(168,85,247,0.18);color:#d8b4fe;border:1px solid rgba(168,85,247,0.45);font-size:10px;margin-top:3px;">Desktop v' + esc(dv) + '</span>';
       }
       if (ev) {
-        const isBad = ev === '1.5' || ev === '1.6' || /^\d+\.\d+\.\d+/.test(ev);
+        const isBad = ev === '1.5' || ev === '1.6' || /^\d+\.\d+\.\d+/.test(ev) || parseFloat(ev) >= 2.0;
         return '<span class="badge ' + (isBad ? 'badge-rose' : 'badge-blue') + '" style="font-size:10px;margin-top:3px;">Ext v' + esc(ev) + '</span>';
       }
       return '<span class="badge badge-rose" style="font-size:10px;margin-top:3px;">NO EXT</span>';
@@ -5771,7 +5771,7 @@
 
       let cLoggedOut = 0, cDesktop = 0, cExt = 0;
       allLive.forEach((u) => {
-        const isDesk = String(u.clientType || '') === 'desktop' || (u.extVersion && parseFloat(u.extVersion) >= 2.0);
+        const isDesk = String(u.clientType || '') === 'desktop' && Boolean(u.desktopVersion) && u.desktopVersion !== '1.0';
         const isExtension = !isDesk && (String(u.clientType || '') === 'extension' || Boolean(u.extVersion));
         if (u.reloggedAfterLogout || u.waitingAfterLogout) cLoggedOut++;
         if (isDesk) cDesktop++;
@@ -5793,7 +5793,7 @@
 
       const q = ($('repLiveSearchInput')?.value || '').trim().toLowerCase();
       let list = allLive.filter((u) => {
-        const isDesk = String(u.clientType || '') === 'desktop' || (u.extVersion && parseFloat(u.extVersion) >= 2.0);
+        const isDesk = String(u.clientType || '') === 'desktop' && Boolean(u.desktopVersion) && u.desktopVersion !== '1.0';
         const isExtension = !isDesk && (String(u.clientType || '') === 'extension' || Boolean(u.extVersion));
         if (repLiveFilterMode === 'desktop' && !isDesk) return false;
         if (repLiveFilterMode === 'extension' && !isExtension) return false;

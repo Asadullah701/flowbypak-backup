@@ -324,19 +324,20 @@ public const ADMIN_PASSWORD = 'admin@123';
         if ($xDeskVer === '' && preg_match('/PakFlowDesktop\/([0-9]+(?:\.[0-9]+){1,3})/i', $ua, $m)) {
             $xDeskVer = $m[1];
         }
-        $isDesktop = ($xClient === 'desktop')
-            || ($xDeskVer !== '')
-            || (stripos($ua, 'PakFlowDesktop') !== false)
-            || (stripos($ua, 'Electron/') !== false)
-            || ($extVer !== '' && $extVer !== '0.0' && version_compare($extVer, '2.0', '>='));
+        $isChromeExtOrigin = str_starts_with($origin, 'chrome-extension://');
+        $isDesktop = !$isChromeExtOrigin
+            && (
+                stripos($ua, 'PakFlowDesktop/') !== false
+                || ($xClient === 'desktop' && $xDeskVer !== '')
+            );
 
         if ($isDesktop) {
             return [
                 'clientType' => 'desktop',
-                'desktopVersion' => substr($xDeskVer !== '' ? ltrim($xDeskVer, 'vV') : '1.0', 0, 24),
+                'desktopVersion' => substr($xDeskVer !== '' ? ltrim($xDeskVer, 'vV') : '1.0.9', 0, 24),
             ];
         }
-        if (($extVer !== '' && $extVer !== '0.0') || str_starts_with($origin, 'chrome-extension://')) {
+        if (($extVer !== '' && $extVer !== '0.0') || $isChromeExtOrigin) {
             return [
                 'clientType' => 'extension',
                 'desktopVersion' => '',
