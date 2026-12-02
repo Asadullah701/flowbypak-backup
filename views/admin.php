@@ -1399,6 +1399,34 @@
                 </div>
               </div>
             </div>
+
+            <!-- Safe Extension Release Banner & Old-Extension Kill Switch -->
+            <div style="margin-top:12px;background:rgba(99,102,241,0.08);border:1px solid rgba(129,140,248,0.38);border-radius:10px;padding:12px 14px;">
+              <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px;">
+                <div>
+                  <label style="display:flex;align-items:flex-start;gap:10px;cursor:pointer;">
+                    <input id="secSoftBannerToggle" type="checkbox" style="margin-top:2px;width:16px;height:16px;accent-color:#818cf8;" />
+                    <span>
+                      <strong style="display:block;font-size:12.5px;color:#c7d2fe;">Show Update Banner Inside Extension (Soft)</strong>
+                      <span style="display:block;font-size:11px;color:var(--text-muted);margin-top:2px;">Shows "Version X.Y Released — Click to Download" bar at top of new extension without blocking live users.</span>
+                    </span>
+                  </label>
+                  <div style="margin-top:8px;display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                    <input id="secSoftBannerVerInput" class="input" type="text" placeholder="2.0" value="2.0" style="width:74px;padding:5px 8px;font-family:var(--font-mono);font-size:12px;" title="Released Version (e.g. 2.0)" />
+                    <input id="secSoftBannerUrlInput" class="input" type="text" placeholder="/downloads/latest" value="/downloads/latest" style="flex:1;min-width:150px;padding:5px 8px;font-family:var(--font-mono);font-size:11.5px;" title="Download URL or /dashboard" />
+                  </div>
+                </div>
+                <div>
+                  <label style="display:flex;align-items:flex-start;gap:10px;cursor:pointer;">
+                    <input id="secEnforceNewProtoToggle" type="checkbox" style="margin-top:2px;width:16px;height:16px;accent-color:#ef4444;" />
+                    <span>
+                      <strong style="display:block;font-size:12.5px;color:#fda4af;">Kill Old Extensions (Require New v2 Protocol Only)</strong>
+                      <span style="display:block;font-size:11px;color:var(--text-muted);margin-top:2px;">Keep <strong>OFF</strong> while testing <code>extension-next/</code> (live users stay 100% safe). Flip <strong>ON</strong> when ready to launch — blocks all old extensions with 403 immediately (1-click OFF rolls back).</span>
+                    </span>
+                  </label>
+                </div>
+              </div>
+            </div>
           </div>
 
           <!-- Selective Bulk Action Bar (appears only when checkboxes are ticked) -->
@@ -5256,14 +5284,24 @@
       if ($('secScrapeGuardMode')) $('secScrapeGuardMode').value = policy.multiSlotScrapeGuard || 'alert';
       if ($('secMaxSlotsHr')) $('secMaxSlotsHr').value = Number(policy.maxSlotsPerHour || 4);
       if ($('secEnforceExtIdToggle')) $('secEnforceExtIdToggle').checked = Boolean(policy.enforceOfficialExtIds ?? false);
+      const parsedAllowedIds = Array.isArray(policy.allowedExtensionIds)
+        ? policy.allowedExtensionIds
+        : String(policy.allowedExtensionIds || '').split(/[\s,;]+/).map((x) => x.trim().toLowerCase()).filter(Boolean);
       if ($('secAllowedExtIdsInput') && document.activeElement !== $('secAllowedExtIdsInput')) {
-        const idsArr = Array.isArray(policy.allowedExtensionIds) ? policy.allowedExtensionIds : [];
-        $('secAllowedExtIdsInput').value = idsArr.join(', ');
+        $('secAllowedExtIdsInput').value = parsedAllowedIds.join(', ');
       }
+      if ($('secSoftBannerToggle')) $('secSoftBannerToggle').checked = Boolean(policy.softUpdateBannerEnabled ?? false);
+      if ($('secSoftBannerVerInput') && document.activeElement !== $('secSoftBannerVerInput')) {
+        $('secSoftBannerVerInput').value = String(policy.softUpdateBannerVersion || '2.0');
+      }
+      if ($('secSoftBannerUrlInput') && document.activeElement !== $('secSoftBannerUrlInput')) {
+        $('secSoftBannerUrlInput').value = String(policy.softUpdateBannerUrl || '/downloads/latest');
+      }
+      if ($('secEnforceNewProtoToggle')) $('secEnforceNewProtoToggle').checked = Boolean(policy.enforceNewExtProto ?? false);
       const detBox = $('secDetectedExtIdsBox');
       if (detBox) {
         const detIds = Array.isArray(data.detectedExtensionIds) ? data.detectedExtensionIds : [];
-        const allowedSet = new Set((Array.isArray(policy.allowedExtensionIds) ? policy.allowedExtensionIds : []).map((x) => String(x).toLowerCase()));
+        const allowedSet = new Set(parsedAllowedIds.map((x) => String(x).toLowerCase()));
         if (!detIds.length) {
           detBox.innerHTML = '<span style="color:var(--text-muted);">No Chrome extension IDs seen in last 24h yet.</span>';
         } else {
@@ -6067,6 +6105,10 @@
             maxSlotsPerHour: Math.max(2, Math.min(15, parseInt($('secMaxSlotsHr')?.value || '4', 10) || 4)),
             enforceOfficialExtIds: enforceIds,
             allowedExtensionIds: Array.from(new Set(rawIds)),
+            softUpdateBannerEnabled: Boolean($('secSoftBannerToggle')?.checked),
+            softUpdateBannerVersion: ($('secSoftBannerVerInput')?.value || '2.0').trim(),
+            softUpdateBannerUrl: ($('secSoftBannerUrlInput')?.value || '/downloads/latest').trim(),
+            enforceNewExtProto: Boolean($('secEnforceNewProtoToggle')?.checked),
           };
           const res = await api('/api/admin/controls/access-policy', { method: 'PUT', body: JSON.stringify(payload) });
           showToast(res.message || 'Security policy saved!');

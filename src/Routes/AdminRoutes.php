@@ -1788,8 +1788,20 @@ final class AdminRoutes
             'blockBlankExtVersion' => array_key_exists('blockBlankExtVersion', $body) ? (bool)$body['blockBlankExtVersion'] : (bool)($cur['blockBlankExtVersion'] ?? false),
             'enforceOfficialExtIds' => array_key_exists('enforceOfficialExtIds', $body) ? (bool)$body['enforceOfficialExtIds'] : (bool)($cur['enforceOfficialExtIds'] ?? false),
             'allowedExtensionIds' => array_key_exists('allowedExtensionIds', $body)
-                ? trim(substr((string)$body['allowedExtensionIds'], 0, 500))
-                : trim((string)($cur['allowedExtensionIds'] ?? '')),
+                ? (is_array($body['allowedExtensionIds'])
+                    ? trim(substr(implode(',', array_map('strval', $body['allowedExtensionIds'])), 0, 500))
+                    : trim(substr((string)$body['allowedExtensionIds'], 0, 500)))
+                : (is_array($cur['allowedExtensionIds'] ?? null)
+                    ? implode(',', $cur['allowedExtensionIds'])
+                    : trim((string)($cur['allowedExtensionIds'] ?? ''))),
+            'softUpdateBannerEnabled' => array_key_exists('softUpdateBannerEnabled', $body) ? (bool)$body['softUpdateBannerEnabled'] : (bool)($cur['softUpdateBannerEnabled'] ?? false),
+            'softUpdateBannerVersion' => array_key_exists('softUpdateBannerVersion', $body)
+                ? ltrim(trim(substr((string)$body['softUpdateBannerVersion'], 0, 20)), 'vV')
+                : ltrim(trim((string)($cur['softUpdateBannerVersion'] ?? '2.0')), 'vV'),
+            'softUpdateBannerUrl' => array_key_exists('softUpdateBannerUrl', $body)
+                ? trim(substr((string)$body['softUpdateBannerUrl'], 0, 260))
+                : trim((string)($cur['softUpdateBannerUrl'] ?? '/downloads/latest')),
+            'enforceNewExtProto' => array_key_exists('enforceNewExtProto', $body) ? (bool)$body['enforceNewExtProto'] : (bool)($cur['enforceNewExtProto'] ?? false),
             'multiSlotScrapeGuard' => $rawGuard,
             'maxSlotsPerHour' => array_key_exists('maxSlotsPerHour', $body) ? max(2, min(15, (int)$body['maxSlotsPerHour'])) : (int)($cur['maxSlotsPerHour'] ?? 4),
             'maxCookieFetchesPerHour' => array_key_exists('maxCookieFetchesPerHour', $body) ? max(60, min(500, (int)$body['maxCookieFetchesPerHour'])) : (int)($cur['maxCookieFetchesPerHour'] ?? 180),

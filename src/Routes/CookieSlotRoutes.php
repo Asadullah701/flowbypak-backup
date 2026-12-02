@@ -583,6 +583,34 @@ final class CookieSlotRoutes
                 }
             }
         }
+        // New Extension Protocol Kill-Switch (default OFF during testing; flip ON when launching new extension!)
+        // Immediately blocks ALL old extensions (v1.x/v2.0) even if someone edits manifest version, while Desktop App stays allowed.
+        if (!empty($policy['enforceNewExtProto'])) {
+            if (!Helpers::isValidNewExtProtoRequest($extVerNow)) {
+                $bannerVer = ltrim(trim((string)($policy['softUpdateBannerVersion'] ?? '2.0')), 'vV') ?: '2.0';
+                $dlUrl = trim((string)($policy['softUpdateBannerUrl'] ?? '/downloads/latest')) ?: '/downloads/latest';
+                Helpers::recordUserActivityEvent(
+                    (int)$user['id'],
+                    'OLD_EXT_BLOCKED',
+                    "Blocked legacy extension (v" . ($extVerNow ?: 'none') . ") — New v{$bannerVer} extension required",
+                    ['slotNumber' => $slotNumber]
+                );
+                Http::json([
+                    'success' => false,
+                    'outdatedExtension' => true,
+                    'forceLogout' => true,
+                    'flowLocked' => true,
+                    'cookieCount' => 0,
+                    'cookies' => [],
+                    'data' => [],
+                    'minVersion' => $bannerVer,
+                    'latestVersion' => $bannerVer,
+                    'downloadUrl' => $dlUrl,
+                    'error' => 'Extension Update Required',
+                    'message' => "PakFlow Extension v{$bannerVer} has been released! Please download and install the new official extension from your user panel.",
+                ], 403);
+            }
+        }
         if (($policy['multiSlotScrapeGuard'] ?? 'alert') !== 'throttle') {
             return;
         }

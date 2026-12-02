@@ -314,6 +314,29 @@ public const ADMIN_PASSWORD = 'admin@123';
         return '';
     }
 
+    public static function computeNewExtProtoProof(string $extVer, string $bearerToken): string
+    {
+        $cleanVer = ltrim(trim($extVer), 'vV');
+        $tokPrefix = substr(trim($bearerToken), 0, 16);
+        return substr(hash('sha256', "PF3::{$cleanVer}::{$tokPrefix}::PakFlowV3Shield2026"), 0, 24);
+    }
+
+    public static function isValidNewExtProtoRequest(string $extVer = ''): bool
+    {
+        $platNow = self::detectClientPlatform($extVer);
+        if ($platNow['clientType'] === 'desktop' && stripos(Http::header('user-agent'), 'PakFlowDesktop/') !== false) {
+            return true;
+        }
+        $proto = trim(Http::header('x-pakflow-proto'));
+        $proof = strtolower(trim(Http::header('x-pakflow-proto-proof')));
+        if ($proto !== '3' || strlen($proof) !== 24) {
+            return false;
+        }
+        $tok = self::getBearerToken() ?? '';
+        $expected = self::computeNewExtProtoProof($extVer, $tok);
+        return hash_equals($expected, $proof);
+    }
+
     public static function detectClientPlatform(string $extVer = ''): array
     {
         $xClient = strtolower(trim(Http::header('x-pakflow-client')));
