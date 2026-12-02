@@ -529,6 +529,29 @@ final class CookieSlotRoutes
         if (!is_array($user) || empty($user['id'])) {
             return;
         }
+        // Enforce Per-User Personal Cooldown Period (set by Admin in Monitor)
+        $uCdUntil = (int)($user['cooldownUntilTs'] ?? 0);
+        if ($uCdUntil > time()) {
+            $remSec = max(1, $uCdUntil - time());
+            $remHr = intdiv($remSec, 3600);
+            $remMin = intdiv($remSec % 3600, 60);
+            $remS = $remSec % 60;
+            $waitTxt = $remHr > 0
+                ? ($remMin > 0 ? "{$remHr}h {$remMin}m" : "{$remHr}h")
+                : ($remMin > 0 ? "{$remMin}m {$remS}s" : "{$remS}s");
+            Http::json([
+                'success' => false,
+                'flowLocked' => true,
+                'userCooldownActive' => true,
+                'cooldownRemainingSec' => $remSec,
+                'cooldownUntilTs' => $uCdUntil,
+                'cookieCount' => 0,
+                'cookies' => [],
+                'data' => [],
+                'error' => 'UserCooldownActive',
+                'message' => "Account cooldown active — Flow access resumes in {$waitTxt}.",
+            ], 429);
+        }
         $stats = Helpers::recordLiveActivity($user, [
             'endpoint' => $endpoint,
             'isCookieFetch' => true,

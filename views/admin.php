@@ -1433,6 +1433,8 @@
           <div id="repBulkActionBar" class="hidden" style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:9px 14px;margin-bottom:10px;border-radius:10px;background:rgba(99,102,241,0.14);border:1px solid rgba(129,140,248,0.48);">
             <span style="font-size:12.5px;font-weight:800;color:#e0e7ff;"><span id="repBulkSelCount">0</span> user(s) selected</span>
             <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+              <button type="button" id="repBulkCooldownBtn" class="btn btn-ghost btn-xs" style="border-color:rgba(245,158,11,0.75);background:rgba(245,158,11,0.14);color:#fde68a;font-weight:700;">Set Cooldown</button>
+              <button type="button" id="repBulkClearCooldownBtn" class="btn btn-ghost btn-xs" style="border-color:rgba(52,211,153,0.6);color:#6ee7b7;">End Cooldown</button>
               <button type="button" id="repBulkLogoutBtn" class="btn btn-ghost btn-xs" style="border-color:rgba(251,191,36,0.6);color:#fde68a;">Force Logout Selected</button>
               <button type="button" id="repBulkSuspendBtn" class="btn btn-danger btn-xs">Suspend Selected</button>
               <button type="button" id="repBulkClearBtn" class="btn btn-ghost btn-xs">Clear</button>
@@ -1475,6 +1477,7 @@
                 <button type="button" class="btn btn-ghost btn-xs" data-live-filter="desktop" style="border-color:rgba(168,85,247,0.45);color:#d8b4fe;">Desktop App (0)</button>
                 <button type="button" class="btn btn-ghost btn-xs" data-live-filter="extension" style="border-color:rgba(56,189,248,0.45);color:#7dd3fc;">Chrome Ext (0)</button>
                 <button type="button" class="btn btn-ghost btn-xs" data-live-filter="logged_out" style="border-color:rgba(192,132,252,0.45);color:#e9d5ff;">Re-Logged In (0)</button>
+                <button type="button" class="btn btn-ghost btn-xs" data-live-filter="cooldown" style="border-color:rgba(245,158,11,0.65);color:#fcd34d;">On Cooldown (0)</button>
               </div>
               <div class="table-wrap">
                 <table>
@@ -2552,6 +2555,50 @@
       <div style="padding:12px 18px;border-top:1px solid var(--border);display:flex;justify-content:flex-end;gap:8px;">
         <button type="button" id="flaCancelBtn" class="btn btn-ghost btn-sm">Cancel</button>
         <button type="button" id="flaConfirmBtn" class="btn btn-danger btn-sm">Force Logout Now</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Per-User / Selected Users Cooldown Period -->
+  <div id="userCooldownModal" class="modal-backdrop hidden">
+    <div class="modal-box" style="max-width:460px;width:94%;">
+      <div class="modal-head" style="padding:14px 18px;border-bottom:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;">
+        <div>
+          <h3 id="ucdModalTitle" style="margin:0;font-size:16px;font-weight:800;color:#fcd34d;">Set Cooldown Period</h3>
+          <div id="ucdModalSub" style="font-size:11.5px;color:var(--text-muted);margin-top:3px;">Temporarily block login &amp; cookie pulls for selected user(s)</div>
+        </div>
+        <button type="button" id="ucdCloseBtn" class="btn btn-ghost btn-xs" style="font-size:15px;padding:3px 9px;">&times;</button>
+      </div>
+      <div style="padding:16px 18px;display:flex;flex-direction:column;gap:12px;">
+        <div>
+          <label for="ucdDurationSelect" style="display:block;font-size:12px;font-weight:700;color:var(--text-secondary);margin-bottom:5px;">Cooldown Duration</label>
+          <select id="ucdDurationSelect" class="select" style="width:100%;">
+            <option value="5">5 Minutes</option>
+            <option value="15" selected>15 Minutes</option>
+            <option value="30">30 Minutes</option>
+            <option value="60">1 Hour (60 min)</option>
+            <option value="180">3 Hours (180 min)</option>
+            <option value="360">6 Hours (360 min)</option>
+            <option value="1440">24 Hours (1440 min)</option>
+            <option value="custom">Custom Minutes...</option>
+          </select>
+          <input id="ucdCustomMinInput" class="input hidden" type="number" min="1" max="10080" value="20" placeholder="Enter cooldown minutes (1 - 10080)" style="width:100%;margin-top:8px;" />
+        </div>
+        <div>
+          <label for="ucdReasonInput" style="display:block;font-size:12px;font-weight:700;color:var(--text-secondary);margin-bottom:5px;">Reason (Optional — logged in forensic history)</label>
+          <input id="ucdReasonInput" class="input" type="text" placeholder="e.g. Suspicious cookie pulls / temporary pause" style="width:100%;" />
+        </div>
+        <label style="display:flex;align-items:flex-start;gap:9px;cursor:pointer;padding:9px 11px;border-radius:8px;background:rgba(245,158,11,0.09);border:1px solid rgba(245,158,11,0.3);">
+          <input id="ucdForceLogoutChk" type="checkbox" checked style="margin-top:2px;width:15px;height:15px;accent-color:#f59e0b;" />
+          <span style="font-size:11.5px;color:#fde68a;line-height:1.4;">
+            <strong>Also Force Logout immediately (Recommended)</strong><br/>
+            Kicks active sessions right now &amp; blocks login + cookie sync until cooldown ends (you can cancel anytime).
+          </span>
+        </label>
+      </div>
+      <div style="padding:12px 18px;border-top:1px solid var(--border);display:flex;justify-content:flex-end;gap:8px;">
+        <button type="button" id="ucdCancelBtn" class="btn btn-ghost btn-sm">Cancel</button>
+        <button type="button" id="ucdConfirmBtn" class="btn btn-primary btn-sm" style="background:linear-gradient(135deg,#f59e0b,#d97706);border:none;color:#0b1120;font-weight:800;">Apply Cooldown</button>
       </div>
     </div>
   </div>
@@ -5777,7 +5824,7 @@
             '<td><input type="checkbox" class="rep-row-chk" data-uid="' + s.userId + '"' + checkedAttr + ' style="accent-color:#8b5cf6;cursor:pointer;" /></td>' +
             '<td><div class="user-cell-name">' + esc(s.email || ('User #' + s.userId)) + '</div><div class="user-cell-email">' + esc(s.resellerName || 'Direct / Admin') + ' · ' + esc(String(s.plan || '').toUpperCase()) + '</div></td>' +
             '<td style="font-family:var(--font-mono);font-size:11.5px;"><div>' + formatCountryBadgeHtml(s.country, false) + esc((s.ips || [])[0] || '—') + (s.ipCount > 1 ? (' <span style="color:#fbbf24;">+' + (s.ipCount - 1) + '</span>') : '') + '</div>' + formatClientBadgeHtml(s) + '</td>' +
-            '<td><span class="badge ' + vCls + '" style="font-weight:800;">' + esc(s.verdictLabel || (isRed ? 'THIEF' : 'WATCH')) + '</span>' + formatForceLogoutTagHtml(s) + '<div style="font-size:11.5px;color:#cbd5e1;margin-top:4px;max-width:260px;line-height:1.35;">' + esc(s.verdictReason || '') + '</div></td>' +
+            '<td><span class="badge ' + vCls + '" style="font-weight:800;">' + esc(s.verdictLabel || (isRed ? 'THIEF' : 'WATCH')) + '</span>' + formatForceLogoutTagHtml(s) + formatUserCooldownBadgeHtml(s) + '<div style="font-size:11.5px;color:#cbd5e1;margin-top:4px;max-width:260px;line-height:1.35;">' + esc(s.verdictReason || '') + '</div></td>' +
             '<td style="font-family:var(--font-mono);font-size:12px;">' +
               '<strong style="color:' + (p1 >= 20 ? '#f87171' : '#fff') + ';">' + p1.toLocaleString() + '/1h</strong> · <span style="color:var(--text-muted);">' + p24.toLocaleString() + '/24h</span> · ' + slotsArr.length + ' srv' +
               '<div style="font-size:11px;margin-top:2px;color:' + (crEver <= 0 ? '#fda4af' : '#34d399') + ';">Credits: ' + crToday.toLocaleString() + ' today (' + crEver.toLocaleString() + ' ever)</div>' +
@@ -5837,12 +5884,13 @@
         ? data.liveOnlineUsers
         : (Array.isArray(data.liveActiveUsers) ? data.liveActiveUsers.filter((x) => !x.isSuspended && String(x.status || '').toLowerCase() !== 'suspended') : []);
 
-      let cLoggedOut = 0, cDesktop = 0, cExt = 0, cMobile = 0, cPc = 0;
+      let cLoggedOut = 0, cDesktop = 0, cExt = 0, cMobile = 0, cPc = 0, cCooldown = 0;
       allLive.forEach((u) => {
         const isDesk = String(u.clientType || '') === 'desktop' && Boolean(u.desktopVersion) && u.desktopVersion !== '1.0';
         const isExtension = !isDesk && (String(u.clientType || '') === 'extension' || Boolean(u.extVersion));
         const isMob = Boolean(u.isMobile) || /mobile|android|iphone|ipad/i.test(String(u.devicePlatform || ''));
         if (u.reloggedAfterLogout || u.waitingAfterLogout) cLoggedOut++;
+        if (u.cooldownActive || Number(u.cooldownRemainingSec || 0) > 0) cCooldown++;
         if (isDesk) cDesktop++;
         if (isExtension) cExt++;
         if (isMob) cMobile++;
@@ -5861,6 +5909,7 @@
           else if (f === 'desktop') b.textContent = 'Desktop App (' + cDesktop + ')';
           else if (f === 'extension') b.textContent = 'Chrome Ext (' + cExt + ')';
           else if (f === 'logged_out') b.textContent = 'Re-Logged In (' + cLoggedOut + ')';
+          else if (f === 'cooldown') b.textContent = 'On Cooldown (' + cCooldown + ')';
         });
       }
 
@@ -5874,6 +5923,7 @@
         if (repLiveFilterMode === 'desktop' && !isDesk) return false;
         if (repLiveFilterMode === 'extension' && !isExtension) return false;
         if (repLiveFilterMode === 'logged_out' && !(u.reloggedAfterLogout || u.waitingAfterLogout)) return false;
+        if (repLiveFilterMode === 'cooldown' && !(u.cooldownActive || Number(u.cooldownRemainingSec || 0) > 0)) return false;
         if (!q) return true;
         const cStr = (u.country?.short || '') + ' ' + (u.country?.name || '') + ' ' + (u.devicePlatform || '');
         return ((u.email || '') + ' ' + (u.ip || '') + ' ' + cStr + ' ' + (u.resellerName || '') + ' ' + (u.plan || '') + ' ' + (u.clientType || '')).toLowerCase().includes(q);
@@ -5917,7 +5967,7 @@
               '<strong style="color:' + (p1 >= 30 ? '#f87171' : 'var(--text-primary)') + ';">' + p1.toLocaleString() + '/1h</strong> · <span style="color:var(--text-muted);">' + p24.toLocaleString() + '/24h · ' + slotsArr.length + ' srv</span>' +
               '<div style="font-size:11px;margin-top:2px;color:' + (crToday > 0 ? '#34d399' : 'var(--text-muted)') + ';">Credits today: ' + crToday.toLocaleString() + '</div>' +
             '</td>' +
-            '<td><span class="badge ' + vCls + '" style="font-weight:800;">' + esc(vTxt) + '</span>' + formatForceLogoutTagHtml(u) + '<div style="font-family:var(--font-mono);font-size:11px;color:#34d399;margin-top:3px;">' + formatAgoSec(u.lastSeenAgoSec) + '</div></td>' +
+            '<td><span class="badge ' + vCls + '" style="font-weight:800;">' + esc(vTxt) + '</span>' + formatForceLogoutTagHtml(u) + formatUserCooldownBadgeHtml(u) + '<div style="font-family:var(--font-mono);font-size:11px;color:#34d399;margin-top:3px;">' + formatAgoSec(u.lastSeenAgoSec) + '</div></td>' +
             '<td><div class="actions-cell">' +
               '<button type="button" class="btn btn-ghost btn-xs" data-rep-act="inspect" data-uid="' + u.userId + '" style="border-color:rgba(139,92,246,0.55);color:#ddd6fe;">Panel</button>' +
               '<button type="button" class="btn btn-ghost btn-xs" data-rep-act="logout" data-uid="' + u.userId + '" data-email="' + esc(u.email) + '" style="border-color:rgba(251,191,36,0.5);color:#fde68a;">Logout</button>' +
@@ -5926,6 +5976,55 @@
           '</tr>'
         );
       }).join('');
+    }
+
+    function formatCooldownShort(sec) {
+      const s = Math.max(0, Math.floor(Number(sec || 0)));
+      if (s <= 0) return '0s';
+      const d = Math.floor(s / 86400);
+      const h = Math.floor((s % 86400) / 3600);
+      const m = Math.floor((s % 3600) / 60);
+      const r = s % 60;
+      if (d > 0) return d + 'd ' + h + 'h';
+      if (h > 0) return m > 0 ? (h + 'h ' + m + 'm') : (h + 'h');
+      if (m > 0) return m + 'm ' + r + 's';
+      return r + 's';
+    }
+
+    function formatUserCooldownBadgeHtml(u) {
+      if (!u) return '';
+      const untilTs = Number(u.cooldownUntilTs || 0);
+      const remSec = untilTs > 0 ? Math.max(0, untilTs - Math.floor(Date.now() / 1000)) : Number(u.cooldownRemainingSec || 0);
+      if (remSec <= 0) return '';
+      const uid = Number(u.userId || u.id || 0);
+      const email = esc(u.email || ('User #' + uid));
+      const reasonTip = u.cooldownReason ? (' title="' + esc(u.cooldownReason) + '"') : '';
+      return (
+        '<div style="display:flex;align-items:center;gap:4px;margin-top:4px;flex-wrap:wrap;"' + reasonTip + '>' +
+          '<span class="badge badge-amber" style="font-size:10px;font-weight:800;border-color:rgba(245,158,11,0.65);color:#fde68a;">⏳ Cooldown: ' + formatCooldownShort(remSec) + '</span>' +
+          '<button type="button" class="btn btn-ghost btn-xs" data-rep-act="clear-cooldown" data-uid="' + uid + '" data-email="' + email + '" style="padding:1px 6px;font-size:10px;border-color:rgba(52,211,153,0.55);color:#6ee7b7;" title="End Cooldown Now">End</button>' +
+        '</div>'
+      );
+    }
+
+    let ucdTargetUserIds = [];
+    let ucdTargetLabel = '';
+    let ucdFromGhostModal = false;
+    function openUserCooldownModal(userIds, label, fromGhost = false) {
+      const ids = Array.isArray(userIds) ? userIds.map((x) => Number(x)).filter((x) => x > 0) : [];
+      if (!ids.length) return showToast('Select at least 1 user first.', true);
+      ucdTargetUserIds = ids;
+      ucdTargetLabel = label || (ids.length + ' selected user(s)');
+      ucdFromGhostModal = Boolean(fromGhost);
+      const modal = $('userCooldownModal');
+      if (!modal) return;
+      if ($('ucdModalTitle')) $('ucdModalTitle').textContent = 'Set Cooldown Period (' + ids.length + ' user' + (ids.length === 1 ? '' : 's') + ')';
+      if ($('ucdModalSub')) $('ucdModalSub').textContent = 'Target: ' + ucdTargetLabel;
+      if ($('ucdDurationSelect')) $('ucdDurationSelect').value = '15';
+      if ($('ucdCustomMinInput')) { $('ucdCustomMinInput').classList.add('hidden'); $('ucdCustomMinInput').value = '20'; }
+      if ($('ucdReasonInput')) $('ucdReasonInput').value = '';
+      if ($('ucdForceLogoutChk')) $('ucdForceLogoutChk').checked = true;
+      modal.classList.remove('hidden');
     }
 
     let activeGhostUserId = 0;
@@ -6009,6 +6108,12 @@
               '<div style="font-size:10.5px;color:var(--text-muted);margin-top:4px;">' + (u.plainPasswordHint ? ('Pass: <code style="color:#c4b5fd;">' + esc(u.plainPasswordHint) + '</code>') : 'Pass: hashed') + ' · Logouts: ' + Number(u.forcedLogoutCount || 0) + '</div>' +
             '</div>' +
           '</div>' +
+          (u.cooldownActive && Number(u.cooldownRemainingSec || 0) > 0
+            ? '<div style="margin-bottom:12px;padding:10px 14px;border-radius:10px;background:rgba(245,158,11,0.13);border:1px solid rgba(245,158,11,0.5);display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">' +
+                '<div style="font-size:12px;color:#fde68a;"><strong>⏳ Personal Cooldown Active:</strong> ' + formatCooldownShort(u.cooldownRemainingSec) + ' remaining' + (u.cooldownReason ? (' <span style="color:#cbd5e1;">· ' + esc(u.cooldownReason) + '</span>') : '') + '</div>' +
+                '<button type="button" class="btn btn-ghost btn-xs" id="ghostBannerEndCdBtn" style="border-color:rgba(52,211,153,0.65);color:#6ee7b7;font-weight:700;">End Cooldown Now</button>' +
+              '</div>'
+            : '') +
           (u.suspensionSnapshot ? formatSuspendSnapshotHtml(u.suspensionSnapshot) + '<div style="height:10px;"></div>' : '') +
           '<div style="display:grid;grid-template-columns:1.35fr 0.65fr;gap:12px;margin-bottom:14px;">' +
             '<div><div style="font-size:11px;font-weight:800;color:#cbd5e1;text-transform:uppercase;margin-bottom:6px;">IPs &amp; Network Fingerprint (Last 48h)</div>' + ipsHtml + '</div>' +
@@ -6021,10 +6126,31 @@
 
         $('ghostModalActions').innerHTML =
           '<button type="button" class="btn btn-ghost btn-xs" id="ghostActOpenUsers">Open in Users Tab</button>' +
+          (u.cooldownActive && Number(u.cooldownRemainingSec || 0) > 0
+            ? '<button type="button" class="btn btn-ghost btn-xs" id="ghostActEndCd" style="border-color:rgba(52,211,153,0.65);color:#6ee7b7;">End Cooldown</button>'
+            : '') +
+          '<button type="button" class="btn btn-ghost btn-xs" id="ghostActSetCd" style="border-color:rgba(245,158,11,0.7);background:rgba(245,158,11,0.12);color:#fcd34d;">Set Cooldown</button>' +
           '<button type="button" class="btn btn-ghost btn-xs" id="ghostActLogout" style="border-color:rgba(251,191,36,0.55);color:#fde68a;">Force Logout</button>' +
           (u.isSuspended
             ? '<button type="button" class="btn btn-primary btn-xs" id="ghostActUnsusp">Unsuspend User</button>'
             : '<button type="button" class="btn btn-danger btn-xs" id="ghostActSusp">Suspend User</button>');
+
+        const handleGhostEndCooldown = async () => {
+          try {
+            const r = await api('/api/admin/reports/user-cooldown', {
+              method: 'POST',
+              body: JSON.stringify({ userIds: [uid], action: 'clear' }),
+            });
+            showToast(r.message || 'Cooldown ended');
+            openGhostUserPanel(uid);
+            loadReportsView(true);
+          } catch (err) { showToast(err.message, true); }
+        };
+        if ($('ghostBannerEndCdBtn')) $('ghostBannerEndCdBtn').onclick = handleGhostEndCooldown;
+        if ($('ghostActEndCd')) $('ghostActEndCd').onclick = handleGhostEndCooldown;
+        if ($('ghostActSetCd')) $('ghostActSetCd').onclick = () => {
+          openUserCooldownModal([uid], u.email || ('User #' + uid), true);
+        };
 
         if ($('ghostActOpenUsers')) $('ghostActOpenUsers').onclick = () => {
           modal.classList.add('hidden');
@@ -6225,6 +6351,14 @@
             try {
               const res = await api('/api/admin/reports/force-logout', { method: 'POST', body: JSON.stringify({ userId: uid }) });
               showToast(res.message || 'Session kicked');
+              await loadReportsView(true);
+            } catch (err) { showToast(err.message, true); }
+            finally { actBtn.disabled = false; }
+          } else if (act === 'clear-cooldown') {
+            actBtn.disabled = true;
+            try {
+              const res = await api('/api/admin/reports/user-cooldown', { method: 'POST', body: JSON.stringify({ userIds: [uid], action: 'clear' }) });
+              showToast(res.message || ('Cooldown ended for ' + email));
               await loadReportsView(true);
             } catch (err) { showToast(err.message, true); }
             finally { actBtn.disabled = false; }
@@ -6488,6 +6622,84 @@
         repSelectedUserIds.clear();
         document.querySelectorAll('#view-reports input.rep-row-chk, #repHarvSelectAll, #repLiveSelectAll').forEach((b) => { b.checked = false; });
         syncRepBulkBar();
+      });
+    }
+    if ($('repBulkCooldownBtn')) {
+      $('repBulkCooldownBtn').addEventListener('click', () => {
+        const ids = Array.from(repSelectedUserIds);
+        if (!ids.length) return;
+        openUserCooldownModal(ids, ids.length + ' selected user(s)', false);
+      });
+    }
+    if ($('repBulkClearCooldownBtn')) {
+      $('repBulkClearCooldownBtn').addEventListener('click', async () => {
+        const ids = Array.from(repSelectedUserIds);
+        if (!ids.length) return;
+        if (!confirm('End cooldown immediately for ' + ids.length + ' selected user(s)?')) return;
+        const btn = $('repBulkClearCooldownBtn');
+        btn.disabled = true;
+        try {
+          const res = await api('/api/admin/reports/user-cooldown', {
+            method: 'POST',
+            body: JSON.stringify({ userIds: ids, action: 'clear' }),
+          });
+          showToast(res.message || ('Cooldown ended for ' + ids.length + ' user(s)'));
+          repSelectedUserIds.clear();
+          syncRepBulkBar();
+          await loadReportsView(true);
+        } catch (err) { showToast(err.message, true); }
+        finally { btn.disabled = false; }
+      });
+    }
+    if ($('ucdDurationSelect')) {
+      $('ucdDurationSelect').addEventListener('change', () => {
+        const isCustom = $('ucdDurationSelect').value === 'custom';
+        $('ucdCustomMinInput')?.classList.toggle('hidden', !isCustom);
+        if (isCustom) $('ucdCustomMinInput')?.focus();
+      });
+    }
+    const closeUcdModal = () => $('userCooldownModal')?.classList.add('hidden');
+    if ($('ucdCloseBtn')) $('ucdCloseBtn').addEventListener('click', closeUcdModal);
+    if ($('ucdCancelBtn')) $('ucdCancelBtn').addEventListener('click', closeUcdModal);
+    if ($('userCooldownModal')) {
+      $('userCooldownModal').addEventListener('click', (e) => {
+        if (e.target === $('userCooldownModal')) closeUcdModal();
+      });
+    }
+    if ($('ucdConfirmBtn')) {
+      $('ucdConfirmBtn').addEventListener('click', async () => {
+        if (!ucdTargetUserIds.length) return closeUcdModal();
+        const selVal = $('ucdDurationSelect')?.value || '15';
+        const minutes = selVal === 'custom'
+          ? Math.max(1, Math.min(10080, Number($('ucdCustomMinInput')?.value || 15)))
+          : Number(selVal || 15);
+        if (!minutes || minutes < 1) return showToast('Enter valid cooldown minutes (1-10080).', true);
+        const reason = ($('ucdReasonInput')?.value || '').trim();
+        const forceLogout = Boolean($('ucdForceLogoutChk')?.checked);
+        const btn = $('ucdConfirmBtn');
+        btn.disabled = true;
+        try {
+          const res = await api('/api/admin/reports/user-cooldown', {
+            method: 'POST',
+            body: JSON.stringify({
+              userIds: ucdTargetUserIds,
+              action: 'set',
+              minutes,
+              forceLogout,
+              reason,
+            }),
+          });
+          showToast(res.message || ('Cooldown set for ' + ucdTargetUserIds.length + ' user(s)'));
+          closeUcdModal();
+          if (ucdFromGhostModal && activeGhostUserId) {
+            openGhostUserPanel(activeGhostUserId);
+          } else {
+            repSelectedUserIds.clear();
+            syncRepBulkBar();
+          }
+          await loadReportsView(true);
+        } catch (err) { showToast(err.message, true); }
+        finally { btn.disabled = false; }
       });
     }
     if ($('repBulkLogoutBtn')) {

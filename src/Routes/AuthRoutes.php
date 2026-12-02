@@ -437,6 +437,26 @@ final class AuthRoutes
             Http::json(Helpers::buildAdminSuspendedPayload(), 403);
         }
 
+        // Enforce Per-User Personal Cooldown Period (set by Admin in Monitor)
+        $uCdUntil = (int)($user['cooldownUntilTs'] ?? 0);
+        if ($uCdUntil > time()) {
+            $remSec = max(1, $uCdUntil - time());
+            $remHr = intdiv($remSec, 3600);
+            $remMin = intdiv($remSec % 3600, 60);
+            $remS = $remSec % 60;
+            $waitTxt = $remHr > 0
+                ? ($remMin > 0 ? "{$remHr}h {$remMin}m" : "{$remHr}h")
+                : ($remMin > 0 ? "{$remMin}m {$remS}s" : "{$remS}s");
+            Http::json([
+                'success' => false,
+                'error' => 'LoginCooldownActive',
+                'userCooldownActive' => true,
+                'cooldownRemainingSec' => $remSec,
+                'cooldownUntilTs' => $uCdUntil,
+                'message' => "Your account is in a temporary cooldown period. Please try again in {$waitTxt}.",
+            ], 429);
+        }
+
         // Enforce Admin "Force Logout All" Login Cooldown Timer (if active)
         $flCooldown = is_array($settings['forceLogoutCooldown'] ?? null) ? $settings['forceLogoutCooldown'] : null;
         if ($flCooldown && !empty($flCooldown['untilTs'])) {

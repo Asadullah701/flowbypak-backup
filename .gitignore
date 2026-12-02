@@ -25,6 +25,12 @@ FlowCookieAutoSync_*/
 dist-webstore/
 /*.zip
 
+# Local Mobile App workspace (contains keystore, local APKs, and proxy .env secrets — never push publicly)
+Mobile-app/
+extension-next/
+test-radar-extension/
+webstore-assets/
+
 # OS / IDE / Logs
 *.log
 .DS_Store

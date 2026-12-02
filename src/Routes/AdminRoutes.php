@@ -53,6 +53,11 @@ final class AdminRoutes
             self::adminReportsClearLogoutCooldown();
             return true;
         }
+        if ($method === 'POST' && $path === '/admin/reports/user-cooldown') {
+            Helpers::requireAdmin();
+            self::adminReportsUserCooldown();
+            return true;
+        }
         if ($method === 'POST' && $path === '/admin/reports/bulk-suspend') {
             Helpers::requireAdmin();
             self::adminReportsBulkSuspend();
@@ -3735,6 +3740,90 @@ final class AdminRoutes
                 $liveActiveTable[$li]['creditsTotal'] = $totL;
                 $liveActiveTable[$li]['creditsSpentEver'] = max(0, $totL - $remL);
             }
+            $uCdUntilL = $uObjL ? (int)($uObjL['cooldownUntilTs'] ?? 0) : 0;
+            $uCdRemL = $uCdUntilL > $now ? ($uCdUntilL - $now) : 0;
+            $liveActiveTable[$li]['cooldownUntilTs'] = $uCdRemL > 0 ? $uCdUntilL : 0;
+            $liveActiveTable[$li]['cooldownRemainingSec'] = $uCdRemL;
+            $liveActiveTable[$li]['cooldownActive'] = $uCdRemL > 0;
+            $liveActiveTable[$li]['cooldownMinutes'] = $uCdRemL > 0 ? (int)($uObjL['cooldownMinutes'] ?? 0) : 0;
+            $liveActiveTable[$li]['cooldownReason'] = $uCdRemL > 0 ? (string)($uObjL['cooldownReason'] ?? '') : '';
+        }
+        // Ensure any non-suspended user currently on a manual cooldown appears in Monitor even if offline
+        $activeUserCooldownsCount = 0;
+        foreach ($users as $uCd) {
+            if (!is_array($uCd) || !isset($uCd['id'])) {
+                continue;
+            }
+            $uCdUntil = (int)($uCd['cooldownUntilTs'] ?? 0);
+            if ($uCdUntil <= $now) {
+                continue;
+            }
+            $stCd = strtolower((string)($uCd['status'] ?? 'active'));
+            if ($stCd === 'suspended' || !empty($uCd['isLocked'])) {
+                continue;
+            }
+            $activeUserCooldownsCount++;
+            $cdUid = (int)$uCd['id'];
+            if (!isset($liveIdsSeen[$cdUid])) {
+                $liveIdsSeen[$cdUid] = true;
+                $hasResCd = isset($uCd['resellerId']) && $uCd['resellerId'] !== null && $uCd['resellerId'] !== '';
+                $ridCd = $hasResCd ? (int)$uCd['resellerId'] : null;
+                $rNameCd = $ridCd !== null && isset($resellersById[$ridCd])
+                    ? (string)($resellersById[$ridCd]['name'] ?? '')
+                    : ((string)($uCd['resellerName'] ?? '') ?: ($ridCd !== null ? "Reseller #$ridCd" : 'Direct / Admin'));
+                $cdIp = trim((string)($uCd['lastLoginIp'] ?? ''));
+                $cdRem = max(0, $uCdUntil - $now);
+                $cdCredRem = max(0, (int)($uCd['credits'] ?? 0));
+                $cdCredTot = max($cdCredRem, (int)($uCd['creditsTotal'] ?? 0));
+                $liveActiveTable[] = [
+                    'userId' => $cdUid,
+                    'email' => (string)($uCd['email'] ?? ''),
+                    'plan' => (string)($uCd['plan'] ?? 'pro'),
+                    'status' => $stCd,
+                    'isSuspended' => false,
+                    'maxDevices' => max(1, (int)($uCd['maxDevices'] ?? 1)),
+                    'resellerId' => $ridCd,
+                    'resellerName' => $rNameCd,
+                    'ip' => $cdIp !== '' ? $cdIp : '—',
+                    'country' => ($cdIp !== '' && isset($ipCountryMap[$cdIp])) ? $ipCountryMap[$cdIp] : $defaultCountry,
+                    'ipCount' => $cdIp !== '' ? 1 : 0,
+                    'cookieFetches1h' => 0,
+                    'cookieFetches24h' => 0,
+                    'creditsUsedToday' => 0,
+                    'creditsRemaining' => $cdCredRem,
+                    'creditsTotal' => $cdCredTot,
+                    'creditsSpentEver' => max(0, $cdCredTot - $cdCredRem),
+                    'slotsHit' => [],
+                    'extVersion' => '',
+                    'clientType' => '',
+                    'desktopVersion' => '',
+                    'devicePlatform' => '',
+                    'isMobile' => false,
+                    'lastSeenAt' => (int)($uCd['cooldownSetAt'] ?? $now),
+                    'lastSeenAgoSec' => max(0, $now - (int)($uCd['cooldownSetAt'] ?? $now)),
+                    'verdict' => 'SUSPICIOUS',
+                    'verdictLabel' => 'COOLDOWN',
+                    'verdictReason' => (string)($uCd['cooldownReason'] ?? 'Manual cooldown active'),
+                    'riskScore' => 25,
+                    'trustGrade' => 'C',
+                    'cooldownUntilTs' => $uCdUntil,
+                    'cooldownRemainingSec' => $cdRem,
+                    'cooldownActive' => true,
+                    'cooldownMinutes' => (int)($uCd['cooldownMinutes'] ?? 0),
+                    'cooldownReason' => (string)($uCd['cooldownReason'] ?? ''),
+                ];
+            }
+        }
+        foreach ($harvesterSuspects as $hi => $hsItem) {
+            $hUid = (int)($hsItem['userId'] ?? 0);
+            $uObjH = $usersById[$hUid] ?? null;
+            $hCdUntil = $uObjH ? (int)($uObjH['cooldownUntilTs'] ?? 0) : 0;
+            $hCdRem = $hCdUntil > $now ? ($hCdUntil - $now) : 0;
+            $harvesterSuspects[$hi]['cooldownUntilTs'] = $hCdRem > 0 ? $hCdUntil : 0;
+            $harvesterSuspects[$hi]['cooldownRemainingSec'] = $hCdRem;
+            $harvesterSuspects[$hi]['cooldownActive'] = $hCdRem > 0;
+            $harvesterSuspects[$hi]['cooldownMinutes'] = $hCdRem > 0 ? (int)($uObjH['cooldownMinutes'] ?? 0) : 0;
+            $harvesterSuspects[$hi]['cooldownReason'] = $hCdRem > 0 ? (string)($uObjH['cooldownReason'] ?? '') : '';
         }
         usort($liveActiveTable, static function (array $a, array $b): int {
             $sa = !empty($a['isSuspended']) || strtolower((string)($a['status'] ?? '')) === 'suspended' ? 1 : 0;
@@ -3867,6 +3956,7 @@ final class AdminRoutes
             'windowMinutes' => $ipWindowMin,
             'daysWindow' => $daysWindow,
             'forceLogoutCooldown' => $cooldownOut,
+            'activeUserCooldownsCount' => $activeUserCooldownsCount,
             'serverHeatmap' => $serverHeatmap,
             'liveCctvEvents' => $liveCctvEvents,
             'detectedExtensionIds' => $detectedExtensionIds,
@@ -4312,6 +4402,131 @@ final class AdminRoutes
         ]);
     }
 
+    private static function adminReportsUserCooldown(): void
+    {
+        $body = Http::body();
+        $ids = [];
+        if (is_array($body['userIds'] ?? null)) {
+            $ids = array_values(array_unique(array_filter(array_map('intval', $body['userIds']))));
+        } elseif (!empty($body['userId'])) {
+            $singleId = (int)$body['userId'];
+            if ($singleId > 0) {
+                $ids = [$singleId];
+            }
+        }
+        if (empty($ids)) {
+            Http::json(['success' => false, 'error' => 'Select at least 1 user first.'], 400);
+        }
+
+        $minutes = isset($body['minutes']) ? (int)$body['minutes'] : 0;
+        $actionRaw = strtolower(trim((string)($body['action'] ?? '')));
+        if ($actionRaw !== 'set' && $actionRaw !== 'clear') {
+            $actionRaw = $minutes > 0 ? 'set' : 'clear';
+        }
+        $isSet = ($actionRaw === 'set');
+        if ($isSet) {
+            if ($minutes < 1) {
+                Http::json(['success' => false, 'error' => 'Cooldown minutes must be at least 1.'], 400);
+            }
+            $minutes = min(10080, $minutes); // max 7 days
+        }
+        $forceLogout = $isSet && (!array_key_exists('forceLogout', $body) || !empty($body['forceLogout']));
+        $reason = trim((string)($body['reason'] ?? ''));
+        if ($reason === '' && $isSet) {
+            $reason = "Manual {$minutes}m cooldown by Admin";
+        }
+        $now = time();
+        $untilTs = $isSet ? ($now + $minutes * 60) : 0;
+        $ids = array_slice($ids, 0, 200);
+        $useMysqlFast = \App\Database::isEnabled();
+        $affected = 0;
+
+        $applyCooldownToUser = static function (array &$u) use ($isSet, $untilTs, $minutes, $now, $reason, $forceLogout): void {
+            if ($isSet) {
+                $u['cooldownUntilTs'] = $untilTs;
+                $u['cooldownMinutes'] = $minutes;
+                $u['cooldownSetAt'] = $now;
+                $u['cooldownReason'] = $reason;
+                if ($forceLogout) {
+                    $nextVer = ((int)($u['sessionVersion'] ?? 1)) + 1;
+                    $u['sessionVersion'] = $nextVer;
+                    $u['resetSessionFloor'] = $nextVer;
+                    $u['singleDeviceEnforced'] = true;
+                    $u['sessionLoggedOut'] = true;
+                    $u['activeDeviceSessions'] = [];
+                    $u['forcedLogoutAt'] = $now;
+                    $u['forcedLogoutCount'] = ((int)($u['forcedLogoutCount'] ?? 0)) + 1;
+                }
+            } else {
+                $u['cooldownUntilTs'] = 0;
+                $u['cooldownMinutes'] = 0;
+                $u['cooldownSetAt'] = 0;
+                $u['cooldownReason'] = '';
+            }
+            $u['updatedAt'] = Db::isoNow();
+        };
+
+        if ($useMysqlFast) {
+            foreach ($ids as $uid) {
+                $u = Db::findUserByIdMysql($uid);
+                if (!$u) {
+                    continue;
+                }
+                $applyCooldownToUser($u);
+                Db::upsertSingleUser($u);
+                if ($isSet && $forceLogout) {
+                    Helpers::purgeActiveClientSessionsForUser($u['id'], (string)($u['email'] ?? ''));
+                }
+                Helpers::recordUserActivityEvent(
+                    $uid,
+                    $isSet ? 'COOLDOWN_SET' : 'COOLDOWN_CLEARED',
+                    $isSet
+                        ? ("Personal cooldown set for {$minutes}m by Admin" . ($forceLogout ? ' (Force Logged Out)' : ''))
+                        : 'Personal cooldown ended early by Admin',
+                    ['ip' => '', 'clientType' => 'admin']
+                );
+                $affected++;
+            }
+        } else {
+            $users = Db::readUsers();
+            $idMap = array_fill_keys($ids, true);
+            foreach ($users as $i => $u) {
+                $uid = (int)($u['id'] ?? 0);
+                if (!isset($idMap[$uid])) {
+                    continue;
+                }
+                $applyCooldownToUser($users[$i]);
+                if ($isSet && $forceLogout) {
+                    Helpers::purgeActiveClientSessionsForUser($u['id'], (string)($u['email'] ?? ''));
+                }
+                Helpers::recordUserActivityEvent(
+                    $uid,
+                    $isSet ? 'COOLDOWN_SET' : 'COOLDOWN_CLEARED',
+                    $isSet
+                        ? ("Personal cooldown set for {$minutes}m by Admin" . ($forceLogout ? ' (Force Logged Out)' : ''))
+                        : 'Personal cooldown ended early by Admin',
+                    ['ip' => '', 'clientType' => 'admin']
+                );
+                $affected++;
+            }
+            if ($affected > 0) {
+                Db::writeUsers($users, ['immediate' => true]);
+            }
+        }
+
+        $msg = $isSet
+            ? "Cooldown ({$minutes} min) applied to {$affected} user(s)" . ($forceLogout ? ' & signed out immediately.' : '.')
+            : "Cooldown ended for {$affected} user(s) — they can access immediately.";
+        Http::json([
+            'success' => true,
+            'action' => $actionRaw,
+            'affectedCount' => $affected,
+            'minutes' => $isSet ? $minutes : 0,
+            'untilTs' => $untilTs,
+            'message' => $msg,
+        ]);
+    }
+
     private static function adminReportsBulkSuspend(): void
     {
         $body = Http::body();
@@ -4579,6 +4794,11 @@ final class AdminRoutes
                 'plainPasswordHint' => $user['plainPasswordHint'] ?? null,
                 'forcedLogoutAt' => (int)($user['forcedLogoutAt'] ?? 0),
                 'forcedLogoutCount' => (int)($user['forcedLogoutCount'] ?? 0),
+                'cooldownUntilTs' => ((int)($user['cooldownUntilTs'] ?? 0) > $now) ? (int)$user['cooldownUntilTs'] : 0,
+                'cooldownRemainingSec' => max(0, ((int)($user['cooldownUntilTs'] ?? 0)) - $now),
+                'cooldownActive' => ((int)($user['cooldownUntilTs'] ?? 0)) > $now,
+                'cooldownMinutes' => ((int)($user['cooldownUntilTs'] ?? 0) > $now) ? (int)($user['cooldownMinutes'] ?? 0) : 0,
+                'cooldownReason' => ((int)($user['cooldownUntilTs'] ?? 0) > $now) ? (string)($user['cooldownReason'] ?? '') : '',
                 'suspensionSnapshot' => $user['suspensionSnapshot'] ?? null,
                 'suspensionHistory' => is_array($user['suspensionHistory'] ?? null) ? $user['suspensionHistory'] : [],
             ],
