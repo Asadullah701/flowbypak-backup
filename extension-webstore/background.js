@@ -461,6 +461,11 @@ importScripts("projects-store.js", "ctp-background.js");
           var hashMatches = reqAccHash ? (curHash === reqAccHash) : (curSlotNum === bestSlot);
 
           if (!msg.forceReinject && dnrActive && hashMatches) {
+            if (msg.openInNewTab) {
+              try { chrome.tabs.create({ url: rawTargetUrl, active: true }); } catch (_e) {}
+              sendResponse({ ok: true, ready: true, navigated: true, targetUrl: rawTargetUrl, slotNumber: curSlotNum || bestSlot });
+              return;
+            }
             sendResponse({ ok: true, ready: true, navigated: false, targetUrl: rawTargetUrl, slotNumber: curSlotNum || bestSlot });
             return;
           }
@@ -476,7 +481,7 @@ importScripts("projects-store.js", "ctp-background.js");
 
           var cachedSlot = globalThis.__pakflowCookiesBySlot[bestSlot] || (st.pakflow_cookies_cache && st.pakflow_cookies_cache[bestSlot]);
           if (cachedSlot && Array.isArray(cachedSlot.cookies) && cachedSlot.cookies.length > 0 && (Date.now() - cachedSlot.ts) < 60000) {
-            await applyCookiesAndRefreshFlow(bestSlot, cachedSlot.cookies, { openFlow: false, targetUrl: rawTargetUrl }, mySeq, sendResponse);
+            await applyCookiesAndRefreshFlow(bestSlot, cachedSlot.cookies, { openFlow: Boolean(msg.openInNewTab), targetUrl: rawTargetUrl }, mySeq, sendResponse);
             return;
           }
 
@@ -511,7 +516,7 @@ importScripts("projects-store.js", "ctp-background.js");
                 sendResponse({ ok: false, navigated: false, targetUrl: rawTargetUrl });
                 return;
               }
-              await applyCookiesAndRefreshFlow(bestSlot, cookies, { openFlow: false, targetUrl: rawTargetUrl }, mySeq, sendResponse);
+              await applyCookiesAndRefreshFlow(bestSlot, cookies, { openFlow: Boolean(msg.openInNewTab), targetUrl: rawTargetUrl }, mySeq, sendResponse);
             });
           });
         } catch (_err) {

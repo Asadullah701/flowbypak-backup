@@ -49,6 +49,29 @@
     if (!ev || ev.source !== window || !ev.data || typeof ev.data !== "object") return;
     if (ev.data.type === "PAKFLOW_SITE_LOGIN" || ev.data.type === "PAKFLOW_PREPARE_FLOW") {
       ensureCookiesReady(true);
+    } else if (ev.data.type === "PAKFLOW_OPEN_PROJECT_IN_SLOT") {
+      var reqId = ev.data.reqId || "";
+      try {
+        chrome.runtime.sendMessage(
+          {
+            type: "PAKFLOW_OPEN_SAVED_PROJECT",
+            openInNewTab: true,
+            id: String(ev.data.id || "").toLowerCase(),
+            rawId: String(ev.data.rawId || ev.data.id || ""),
+            slotNumber: Number(ev.data.slotNumber) || 1,
+            accountHash: String(ev.data.accountHash || ""),
+            targetUrl: String(ev.data.targetUrl || "")
+          },
+          function (res) {
+            void (chrome.runtime && chrome.runtime.lastError);
+            try {
+              window.postMessage({ type: "PAKFLOW_OPEN_PROJECT_ACK", reqId: reqId, ok: Boolean(res && res.ok) }, "*");
+            } catch (_) {}
+          }
+        );
+      } catch (_) {
+        try { window.postMessage({ type: "PAKFLOW_OPEN_PROJECT_ACK", reqId: reqId, ok: false }, "*"); } catch (_e) {}
+      }
     }
   });
 

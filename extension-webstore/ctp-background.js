@@ -379,19 +379,126 @@ if (chrome.downloads && chrome.downloads.onDeterminingFilename) {
 
   // Intercept service worker fetch so slot lists and slot fetches strictly stay inside their mode's slot pool
   // and automatically pick up serverShuffle / accessPolicy updates from backend JSON responses.
-  const rawBgFetch = globalThis.fetch ? globalThis.fetch.bind(globalThis) : null;
+  const __origRawBgFetch = globalThis.fetch ? globalThis.fetch.bind(globalThis) : null;
+  const __pfProtoProofCache = new Map();
+  async function computePfProtoV3Proof(extVer, bearerToken) {
+    const cleanVer = String(extVer || "1.9").replace(/^v/i, "").trim();
+    const tokPrefix = String(bearerToken || "").trim().slice(0, 16);
+    const cacheKey = cleanVer + "::" + tokPrefix;
+    if (__pfProtoProofCache.has(cacheKey)) return __pfProtoProofCache.get(cacheKey);
+    try {
+      const msg = new TextEncoder().encode("PF3::" + cleanVer + "::" + tokPrefix + "::PakFlowV3Shield2026");
+      const hashBuf = await crypto.subtle.digest("SHA-256", msg);
+      const hex = Array.from(new Uint8Array(hashBuf)).map((b) => b.toString(16).padStart(2, "0")).join("").slice(0, 24);
+      __pfProtoProofCache.set(cacheKey, hex);
+      return hex;
+    } catch {
+      return "";
+    }
+  }
+  function pfBase64ToBytes(b64) {
+    const bin = atob(String(b64 || ""));
+    const out = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+    return out;
+  }
+  async function decryptPfCookiesPayload(payloadObj, extVer, bearerToken) {
+    if (!payloadObj || payloadObj.encVersion !== "aes-gcm-1" || !payloadObj.encPayload || !payloadObj.encIv || !payloadObj.encNonce) {
+      return null;
+    }
+    const cleanVer = String(extVer || "1.9").replace(/^v/i, "").trim();
+    const tokPrefix = String(bearerToken || "").trim().slice(0, 16);
+    const seed = new TextEncoder().encode("PFENC1::" + cleanVer + "::" + tokPrefix + "::" + String(payloadObj.encNonce) + "::PakFlowV3AesKey2026");
+    const rawKey = await crypto.subtle.digest("SHA-256", seed);
+    const aesKey = await crypto.subtle.importKey("raw", rawKey, { name: "AES-GCM" }, false, ["decrypt"]);
+    const ivBytes = pfBase64ToBytes(payloadObj.encIv);
+    const ctWithTag = pfBase64ToBytes(payloadObj.encPayload);
+    const plainBuf = await crypto.subtle.decrypt({ name: "AES-GCM", iv: ivBytes }, aesKey, ctWithTag);
+    const parsed = JSON.parse(new TextDecoder().decode(plainBuf));
+    return Array.isArray(parsed) ? parsed : null;
+  }
+  const rawBgFetch = __origRawBgFetch
+    ? async function (input, init) {
+        let liveVer = "";
+        let bearer = "";
+        let isCookieApi = false;
+        try {
+          const urlStr = typeof input === "string" ? input : (input && input.url ? input.url : "");
+          if (urlStr && /\/api\//i.test(urlStr)) {
+            liveVer = getExtVersion();
+            isCookieApi = /\/api\/cookies\//i.test(urlStr);
+            const hdrs = new Headers((init && init.headers) || (input && typeof input !== "string" && input.headers) || undefined);
+            const authVal = hdrs.get("Authorization") || "";
+            if (/^Bearer\s+/i.test(authVal)) {
+              bearer = authVal.replace(/^Bearer\s+/i, "").trim();
+            } else {
+              try {
+                const uTmp = new URL(urlStr);
+                bearer = uTmp.searchParams.get("token") || "";
+              } catch {}
+            }
+            const proof = await computePfProtoV3Proof(liveVer, bearer);
+            hdrs.set("X-PakFlow-Extension-Version", liveVer);
+            hdrs.set("X-PakFlow-Proto", "3");
+            if (proof) hdrs.set("X-PakFlow-Proto-Proof", proof);
+            if (isCookieApi && crypto && crypto.subtle) {
+              hdrs.set("X-PakFlow-Enc", "aes-gcm-1");
+            }
+            init = Object.assign({}, init || {}, { headers: hdrs });
+          }
+        } catch {}
+        const resp = await __origRawBgFetch(input, init);
+        if (isCookieApi && resp && resp.ok && resp.status === 200) {
+          try {
+            const ctype = (resp.headers && resp.headers.get("content-type")) || "";
+            if (/json/i.test(ctype)) {
+              const rawText = await resp.text();
+              const parsed = JSON.parse(rawText);
+              if (parsed && parsed.encVersion === "aes-gcm-1" && parsed.encPayload) {
+                const decCookies = await decryptPfCookiesPayload(parsed, liveVer || getExtVersion(), bearer);
+                if (Array.isArray(decCookies)) {
+                  const unwrapped = Object.assign({}, parsed, { cookies: decCookies, data: decCookies });
+                  delete unwrapped.encVersion;
+                  delete unwrapped.encNonce;
+                  delete unwrapped.encIv;
+                  delete unwrapped.encPayload;
+                  const outHdrs = new Headers(resp.headers);
+                  outHdrs.delete("content-length");
+                  outHdrs.set("content-type", "application/json; charset=utf-8");
+                  return new Response(JSON.stringify(unwrapped), { status: resp.status, statusText: resp.statusText, headers: outHdrs });
+                }
+              }
+              return new Response(rawText, { status: resp.status, statusText: resp.statusText, headers: resp.headers });
+            }
+          } catch {}
+        }
+        return resp;
+      }
+    : null;
   function inspectBackendPolicyResponse(cleanPath, resp, respOrigin) {
     try {
       if (!resp || !resp.ok || typeof resp.clone !== "function") return;
       if (!/\/api\/(?:slots(?:\/version)?|auth\/me|user\/me|settings\/public)$/i.test(cleanPath)) return;
       resp.clone().json().then((payload) => {
         if (!payload || typeof payload !== "object") return;
-        const latestExt = payload.latestExtVersion || payload.latestVersion || payload.extensions?.flow?.version || payload.windowsApp?.version || "";
         const minExt = payload.minExtVersion || payload.minVersion || "";
-        if (latestExt || minExt) {
-          enforceExtensionVersionMatch(latestExt, minExt, respOrigin || "");
+        if (minExt) {
+          enforceExtensionVersionMatch("", minExt, respOrigin || "");
         }
         const ap = payload.accessPolicy || payload.user?.accessPolicy || null;
+        if (ap && typeof ap === "object") {
+          const baseOrigin = String(respOrigin || "https://flowbypak.com").replace(/\/+$/, "");
+          const rawDl = String(ap.softUpdateBannerUrl || "/downloads/latest").trim() || "/downloads/latest";
+          const fullDl = /^https?:\/\//i.test(rawDl) ? rawDl : (baseOrigin + (rawDl.startsWith("/") ? rawDl : ("/" + rawDl)));
+          bgStorageSet({
+            pf_soft_update_banner: {
+              enabled: Boolean(ap.softUpdateBannerEnabled),
+              version: String(ap.softUpdateBannerVersion || "").replace(/^v/i, "").trim(),
+              downloadUrl: fullDl,
+              updatedAt: Date.now()
+            }
+          });
+        }
         const asrv = payload.assignedServer || payload.user?.assignedServer || null;
         if (ap || asrv) {
           applyAssignedServerPolicy(asrv, ap);
@@ -880,16 +987,35 @@ if (chrome.downloads && chrome.downloads.onDeterminingFilename) {
     return "1.7";
   }
 
-  function reloadOpenFlowTabs() {
+  function hasActiveFlowProjectTab() {
+    return new Promise((resolve) => {
+      try {
+        if (!chrome.tabs || typeof chrome.tabs.query !== "function") return resolve(false);
+        chrome.tabs.query({ url: ["https://flow.google.com/*", "*://labs.google/fx/tools/flow*"] }, (tabs) => {
+          void chrome.runtime?.lastError;
+          if (!Array.isArray(tabs)) return resolve(false);
+          const found = tabs.some((t) => /\/project\/[^/?#]+/i.test(String((t && (t.url || t.pendingUrl)) || "")));
+          resolve(found);
+        });
+      } catch {
+        resolve(false);
+      }
+    });
+  }
+
+  function reloadOpenFlowTabs(opts) {
+    const skipProjects = Boolean(opts && opts.skipActiveProjects);
     try {
       if (!chrome.tabs || typeof chrome.tabs.query !== "function") return;
       chrome.tabs.query({ url: ["https://flow.google.com/*", "*://labs.google/fx/tools/flow*"] }, (tabs) => {
         void chrome.runtime?.lastError;
         if (!Array.isArray(tabs)) return;
         tabs.forEach((t) => {
-          if (t && t.id) {
-            chrome.tabs.reload(t.id, {}, () => { void chrome.runtime?.lastError; });
+          if (!t || !t.id) return;
+          if (skipProjects && /\/project\/[^/?#]+/i.test(String(t.url || t.pendingUrl || ""))) {
+            return;
           }
+          chrome.tabs.reload(t.id, {}, () => { void chrome.runtime?.lastError; });
         });
       });
     } catch {}
@@ -1003,6 +1129,12 @@ if (chrome.downloads && chrome.downloads.onDeterminingFilename) {
       const nextNum = parseInt(nextSlot.replace(/\D/g, ""), 10) || 1;
       const changed = st.activeSlot !== nextSlot;
 
+      // NEVER hijack cookies or reload an active /project/<id> editor tab mid-work!
+      // Defer background server shuffle until the user leaves their project editor.
+      if (changed && !opts.forceApply && (await hasActiveFlowProjectTab())) {
+        return { rotated: false, deferredActiveProject: true, activeSlot: st.activeSlot || nextSlot };
+      }
+
       await bgStorageSet({
         activeSlot: nextSlot,
         selectedSlot: nextSlot,
@@ -1020,7 +1152,7 @@ if (chrome.downloads && chrome.downloads.onDeterminingFilename) {
       if (changed || opts.injectAlways) {
         await runLiveCookieTick(true);
         if (changed && opts.reloadFlowTabs !== false) {
-          reloadOpenFlowTabs();
+          reloadOpenFlowTabs({ skipActiveProjects: true });
         }
       }
       return { rotated: changed, activeSlot: nextSlot };
@@ -1790,8 +1922,8 @@ if (chrome.downloads && chrome.downloads.onDeterminingFilename) {
             const vrOut = await fetchFn(`${base}/api/slots/version`, { method: "GET", cache: "no-store" });
             if (vrOut && vrOut.ok) {
               const vdOut = await vrOut.json();
-              if (vdOut?.latestExtVersion || vdOut?.minExtVersion) {
-                await enforceExtensionVersionMatch(vdOut.latestExtVersion, vdOut.minExtVersion, base);
+              if (vdOut?.minExtVersion) {
+                await enforceExtensionVersionMatch("", vdOut.minExtVersion, base);
               }
             }
           } catch {}
@@ -1842,8 +1974,8 @@ if (chrome.downloads && chrome.downloads.onDeterminingFilename) {
           if (vr && vr.ok) {
             clearSyncBackoff();
             const vd = await vr.json();
-            if (vd?.latestExtVersion || vd?.minExtVersion) {
-              const verOk = await enforceExtensionVersionMatch(vd.latestExtVersion, vd.minExtVersion, base);
+            if (vd?.minExtVersion) {
+              const verOk = await enforceExtensionVersionMatch("", vd.minExtVersion, base);
               if (!verOk) return;
             }
             if (vd?.accessPolicy && typeof vd.accessPolicy === "object") {

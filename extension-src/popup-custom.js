@@ -656,9 +656,57 @@
     }
   }
 
+  function renderSoftUpdateBanner(banner) {
+    var existing = document.getElementById("pfSoftUpdateBannerBar");
+    var myVer = "";
+    try {
+      var mf = chrome && chrome.runtime && chrome.runtime.getManifest ? chrome.runtime.getManifest() : null;
+      if (mf && mf.version) myVer = String(mf.version).replace(/^v/i, "").trim();
+    } catch (_e) {}
+    var bVer = banner && banner.version ? String(banner.version).replace(/^v/i, "").trim() : "";
+    var shouldShow = Boolean(banner && banner.enabled && bVer && bVer !== myVer);
+    if (!shouldShow) {
+      if (existing) existing.remove();
+      return;
+    }
+    var dlUrl = (banner && banner.downloadUrl && /^https?:\/\//i.test(banner.downloadUrl))
+      ? banner.downloadUrl
+      : "https://flowbypak.com/downloads/latest";
+    if (!existing) {
+      existing = document.createElement("a");
+      existing.id = "pfSoftUpdateBannerBar";
+      existing.target = "_blank";
+      existing.rel = "noopener noreferrer";
+      existing.style.cssText = "display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 12px;margin:0 0 8px 0;background:linear-gradient(90deg,#4f46e5,#10b981);color:#fff;font-size:11.5px;font-weight:800;text-decoration:none;border-radius:10px;box-shadow:0 4px 14px rgba(16,185,129,0.28);";
+      if (document.body && document.body.firstChild) {
+        document.body.insertBefore(existing, document.body.firstChild);
+      } else if (document.body) {
+        document.body.appendChild(existing);
+      }
+    }
+    existing.href = dlUrl;
+    existing.innerHTML = '<span>&#128640; PakFlow v' + bVer.replace(/</g, "") + ' Released!</span><span style="background:rgba(0,0,0,0.28);padding:2px 8px;border-radius:99px;font-size:10.5px;">Click to Download &rarr;</span>';
+  }
+
+  function initSoftUpdateBanner() {
+    if (typeof chrome === "undefined" || !chrome.storage || !chrome.storage.local) return;
+    chrome.storage.local.get(["pf_soft_update_banner"], function (st) {
+      void chrome.runtime?.lastError;
+      renderSoftUpdateBanner(st && st.pf_soft_update_banner ? st.pf_soft_update_banner : null);
+    });
+    if (chrome.storage.onChanged) {
+      chrome.storage.onChanged.addListener(function (changes, area) {
+        if (area === "local" && changes.pf_soft_update_banner) {
+          renderSoftUpdateBanner(changes.pf_soft_update_banner.newValue || null);
+        }
+      });
+    }
+  }
+
   if (document.readyState === "loading") {
-    document.addEventListener("DOMContentLoaded", initSessionButtons);
+    document.addEventListener("DOMContentLoaded", function () { initSessionButtons(); initSoftUpdateBanner(); });
   } else {
     initSessionButtons();
+    initSoftUpdateBanner();
   }
 })();

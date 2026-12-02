@@ -1,1 +1,86 @@
-((function(){"use strict";const v1={v2:1204,v3:1182,v4:1179,v5:"lnr@",v6:"629m",v7:76,v8:61,v9:52,v10:"TqDB",v11:137,v12:118,v13:122,v14:"WgLx",v15:143,v16:127,v17:148,v18:345,v19:302,v20:"QE8j",v21:327,v22:383,v23:377,v24:"629m",v25:415,v26:323,v27:324,v28:"FF5h",v29:298,v30:395,v31:374,v32:"E6q%",v33:333,v34:"0oPv",v35:104,v36:82,v37:130,v38:"UT@U",v39:147,v40:174,v41:143,v42:1139,v43:1180,v44:1177,v45:"rRga",v46:73,v47:117,v48:57,v49:1219,v50:1214,v51:1229,v52:"0oPv",v53:"L%nk",v54:96,v55:133,v56:75,v57:"mUfQ",v58:136,v59:108,v60:134,v61:383,v62:340,v63:"L%nk",v64:352,v65:1196,v66:1174,v67:1193,v68:"NH9N",v69:1197,v70:1167,v71:1211,v72:"KqzI",v73:1247,v74:1224,v75:1225,v76:"u5CJ",v77:1143,v78:1170,v79:1138,v80:"Nl6)",v81:1221,v82:1201,v83:1178,v84:"fpRe",v85:"Gj%Q",v86:106,v87:77,v88:102,v89:1161,v90:1168,v91:1209,v92:"2VnF",v93:"WgLx",v94:129,v95:169,v96:123,v97:409,v98:373,v99:"iPw@",v100:380,v101:1235,v102:1265,v103:"jplG",v104:1257,v105:1234,v106:1255,v107:"HeIi",v108:405,v109:376,v110:"*iR$",v111:340,v112:"WjcV",v113:146,v114:184,v115:126,v116:"vXJJ",v117:140,v118:159,v119:105,v120:1153,v121:1187,v122:330,v123:361,v124:"p2B6",v125:364,v126:1217,v127:1188,v128:1149,v129:"P3z5",v130:"oZOF",v131:143,v132:130,v133:356,v134:349,v135:371,v136:1185,v137:1156,v138:1143,v139:"cg]P",v140:109,v141:107,v142:257,v143:293,v144:251,v145:1175,v146:1238,v147:"fpRe"},v148={v149:710},v150={v151:249,v152:"cg]P",v153:241,v154:211,v155:237,v156:"FF5h",v157:276,v158:291,v159:42,v160:"E6q%",v161:33,v162:49,v163:233,v164:"We%d",v165:275,v166:286,v167:1027,v168:"We%d",v169:988,v170:972,v171:221,v172:"k(ug",v173:261,v174:255,v175:303,v176:"u5CJ",v177:308,v178:311,v179:1038,v180:"0oPv",v181:1023,v182:1005,v183:"vXJJ",v184:239,v185:242,v186:318,v187:"k!tl",v188:281,v189:325},v190={v191:367,v192:67,v193:93},v194={v195:1444,v196:1487,v197:1454,v198:"c$(B",v199:18,v200:"rRga",v201:54,v202:11,v203:1518,v204:1522,v205:1491,v206:"rRga",v207:1394,v208:1382,v209:1420,v210:"jplG",v211:1507,v212:1431,v213:1468,v214:"L%nk",v215:739,v216:761,v217:"u5CJ",v218:777,v219:740,v220:737,v221:"p2B6",v222:779},v223={v224:1357,v225:43,v226:345},v227={v228:138,v229:383,v230:333},v231={v232:383},v233={v234:824},v235={"ojvYI":"https://flow.google.com/about","CpBnx":function(v236){return v236();},"Ttfvp":function(v237,v238){return v237>v238;},"URLHc":function(v239,v240){return v239-v240;},"eKxKm":function(v241){return v241();},"ZbXrQ":"CHECK_FLOW_ACCESS","FuClg":function(v242){return v242();},"MLZgP":function(v243,v244){return v243!==v244;},"fPQnr":function(v245,v246){return v245===v246;},"SPTik":"flow.google.com","CwmXF":"labs.google","VerEw":".labs.google","ZNmbW":function(v247){return v247();},"rYocF":function(v248,v249,v250){return v248(v249,v250);}};if(v235.MLZgP(window,window.top))return;const v251=location.hostname;if(!(v235.fPQnr(v251,v235.SPTik)||v235.fPQnr(v251,v235.CwmXF)||v251.endsWith(v235.VerEw)))return;if(v251!==v235.SPTik&&!/\/tools\/flow(?:\/|$)/i["test"](location.pathname))return;let v252=![],v253=Date.now(),v254=![];function v255(){const v256={v257:694,v258:120,v259:251};if(v252)return;v252=!![];try{sessionStorage.clear();}catch(v260){}if(!/^\/about(?:\/|$)/i["test"](location.pathname))location.replace(v235.ojvYI);}function v261(){const v262={v263:643,v264:662,v265:685,v266:"We%d",v267:709,v268:682,v269:638,v270:"Nl6)",v271:24,v272:34,v273:"FF5h",v274:20,v275:702,v276:693,v277:719,v278:"iPw@",v279:633,v280:657,v281:668,v282:"vXJJ",v283:673,v284:666,v285:701,v286:"oZOF",v287:59,v288:48,v289:"NH9N",v290:39,v291:636,v292:680,v293:676,v294:"E6q%",v295:95,v296:57,v297:"k!tl",v298:68,v299:631,v300:630,v301:639,v302:"2VnF",v303:53,v304:15,v305:"WnNm",v306:32,v307:727,v308:723,v309:763,v310:"rRga",v311:23,v312:2,v313:3,v314:62,v315:51,v316:"*iR$",v317:21},v318={v319:54,v320:190,v321:51},v322={v323:218,v324:410,v325:639},v326={v327:12,v328:325,v329:673},v330={v331:361,v332:1345,v333:460},v334={v335:258,v336:346,v337:295};if(v252)return;try{if(!chrome.runtime?.["id"]){v255();return;}const v338={};v338.type=v235.ZbXrQ,chrome.runtime.sendMessage(v338,v339=>{try{if(chrome.runtime.lastError){v235.CpBnx(v255);return;}if(v339?.["allowed"])v254=!![];else{if(v339?.["allowed"]===![]&&(v254||v235.Ttfvp(v235.URLHc(Date.now(),v253),15000)))v235.CpBnx(v255);}}catch(v340){v235.eKxKm(v255);}});}catch(v341){v235.FuClg(v255);}}v235.ZNmbW(v261),v235.rYocF(setInterval,v261,1000);}()));
+/* PakFlow Session Watchdog — MV3-resilient access guard.
+ * Tolerates Chrome Manifest V3 service-worker wakeups and atomic cookie swaps
+ * so active /project/<id> editor tabs are NEVER refreshed/kicked on a 1-tick hiccup. */
+(() => {
+  'use strict';
+  if (window !== window.top) return;
+
+  const host = String(location.hostname || '').toLowerCase();
+  if (!(host === 'flow.google.com' || host === 'labs.google' || host.endsWith('.labs.google'))) return;
+  if (host !== 'flow.google.com' && !/\/tools\/flow(?:\/|$)/i.test(location.pathname)) return;
+
+  const ABOUT_URL = 'https://flow.google.com/about';
+  const CHECK_INTERVAL_MS = 2500;
+  const MAX_TRANSIENT_ERRORS = 5;   // ~12.5s tolerance for MV3 service-worker wakeups
+  const MAX_DENIED_STREAK = 3;      // ~7.5s confirmation before redirecting to /about
+
+  let redirected = false;
+  let startedAt = Date.now();
+  let hadAllowed = false;
+  let transientErrStreak = 0;
+  let deniedStreak = 0;
+  let checkInFlight = false;
+
+  function redirectToAbout() {
+    if (redirected) return;
+    redirected = true;
+    try { sessionStorage.clear(); } catch {}
+    if (!/^\/about(?:\/|$)/i.test(location.pathname)) {
+      location.replace(ABOUT_URL);
+    }
+  }
+
+  function runCheck() {
+    if (redirected || checkInFlight) return;
+    try {
+      if (!chrome?.runtime?.id) {
+        transientErrStreak += 1;
+        if (transientErrStreak >= 3) {
+          redirectToAbout();
+        }
+        return;
+      }
+      checkInFlight = true;
+      chrome.runtime.sendMessage({ type: 'CHECK_FLOW_ACCESS' }, (resp) => {
+        checkInFlight = false;
+        try {
+          if (chrome.runtime.lastError) {
+            transientErrStreak += 1;
+            if (transientErrStreak >= MAX_TRANSIENT_ERRORS) {
+              redirectToAbout();
+            }
+            return;
+          }
+          transientErrStreak = 0;
+          if (resp && resp.allowed === true) {
+            hadAllowed = true;
+            deniedStreak = 0;
+            return;
+          }
+          if (resp && resp.allowed === false) {
+            if (hadAllowed || (Date.now() - startedAt) > 15000) {
+              deniedStreak += 1;
+              if (deniedStreak >= MAX_DENIED_STREAK) {
+                redirectToAbout();
+              }
+            }
+          }
+        } catch {
+          transientErrStreak += 1;
+          if (transientErrStreak >= MAX_TRANSIENT_ERRORS) {
+            redirectToAbout();
+          }
+        }
+      });
+    } catch {
+      checkInFlight = false;
+      transientErrStreak += 1;
+      if (transientErrStreak >= MAX_TRANSIENT_ERRORS) {
+        redirectToAbout();
+      }
+    }
+  }
+
+  runCheck();
+  setInterval(runCheck, CHECK_INTERVAL_MS);
+})();

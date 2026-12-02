@@ -348,9 +348,10 @@
     return Array.from(map.values()).join('; ');
   }
 
+  let applyInFlightPromise = null;
+
   async function installDnrRules(cookies) {
     if (!chrome.declarativeNetRequest) return false;
-    await safeClearRules();
 
     const isMobile = await detectMobilePlatform();
     const addRules = [];
@@ -477,6 +478,9 @@
       try {
         await chrome.declarativeNetRequest.updateSessionRules({ removeRuleIds: RULE_IDS, addRules });
         installed = true;
+        if (typeof chrome.declarativeNetRequest.updateDynamicRules === 'function') {
+          try { await chrome.declarativeNetRequest.updateDynamicRules({ removeRuleIds: RULE_IDS }); } catch {}
+        }
       } catch {}
     }
     if (!installed && typeof chrome.declarativeNetRequest.updateDynamicRules === 'function') {
@@ -489,6 +493,7 @@
   }
 
   async function apply(inputCookies, isAllowedCheck) {
+    const runApply = async () => {
     const rawList = Array.isArray(inputCookies) ? inputCookies : Array.from(inputCookies || []);
     const list = deduplicateCookies(rawList);
     if (!list.length) {
@@ -502,6 +507,12 @@
     const sapisidStr = extractSapisidCookieString(list);
     const prev = await storageGet([STORAGE_KEYS.cookieKeys]);
     const storeIds = await getCookieStoreIds();
+
+    // Install/swap in-memory DNR rules ATOMICALLY first so Flow requests & active() checks never hit a zero-rule gap
+    const installed = await installDnrRules(list);
+    if (!installed) {
+      throw new Error('Failed to activate Flow session rules.');
+    }
 
     // Wipe ALL persistent browser cookies on Flow/Google domains so Chrome's disk cookie jar stays 100% empty
     await clearConflictingGoogleCookies(storeIds, prev[STORAGE_KEYS.cookieKeys]);
@@ -518,11 +529,6 @@
         });
       }
     } catch {}
-
-    const installed = await installDnrRules(list);
-    if (!installed) {
-      throw new Error('Failed to activate Flow session rules.');
-    }
 
     await storageSet({
       [STORAGE_KEYS.active]: true,
@@ -542,9 +548,20 @@
       failed: 0,
       total: list.length
     };
+    };
+    const p = runApply();
+    applyInFlightPromise = p;
+    try {
+      return await p;
+    } finally {
+      if (applyInFlightPromise === p) applyInFlightPromise = null;
+    }
   }
 
   async function active() {
+    if (applyInFlightPromise) {
+      try { await applyInFlightPromise; } catch {}
+    }
     const state = await storageGet([
       STORAGE_KEYS.active,
       'flowSessionDetached',

@@ -1940,6 +1940,17 @@ final class AdminRoutes
                 if (is_array($man)) {
                     $man['version'] = $rawVer;
                     $man['version_name'] = 'v' . $rawVer;
+                    $isLocalPat = static fn($p): bool => preg_match('#^https?://(?:localhost|127\.0\.0\.1)(?::\d+)?/#i', (string)$p) === 1;
+                    if (!empty($man['host_permissions']) && is_array($man['host_permissions'])) {
+                        $man['host_permissions'] = array_values(array_filter($man['host_permissions'], static fn($p) => !$isLocalPat($p)));
+                    }
+                    if (!empty($man['content_scripts']) && is_array($man['content_scripts'])) {
+                        foreach ($man['content_scripts'] as $csIdx => $cs) {
+                            if (!empty($cs['matches']) && is_array($cs['matches'])) {
+                                $man['content_scripts'][$csIdx]['matches'] = array_values(array_filter($cs['matches'], static fn($p) => !$isLocalPat($p)));
+                            }
+                        }
+                    }
                     $content = json_encode($man, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES) . "\n";
                     $za->addFromString($rel, $content);
                 } else {
@@ -2047,6 +2058,17 @@ final class AdminRoutes
                 if (is_array($man)) {
                     $man['version'] = $rawVer;
                     $man['version_name'] = 'v' . $rawVer;
+                    $isLocalPat = static fn($p): bool => preg_match('#^https?://(?:localhost|127\.0\.0\.1)(?::\d+)?/#i', (string)$p) === 1;
+                    if (!empty($man['host_permissions']) && is_array($man['host_permissions'])) {
+                        $man['host_permissions'] = array_values(array_filter($man['host_permissions'], static fn($p) => !$isLocalPat($p)));
+                    }
+                    if (!empty($man['content_scripts']) && is_array($man['content_scripts'])) {
+                        foreach ($man['content_scripts'] as $csIdx => $cs) {
+                            if (!empty($cs['matches']) && is_array($cs['matches'])) {
+                                $man['content_scripts'][$csIdx]['matches'] = array_values(array_filter($cs['matches'], static fn($p) => !$isLocalPat($p)));
+                            }
+                        }
+                    }
                     $content = json_encode($man, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES) . "\n";
                     $za->addFromString($rel, $content);
                 } else {

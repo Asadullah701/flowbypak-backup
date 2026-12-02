@@ -24,105 +24,14 @@
     if (!root) return;
     const style = document.createElement('style');
     style.id = 'pakflow-hide-reset-style';
-    style.textContent = '[data-pakflow-hide-reset="true"]{display:none!important;visibility:hidden!important;height:0!important;min-height:0!important;max-height:0!important;margin:0!important;padding:0!important;overflow:hidden!important;opacity:0!important;pointer-events:none!important;}[data-pakflow-unclickable-dots="true"],[data-pakflow-unclickable-dots="true"] *{pointer-events:none!important;cursor:default!important;}';
+    style.textContent = '[data-pakflow-hide-reset="true"]{display:none!important;visibility:hidden!important;height:0!important;min-height:0!important;max-height:0!important;margin:0!important;padding:0!important;overflow:hidden!important;opacity:0!important;pointer-events:none!important;}';
     root.appendChild(style);
     styleInjected = true;
   }
 
-  let dotsBlockerAttached = false;
-  function attachDotsBlocker() {
-    if (dotsBlockerAttached) return;
-    dotsBlockerAttached = true;
-    const blockEvent = (e) => {
-      const target = e.target && e.target.nodeType === 1 ? e.target : e.target?.parentElement;
-      if (target && target.closest && target.closest('[data-pakflow-unclickable-dots="true"]')) {
-        if (e.type === 'keydown' && e.key !== 'Enter' && e.key !== ' ') return;
-        e.preventDefault();
-        e.stopPropagation();
-        if (typeof e.stopImmediatePropagation === 'function') e.stopImmediatePropagation();
-      }
-    };
-    for (const evt of ['click', 'auxclick', 'contextmenu', 'mousedown', 'mouseup', 'pointerdown', 'pointerup', 'touchstart', 'touchend', 'keydown']) {
-      window.addEventListener(evt, blockEvent, true);
-      document.addEventListener(evt, blockEvent, true);
-    }
-  }
-
-  function markUnclickableDots(el) {
-    if (!el || el.nodeType !== 1) return;
-    if (el.getAttribute('data-pakflow-unclickable-dots') !== 'true') {
-      el.setAttribute('data-pakflow-unclickable-dots', 'true');
-      el.setAttribute('aria-disabled', 'true');
-      el.setAttribute('tabindex', '-1');
-    }
-    if (el.style.getPropertyValue('pointer-events') !== 'none') {
-      el.style.setProperty('pointer-events', 'none', 'important');
-    }
-    if (el.style.getPropertyValue('cursor') !== 'default') {
-      el.style.setProperty('cursor', 'default', 'important');
-    }
-  }
-
+  // Keep the top-right 3-dot project menu clickable so users can download/export full projects!
   function disableUltraThreeDots() {
-    if (/^ogs\.google\.com$/i.test(location.hostname)) return;
-    if (!document.body) return;
     ensureHideResetStyle();
-    attachDotsBlocker();
-
-    const ultraEls = [];
-    for (const el of document.querySelectorAll('span,div,p,a,button')) {
-      if (el.closest('#pakflow-my-projects-root')) continue;
-      if (normalizeText(el.textContent).toUpperCase() !== 'ULTRA') continue;
-      const r = el.getBoundingClientRect();
-      if (r.width > 0 && r.width < 180 && r.height > 0 && r.height < 70 && r.top >= 0 && r.top < 150) {
-        ultraEls.push({ el, rect: r });
-      }
-    }
-    if (!ultraEls.length) return;
-
-    const btns = document.querySelectorAll('button,[role="button"],a');
-    for (const btn of btns) {
-      if (btn.closest('#pakflow-my-projects-root')) continue;
-      if (btn.querySelector('img')) continue;
-      const label = (btn.getAttribute('aria-label') || btn.getAttribute('title') || btn.getAttribute('data-tooltip') || '').trim();
-      if (/google account|manage your google/i.test(label)) continue;
-      if (/model|aspect|ratio|veo|imagen|create|project|credit|sign out/i.test(label)) continue;
-
-      const bRect = btn.getBoundingClientRect();
-      if (bRect.width <= 0 || bRect.height <= 0 || bRect.width > 72 || bRect.height > 72 || bRect.top > 150) continue;
-
-      const btnText = normalizeText(btn.textContent);
-      if (/^(1|2|3|4|5|6|7|8|9|0|\+|ultra|pro|flow)$/i.test(btnText)) continue;
-
-      let nearUltra = false;
-      for (const u of ultraEls) {
-        if (btn === u.el || btn.contains(u.el) || u.el.contains(btn)) continue;
-        if (Math.abs(bRect.top - u.rect.top) > 55) continue;
-        const dxLeft = u.rect.left - bRect.right;
-        const dxRight = bRect.left - u.rect.right;
-        const dx = Math.max(dxLeft, dxRight, 0);
-        if (dx <= 200) {
-          nearUltra = true;
-          break;
-        }
-      }
-      if (!nearUltra) continue;
-
-      const isSettingsIcon =
-        /^(settings?|tune|preferences)$/i.test(btnText) ||
-        /\b(settings?|preferences?)\b/i.test(label);
-      const svgCircles = btn.querySelectorAll('svg circle').length === 3;
-      const isMoreIcon =
-        !isSettingsIcon && (
-          /^(more_vert|more_horiz|⋮|⋯|\.\.\.)$/i.test(btnText) ||
-          /\b(more(\s+(options|actions|menu))?|three\s*dots)\b/i.test(label) ||
-          svgCircles ||
-          btn.getAttribute('aria-haspopup') === 'menu'
-        );
-      if (isMoreIcon) {
-        markUnclickableDots(btn);
-      }
-    }
   }
 
   function readLogin() {

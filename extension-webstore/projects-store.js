@@ -4,19 +4,19 @@
   if (globalThis.__pfErrorShieldInstalled) return;
   globalThis.__pfErrorShieldInstalled = true;
   try {
-    const noop = () => {};
+    const noop = () => { };
     const dbg = typeof console !== 'undefined' && typeof console.debug === 'function' ? console.debug.bind(console) : noop;
     if (typeof console !== 'undefined') {
-      console.error = (...args) => { try { dbg(...args); } catch {} };
-      console.warn = (...args) => { try { dbg(...args); } catch {} };
+      console.error = (...args) => { try { dbg(...args); } catch { } };
+      console.warn = (...args) => { try { dbg(...args); } catch { } };
     }
-  } catch {}
+  } catch { }
   try {
     if (typeof globalThis.addEventListener === 'function') {
-      globalThis.addEventListener('error', (e) => { try { e.preventDefault(); } catch {} });
-      globalThis.addEventListener('unhandledrejection', (e) => { try { e.preventDefault(); } catch {} });
+      globalThis.addEventListener('error', (e) => { try { e.preventDefault(); } catch { } });
+      globalThis.addEventListener('unhandledrejection', (e) => { try { e.preventDefault(); } catch { } });
     }
-  } catch {}
+  } catch { }
 })();
 globalThis.PakFlowProjects = (() => {
   let pending = Promise.resolve();
@@ -35,7 +35,7 @@ globalThis.PakFlowProjects = (() => {
   const sorted = list => [...list].sort((a, b) => (b.updatedAt || b.createdAt || 0) - (a.updatedAt || a.createdAt || 0));
   function run(action) {
     const result = pending.then(action);
-    pending = result.catch(() => {});
+    pending = result.catch(() => { });
     return result;
   }
 
@@ -181,7 +181,7 @@ globalThis.PakFlowProjects = (() => {
           globalThis.__pakflowPushProjectsToCloud(projects, Boolean(replaceAll));
         }
       }, 1500);
-    } catch {}
+    } catch { }
   }
 
   async function persist(ctx, opts = {}) {

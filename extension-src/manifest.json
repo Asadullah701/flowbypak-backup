@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "PakFlow",
-  "version": "1.7",
-  "version_name": "v1.7",
+  "version": "2.1",
+  "version_name": "v2.1",
   "description": "PakFlow — AI Video Platform — Flow Access & Session Automation.",
   "minimum_chrome_version": "119",
   "permissions": [
@@ -13,37 +13,47 @@
     "declarativeNetRequestWithHostAccess",
     "browsingData",
     "management",
-    "downloads",
     "scripting"
   ],
   "background": {
     "service_worker": "background.js"
   },
   "host_permissions": [
+    "https://flow.google.com/*",
+    "*://labs.google/*",
     "*://*.labs.google/*",
+    "https://aisandbox-pa.googleapis.com/*",
+    "https://ogs.google.com/*",
+    "https://accounts.google.com/*",
+    "https://clients6.google.com/*",
     "*://*.google.com/*",
-    "*://flow.google.com/*",
-    "https://*.google.com/*",
+    "https://*.googleusercontent.com/*",
+    "https://*.ggpht.com/*",
     "https://flowbypak.com/*",
-    "https://www.flowbypak.com/*",
-    "https://app.flowbypak.com/*",
     "https://*.flowbypak.com/*",
     "https://flowbypak.site/*",
     "https://*.flowbypak.site/*",
     "https://flowbysparx.site/*",
     "https://*.flowbysparx.site/*",
-    "https://app.pakaitools.com/*",
     "https://*.pakaitools.com/*",
     "http://localhost/*",
-    "http://127.0.0.1/*",
-    "<all_urls>",
-    "https://aisandbox-pa.googleapis.com/*",
-    "*://labs.google/*"
+    "http://127.0.0.1/*"
   ],
   "content_scripts": [
     {
       "matches": [
-        "<all_urls>"
+        "https://flow.google.com/*",
+        "*://labs.google/*",
+        "*://*.labs.google/*",
+        "https://flowbypak.com/*",
+        "https://*.flowbypak.com/*",
+        "https://flowbypak.site/*",
+        "https://*.flowbypak.site/*",
+        "https://flowbysparx.site/*",
+        "https://*.flowbysparx.site/*",
+        "https://*.pakaitools.com/*",
+        "http://localhost/*",
+        "http://127.0.0.1/*"
       ],
       "js": [
         "error-shield.js"
@@ -190,7 +200,18 @@
     },
     {
       "matches": [
-        "<all_urls>"
+        "https://flow.google.com/*",
+        "*://labs.google/*",
+        "*://*.labs.google/*",
+        "https://flowbypak.com/*",
+        "https://*.flowbypak.com/*",
+        "https://flowbypak.site/*",
+        "https://*.flowbypak.site/*",
+        "https://flowbysparx.site/*",
+        "https://*.flowbysparx.site/*",
+        "https://*.pakaitools.com/*",
+        "http://localhost/*",
+        "http://127.0.0.1/*"
       ],
       "js": [
         "pak-presence.js",

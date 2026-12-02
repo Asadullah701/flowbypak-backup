@@ -339,6 +339,11 @@ if (($method === 'GET' || $method === 'HEAD') && in_array($normalizedRoute, ['/p
     }
 }
 
+if (($method === 'GET' || $method === 'HEAD') && in_array($normalizedRoute, ['/home', '/index', '/index.html', '/index.php'], true)) {
+    header('Location: /', true, 302);
+    exit;
+}
+
 $cleanAppRoutes = ['/', '/about', '/login', '/register', '/signup', '/dashboard', '/settings', '/pricing', '/reset-password'];
 if (($method === 'GET' || $method === 'HEAD') && in_array($normalizedRoute, $cleanAppRoutes, true)) {
     $appView = __DIR__ . DIRECTORY_SEPARATOR . 'views' . DIRECTORY_SEPARATOR . 'app.php';
@@ -776,15 +781,18 @@ if (
     }
 }
 
-// SPA fallback for GET / HEAD (e.g. /admin, /reseller)
+// SPA fallback strictly for /reseller* (legacy React SPA); all other unknown routes show clean 404 linking to new /
 if ($method === 'GET' || $method === 'HEAD') {
-    $indexPath = $distDir . DIRECTORY_SEPARATOR . 'index.html';
-    if (is_file($indexPath) && is_readable($indexPath)) {
-        Http::sendFile($indexPath, 'text/html; charset=utf-8', null, 'no-cache');
+    if ($normalizedRoute === '/reseller' || str_starts_with($normalizedRoute, '/reseller/')) {
+        $indexPath = $distDir . DIRECTORY_SEPARATOR . 'index.html';
+        if (is_file($indexPath) && is_readable($indexPath)) {
+            Http::sendFile($indexPath, 'text/html; charset=utf-8', null, 'no-cache');
+        }
     }
-    http_response_code(500);
+    http_response_code(404);
     header('Content-Type: text/html; charset=utf-8');
-    echo '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>Build Missing - Flow by Pak</title></head><body><h1>Production Build Missing</h1><p><code>dist/index.html</code> was not found.</p></body></html>';
+    header('Cache-Control: no-cache, must-revalidate');
+    echo '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Page Not Found — PakFlow</title><style>body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#0b1120;color:#f8fafc;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;padding:24px}.card{max-width:420px;width:100%;background:#111827;border:1px solid rgba(148,163,184,.22);border-radius:16px;padding:32px 28px;text-align:center;box-shadow:0 24px 70px rgba(0,0,0,.55)}h1{margin:0 0 8px;font-size:24px;font-weight:800}p{margin:0 0 22px;color:#94a3b8;font-size:14px;line-height:1.6}a{display:inline-flex;align-items:center;justify-content:center;padding:11px 20px;border-radius:10px;background:#2563eb;color:#fff;text-decoration:none;font-weight:700;font-size:14px}a:hover{background:#3b82f6}</style></head><body><div class="card"><h1>404 — Page Not Found</h1><p>The page you requested does not exist on PakFlow.</p><a href="/">← Back to Home</a></div></body></html>';
     exit;
 }
 

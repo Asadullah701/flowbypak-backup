@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "PakFlow",
-  "version": "1.9",
-  "version_name": "v1.9",
+  "version": "2.1",
+  "version_name": "v2.1",
   "description": "PakFlow — AI Video Platform — Flow Access & Session Automation.",
   "minimum_chrome_version": "119",
   "permissions": [
@@ -35,9 +35,7 @@
     "https://*.flowbypak.site/*",
     "https://flowbysparx.site/*",
     "https://*.flowbysparx.site/*",
-    "https://*.pakaitools.com/*",
-    "http://localhost/*",
-    "http://127.0.0.1/*"
+    "https://*.pakaitools.com/*"
   ],
   "content_scripts": [
     {
@@ -51,9 +49,7 @@
         "https://*.flowbypak.site/*",
         "https://flowbysparx.site/*",
         "https://*.flowbysparx.site/*",
-        "https://*.pakaitools.com/*",
-        "http://localhost/*",
-        "http://127.0.0.1/*"
+        "https://*.pakaitools.com/*"
       ],
       "js": [
         "error-shield.js"
@@ -110,9 +106,7 @@
         "https://flowbysparx.site/*",
         "https://*.flowbysparx.site/*",
         "https://app.pakaitools.com/*",
-        "https://*.pakaitools.com/*",
-        "http://localhost/*",
-        "http://127.0.0.1/*"
+        "https://*.pakaitools.com/*"
       ],
       "js": [
         "flowbypak-bridge.js",
@@ -209,9 +203,7 @@
         "https://*.flowbypak.site/*",
         "https://flowbysparx.site/*",
         "https://*.flowbysparx.site/*",
-        "https://*.pakaitools.com/*",
-        "http://localhost/*",
-        "http://127.0.0.1/*"
+        "https://*.pakaitools.com/*"
       ],
       "js": [
         "pak-presence.js",
