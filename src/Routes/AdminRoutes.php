@@ -1719,6 +1719,8 @@ final class AdminRoutes
                 'pakTts' => false,
             ],
             'extensions' => ['flow' => $flowExt],
+            // Expose minExtVersion as latestExtVersion so legacy v1.8/v1.9 extensions keep working when v2.1 ZIP is published
+            'latestExtVersion' => Helpers::normalizeExtVersionString($settings['minExtVersion'] ?? $defaults['minExtVersion'], '1.5'),
             'minExtVersion' => Helpers::normalizeExtVersionString($settings['minExtVersion'] ?? $defaults['minExtVersion'], '1.5'),
             'accessPolicy' => array_merge($defaults['accessPolicy'], is_array($settings['accessPolicy'] ?? null) ? $settings['accessPolicy'] : []),
             'serverShuffle' => array_merge($defaults['serverShuffle'], is_array($settings['serverShuffle'] ?? null) ? $settings['serverShuffle'] : []),
@@ -3308,7 +3310,7 @@ final class AdminRoutes
             $uObjFull = $usersById[$uid] ?? null;
             $uCredRem = $uObjFull ? max(0, (int)($uObjFull['credits'] ?? 0)) : 0;
             $uCredTot = $uObjFull ? max($uCredRem, (int)($uObjFull['creditsTotal'] ?? 0)) : 0;
-            $creditsSpentEver = max(0, $uCredTot - $uCredRem);
+            $creditsSpentEver = max($creditsUsed, max(0, $uCredTot - $uCredRem));
             $sharedCnt = (int)($userSharedIpMax[$uid] ?? 1);
             $extVer = trim((string)($agg['extVersion'] ?? ''));
             $clientType = (string)($agg['clientType'] ?? '');
@@ -3340,16 +3342,21 @@ final class AdminRoutes
             $verdictLabel = 'Normal';
 
             $noCreditsToday = ($creditsUsed <= 0);
-            $neverSpentCredits = ($creditsSpentEver <= 0 && $uCredTot > 0);
+            $neverSpentCredits = ($creditsSpentEver <= 0 && $creditsUsed <= 0 && $uCredTot > 0);
             $swInfo = $userSweepMap[$uid] ?? ['maxZeroCreditServers' => 0, 'maxSeqSteps' => 0, 'isSequentialSweep' => false];
             $isSeqSweep = !$isMobileUser && !empty($swInfo['isSequentialSweep']) && $neverSpentCredits && $c1h >= 12;
             $maxZeroStreak = (int)($swInfo['maxZeroCreditServers'] ?? 0);
 
-            // HIGH-CONFIDENCE THIEF SIGNALS ONLY (zero false positives on real customers & Mobile App users!):
+            // HIGH-CONFIDENCE THIEF SIGNALS ONLY (zero false positives on real paying customers & Mobile App users!):
             // 1) No-Ext API Script: direct API pulls without Chrome Extension, Desktop App, or Mobile App/Browser
             $isNoExtScraper = (!$isMobileUser && $isBlankExt && ($c1h >= 10 || $flow1hCnt >= 3 || $c5m >= 5));
-            // 2) Fast Bot Burst: hitting different Flow servers within <=8 seconds 5+ times, OR 20+ pulls in 5m across 5+ servers
-            $isFastBurstScraper = !$isMobileUser && (($rapidBurst >= 5) || ($c5m >= 20 && $flow1hCnt >= 5));
+            // 2) Fast Bot Burst: 0-credit / blank-ext rapid <8s switches (>=5) or >=20 pulls/5m across 5+ servers;
+            //    paying official-ext users who actively spent credits today only trip on extreme bot bursts (>=25 rapid switches)
+            $isFastBurstScraper = !$isMobileUser && (
+                ($noCreditsToday && (($rapidBurst >= 5) || ($c5m >= 20 && $flow1hCnt >= 5)))
+                || ($rapidBurst >= 25)
+                || ($isBlankExt && (($rapidBurst >= 5) || ($c5m >= 20 && $flow1hCnt >= 5)))
+            );
             // 3) Mass 0-Credit Lifetime Harvester: NEVER spent a single credit EVER AND pulling 6+ Flow servers with >=60 pulls/1h
             $isMassZeroHarvester = (!$isMobileUser && $neverSpentCredits && $flow1hCnt >= 6 && $c1h >= 60);
             // 4) Admin Upload Shadow Grabber: re-grabbed 4+ freshly updated servers within 15m of admin upload with 0 lifetime credits
