@@ -452,7 +452,11 @@ if ($method === 'GET' && in_array($reqPath, ['/api/slots/version', '/api/cookies
                 'blockOnLogout' => !array_key_exists('blockOnLogout', $ap) || (bool)$ap['blockOnLogout'],
                 'blockOnExpired' => !array_key_exists('blockOnExpired', $ap) || (bool)$ap['blockOnExpired'],
                 'portalGraceSeconds' => max(3, min(120, (int)($ap['portalGraceSeconds'] ?? 15))),
+                'softUpdateBannerEnabled' => !empty($ap['softUpdateBannerEnabled']),
+                'softUpdateBannerVersion' => ltrim(trim((string)($ap['softUpdateBannerVersion'] ?? '2.0')), 'vV') ?: '2.0',
+                'softUpdateBannerUrl' => trim((string)($ap['softUpdateBannerUrl'] ?? '/downloads/latest')) ?: '/downloads/latest',
             ];
+            $enforceNewExtProto = !empty($ap['enforceNewExtProto']);
             $sh = is_array($st['serverShuffle'] ?? null) ? $st['serverShuffle'] : [];
             $rawShuffle = [
                 'enabled' => !empty($sh['enabled']),
@@ -480,6 +484,7 @@ if ($method === 'GET' && in_array($reqPath, ['/api/slots/version', '/api/cookies
             'rawShuffle' => $rawShuffle,
             'latestExtVersion' => $latestExtVersion,
             'minExtVersion' => $minExtVersion,
+            'enforceNewExtProto' => !empty($enforceNewExtProto),
         ];
         if ($rawShuffle !== null) {
             if (!is_dir($dataDir)) {
@@ -534,14 +539,30 @@ if ($method === 'GET' && in_array($reqPath, ['/api/slots/version', '/api/cookies
     header('Cache-Control: no-store, no-cache, must-revalidate, private');
     header('X-LiteSpeed-Cache-Control: no-cache');
     $enforcedMinExt = !empty($cachedSnap['minExtVersion']) ? (string)$cachedSnap['minExtVersion'] : ($cachedSnap['latestExtVersion'] ?? null);
+    $downloadVerOut = $cachedSnap['latestExtVersion'] ?? $enforcedMinExt;
+    $reqProto = trim(Http::header('x-pakflow-proto'));
+    $reqUa = Http::header('user-agent');
+    $isNewProtoOrDesktop = ($reqProto === '3') || (stripos($reqUa, 'PakFlowDesktop/') !== false);
+    // When "Kill Old Extensions" is ON, immediately push the new release version floor to legacy extensions
+    // (which lack X-PakFlow-Proto: 3) so they wipe cached cookies & show the Update Required overlay within 1 tick!
+    if (!empty($cachedSnap['enforceNewExtProto']) && !$isNewProtoOrDesktop) {
+        $bannerTargetVer = is_array($policyMeta) ? ltrim(trim((string)($policyMeta['softUpdateBannerVersion'] ?? '')), 'vV') : '';
+        $killVer = $downloadVerOut ?: ($bannerTargetVer ?: '2.0');
+        if ($bannerTargetVer !== '' && version_compare($bannerTargetVer, $killVer, '>')) {
+            $killVer = $bannerTargetVer;
+        }
+        if (version_compare($killVer, '2.0', '<')) {
+            $killVer = '2.0';
+        }
+        $enforcedMinExt = $killVer;
+    }
     Http::json([
         'success' => true,
         'version' => $ver,
         'slot' => $slotNum > 0 ? $slotNum : null,
-        // Use minExtVersion as the enforced floor so Chrome Web Store v1.8 & v1.9 both work smoothly without false update lockouts
         'latestExtVersion' => $enforcedMinExt,
         'minExtVersion' => $enforcedMinExt,
-        'downloadExtVersion' => $cachedSnap['latestExtVersion'] ?? $enforcedMinExt,
+        'downloadExtVersion' => $downloadVerOut,
         'accessPolicy' => $policyMeta,
         'serverShuffle' => $shuffleMeta,
     ]);
