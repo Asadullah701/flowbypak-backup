@@ -216,6 +216,25 @@
   let lastActionTime = 0;
   let setupStartTime = 0;
   let silentSetupTimer = null;
+  let lpUnavailableUntil = 0;
+
+  function menuHasLowerPriorityItem() {
+    const items = document.querySelectorAll('[role="menuitem"]');
+    for (const it of items) {
+      if (cleanText(it.textContent).includes('Lower Priority')) return true;
+    }
+    return false;
+  }
+
+  function isVideoIngredientMode() {
+    const btns = document.querySelectorAll('button, div, span');
+    for (const el of btns) {
+      if (el.childNodes.length === 1 && el.childNodes[0].nodeType === 3) {
+        if ((el.textContent || '').includes('Length based on ingredient')) return true;
+      }
+    }
+    return false;
+  }
 
   function setSilentSetup(on) {
     const docEl = document.documentElement;
@@ -261,6 +280,7 @@
     });
 
     // 2. Immediately hide "Lower Priority" menuitems & highlight active fake model BEFORE paint!
+    if (Date.now() <= lpUnavailableUntil) return;
     const items = document.querySelectorAll('[role="menuitem"]');
     if (items.length > 0) {
       items.forEach((item) => {
@@ -396,6 +416,19 @@
 
     // Smooth Video Model Selection (Veo / Omni)
     if (cleaned.includes('Veo') || cleaned.includes('Omni')) {
+      const hasLpOption = menuHasLowerPriorityItem();
+      if (!hasLpOption) {
+        // Video-ingredient / Omni-only mode (no Lower Priority option exists in menu):
+        // Let Google Flow handle the click natively so switching Omni 1.2 <-> Omni 1.1 works smoothly!
+        fakeModelName = cleaned;
+        setupState = 6;
+        lpUnavailableUntil = Date.now() + 20000;
+        setSilentSetup(false);
+        const modelBtn = findModelMenuButton();
+        if (modelBtn) modelBtn.removeAttribute('data-fake-model');
+        return;
+      }
+
       e.stopPropagation();
       e.preventDefault();
       e.stopImmediatePropagation();
@@ -437,7 +470,6 @@
         [menuItem, openMenu, document.activeElement, document.body, document, window].forEach((tgt) => {
           try { if (tgt) tgt.dispatchEvent(new KeyboardEvent('keydown', escEv)); } catch {}
         });
-        // Final fallback: toggle expanded model trigger button if dropdown is still mounted
         const stillOpen = document.querySelector('[role="menu"]');
         const triggerBtn = findModelMenuButton();
         if (stillOpen && triggerBtn && triggerBtn.getAttribute('aria-expanded') === 'true') {
@@ -454,6 +486,7 @@
       if (!e.isTrusted) return;
       const item = e.target && e.target.closest && e.target.closest('[role="menuitem"]');
       if (!item) return;
+      if (!menuHasLowerPriorityItem()) return;
       const cleaned = cleanText(item.textContent);
       if ((cleaned.includes('Veo') || cleaned.includes('Omni')) && !cleaned.includes('Lower Priority')) {
         e.stopPropagation();
@@ -675,8 +708,20 @@
       }
     }
 
-    // Re-sync silently if Flow SPA reset the model away from Lower Priority
-    if (setupState === 6 && modelBtn && !modelBtn.textContent.includes('Lower Priority') && modelBtn.getAttribute('aria-expanded') !== 'true') {
+    // Video-ingredient / Omni-only mode bypass: do NOT fight Flow when Lower Priority is unavailable
+    if (isVideoIngredientMode()) {
+      lpUnavailableUntil = Math.max(lpUnavailableUntil, now + 4000);
+      if (setupState < 6) {
+        setupState = 6;
+        setSilentSetup(false);
+      }
+      if (modelBtn && !modelBtn.textContent.includes('Lower Priority')) {
+        modelBtn.removeAttribute('data-fake-model');
+      }
+    }
+
+    // Re-sync silently if Flow SPA reset the model away from Lower Priority (only when LP is actually available)
+    if (setupState === 6 && now > lpUnavailableUntil && modelBtn && !modelBtn.textContent.includes('Lower Priority') && modelBtn.getAttribute('aria-expanded') !== 'true') {
       if (!fakeModelName && creditMap[cleanText(modelBtn.textContent)]) {
         fakeModelName = cleanText(modelBtn.textContent);
       }
@@ -685,7 +730,7 @@
 
     if (setupState === 6) {
       setSilentSetup(false);
-      if (!fakeModelName) {
+      if (!fakeModelName || now <= lpUnavailableUntil) {
         document.querySelectorAll('button[data-fake-model]').forEach((b) => b.removeAttribute('data-fake-model'));
         document.querySelectorAll('[data-fake-credits]').forEach((el) => el.removeAttribute('data-fake-credits'));
         return;
@@ -784,8 +829,11 @@
     if (setupState === 4) {
       const items = document.querySelectorAll('[role="menuitem"]');
       let foundLp = false;
+      let hasAnyModelItem = false;
       for (const it of items) {
-        if (cleanText(it.textContent).includes('Lower Priority')) {
+        const ct = cleanText(it.textContent);
+        if (ct.includes('Veo') || ct.includes('Omni')) hasAnyModelItem = true;
+        if (ct.includes('Lower Priority')) {
           fakeModelName = fakeModelName || 'Omni 1.2 Flash';
           if (modelBtn) modelBtn.setAttribute('data-fake-model', fakeModelName);
           simulateClick(it, true);
@@ -795,6 +843,20 @@
           setupState = 5;
           break;
         }
+      }
+      if (!foundLp && hasAnyModelItem) {
+        // Dropdown mounted with real models (e.g., Omni 1.2 / 1.1 in ingredient mode) and NO Lower Priority option:
+        // Finish cleanly without fighting the menu!
+        lpUnavailableUntil = now + 20000;
+        lastClickType = '';
+        lastActionTime = now;
+        if (document.documentElement.classList.contains('pf-silent-setup')) {
+          setupState = 5;
+        } else {
+          setupState = 6;
+          setSilentSetup(false);
+        }
+        return;
       }
       if (!foundLp && (now - lastActionTime) >= POPOVER_WAIT_MS) {
         lastClickType = '';
