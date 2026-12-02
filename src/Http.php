@@ -144,11 +144,15 @@ final class Http
         header('Referrer-Policy: strict-origin-when-cross-origin');
         $origin = self::header('origin');
         if ($origin !== '') {
-            header('Access-Control-Allow-Origin: ' . $origin);
-            header('Access-Control-Allow-Credentials: true');
-            header('Vary: Origin');
-        } else {
-            header('Access-Control-Allow-Origin: *');
+            $isTrustedOrigin = preg_match(
+                '#^https://(?:[a-z0-9-]+\.)?(?:flowbypak\.com|flowbypak\.site|flowbysparx\.site|pakaitools\.com)$|^chrome-extension://[a-p]{32}$|^http://(?:localhost|127\.0\.0\.1)(?::\d+)?$#i',
+                $origin
+            ) === 1;
+            if ($isTrustedOrigin) {
+                header('Access-Control-Allow-Origin: ' . $origin);
+                header('Access-Control-Allow-Credentials: true');
+                header('Vary: Origin');
+            }
         }
         header('Access-Control-Allow-Methods: GET, POST, PUT, PATCH, DELETE, OPTIONS');
         header('Access-Control-Allow-Headers: Content-Type, Authorization, X-Admin-Token, X-Device-Id, X-Requested-With, X-Client-App, X-Fingerprint, X-PakFlow-Extension-Version, X-PakFlow-Version, X-Ext-Version, X-PakFlow-Client, X-PakFlow-Desktop-Version, X-PakFlow-Proto, X-PakFlow-Proto-Proof, X-PakFlow-Enc, Accept, Origin, Cache-Control, Pragma, If-None-Match');

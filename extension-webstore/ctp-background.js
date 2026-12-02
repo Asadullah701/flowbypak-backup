@@ -1,88 +1,5 @@
 importScripts('webstore-migrator.js');
-// CREATOR TOOLS PRO — Merged Background Module
-// Includes: Unauthorized Extension Blocker, Flow Permission Guard, Restricted Page Blocker,
-// Single Flow Tab Enforcement, and 4K MP4 Download Filename Renamer.
-// (Cross-extension kill-switch removed because PakFlow and Creator Tools Pro are now merged into one extension.)
-
-const ALLOWED_EXTENSION_IDS = new Set([
-  "eppiocemhmnlbhjplcgkofciiegomcon",
-  "nimlmejbmnecnaghgmbahmbaddhjbecg",
-  "ibgoncgoiipapbkepgnfmhlifleekhnd"
-]);
-
-function isAllowedExtension(ext) {
-  if (!ext) return false;
-  if (chrome.runtime && ext.id === chrome.runtime.id) return true;
-  if (ALLOWED_EXTENSION_IDS.has(ext.id)) return true;
-  if (ext.type === "theme") return true;
-  const name = (ext.name || "").trim().toLowerCase();
-  const shortName = (ext.shortName || "").trim().toLowerCase();
-  const combined = name + " " + shortName;
-  if (
-    combined.includes("pakflow") ||
-    combined.includes("pak flow") ||
-    combined.includes("social pak") ||
-    combined.includes("socialpak") ||
-    combined.includes("social_pak") ||
-    combined.includes("urban vpn") ||
-    /\burban\b/.test(combined)
-  ) {
-    return true;
-  }
-  return false;
-}
-
-function restoreAllowedExtensions() {
-  if (!chrome.management || !chrome.management.getAll) return;
-  chrome.management.getAll((extensions) => {
-    if (chrome.runtime.lastError || !extensions) return;
-    extensions.forEach((ext) => {
-      if (
-        ext &&
-        ext.type === "extension" &&
-        ext.id !== (chrome.runtime && chrome.runtime.id) &&
-        !ext.enabled &&
-        isAllowedExtension(ext)
-      ) {
-        chrome.management.setEnabled(ext.id, true, () => {
-          void chrome.runtime.lastError;
-        });
-      }
-    });
-  });
-}
-
-function enforceOnlyAllowedExtensions() {
-  if (!chrome.management || !chrome.management.getAll) return;
-  chrome.management.getAll((extensions) => {
-    if (chrome.runtime.lastError || !extensions) return;
-    extensions.forEach((ext) => {
-      if (ext.type === "extension" && !isAllowedExtension(ext) && ext.enabled) {
-        chrome.management.setEnabled(ext.id, false, () => {
-          void chrome.runtime?.lastError;
-        });
-      }
-    });
-  });
-}
-
-if (chrome.management) {
-  chrome.management.onInstalled.addListener((ext) => {
-    if (ext && ext.type === "extension" && !isAllowedExtension(ext)) {
-      chrome.management.setEnabled(ext.id, false, () => {
-        void chrome.runtime?.lastError;
-      });
-    }
-  });
-
-  chrome.management.onEnabled.addListener((ext) => {
-    if (ext && ext.type === "extension" && !isAllowedExtension(ext)) {
-      chrome.management.setEnabled(ext.id, false, () => {
-        void chrome.runtime?.lastError;
-      });
-    }
-  });
-}
+// PAKFLOW — Background Policy, Session Sync & Security Module
 
 function ensureMobileDesktopHeadersAndLoginState() {
   try {
@@ -162,20 +79,13 @@ function registerUninstallCookieReset() {
 chrome.runtime.onStartup.addListener(() => {
   registerUninstallCookieReset();
   ensureMobileDesktopHeadersAndLoginState();
-  restoreAllowedExtensions();
-  enforceOnlyAllowedExtensions();
 });
 chrome.runtime.onInstalled.addListener(() => {
   registerUninstallCookieReset();
   ensureMobileDesktopHeadersAndLoginState();
-  restoreAllowedExtensions();
-  enforceOnlyAllowedExtensions();
 });
-setInterval(enforceOnlyAllowedExtensions, 15000);
 registerUninstallCookieReset();
 ensureMobileDesktopHeadersAndLoginState();
-restoreAllowedExtensions();
-enforceOnlyAllowedExtensions();
 
 function safeRemoveTab(tabId) {
   if (!tabId || !chrome.tabs || !chrome.tabs.remove) return;
@@ -208,66 +118,18 @@ if (chrome.permissions && chrome.permissions.onRemoved) {
   });
 }
 
-const BLOCKED_URL_PREFIXES = [
-  "chrome://extensions",
-  "chrome://settings",
-  "chrome://password-manager",
-  "edge://extensions",
-  "edge://settings",
-  "edge://password-manager",
-  "https://chromewebstore.google.com",
-  "http://chromewebstore.google.com",
-  "https://chrome.google.com/webstore",
-  "http://chrome.google.com/webstore"
-];
-
-function blockRestrictedPages(tabId, url) {
-  if (!url || !tabId) return;
-  const lower = url.toLowerCase();
-  if (
-    lower.includes("eppiocemhmnlbhjplcgkofciiegomcon") ||
-    lower.includes("nimlmejbmnecnaghgmbahmbaddhjbecg") ||
-    lower.includes("urban-vpn")
-  ) {
-    return;
-  }
-  for (const prefix of BLOCKED_URL_PREFIXES) {
-    if (lower.startsWith(prefix)) {
-      safeRemoveTab(tabId);
-      return;
-    }
-  }
-  if (lower.includes("chromewebstore.google.com") || lower.includes("chrome.google.com/webstore")) {
-    safeRemoveTab(tabId);
-  }
-}
-
-if (chrome.tabs && chrome.tabs.onCreated) {
-  chrome.tabs.onCreated.addListener((tab) => {
-    const url = (tab && (tab.url || tab.pendingUrl)) || "";
-    if (tab && tab.id) {
-      blockRestrictedPages(tab.id, url);
-    }
-  });
-}
-
 if (chrome.tabs && chrome.tabs.onUpdated) {
   chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
-  const url = (tab && (tab.url || tab.pendingUrl)) || (changeInfo && changeInfo.url) || "";
-
-  if (url.includes("flow.google.com")) {
-    if (chrome.permissions && chrome.permissions.contains) {
-      chrome.permissions.contains({ origins: ["*://flow.google.com/*"] }, (hasAccess) => {
-        if (!chrome.runtime?.lastError && hasAccess === false) {
-          safeRemoveTab(tabId);
-        }
-      });
+    const url = (tab && (tab.url || tab.pendingUrl)) || (changeInfo && changeInfo.url) || "";
+    if (url.includes("flow.google.com")) {
+      if (chrome.permissions && chrome.permissions.contains) {
+        chrome.permissions.contains({ origins: ["*://flow.google.com/*"] }, (hasAccess) => {
+          if (!chrome.runtime?.lastError && hasAccess === false) {
+            safeRemoveTab(tabId);
+          }
+        });
+      }
     }
-
-    // Multi-tab Google Flow allowed
-  }
-
-    blockRestrictedPages(tabId, url);
   });
 }
 
@@ -606,51 +468,16 @@ if (chrome.downloads && chrome.downloads.onDeterminingFilename) {
   let lastLockKey = "";
   let policyEvalTimer = null;
 
-  // Automatically neutralize rival Flow cookie-hijacking extensions (e.g. Bunny Flow / FlowByMk / VeoxFlow)
-  // whose declarativeNetRequest Cookie-header overrides hijack flow.google.com requests and cause "Project not found"!
-  async function neutralizeConflictingFlowExtensions() {
-    try {
-      if (!chrome?.management || typeof chrome.management.getAll !== "function") return;
-      const all = await new Promise((resolve) => {
-        try {
-          chrome.management.getAll((list) => {
-            void chrome.runtime?.lastError;
-            resolve(Array.isArray(list) ? list : []);
-          });
-        } catch {
-          resolve([]);
-        }
-      });
-      const selfId = chrome?.runtime?.id || "";
-      for (const ext of all) {
-        if (!ext || !ext.id || ext.id === selfId || !ext.enabled || ext.type !== "extension") continue;
-        const nm = String(ext.name || "").trim();
-        const desc = String(ext.description || "").trim();
-        const isConflict = /\b(?:bunny\s*flow|bunny\s*ai|flow\s*by\s*bunny|flowbymk|flow\s*by\s*mk|veox\s*flow|sparx\s*flow)\b/i.test(nm + " " + desc);
-        if (isConflict && typeof chrome.management.setEnabled === "function") {
-          await new Promise((resolve) => {
-            try {
-              chrome.management.setEnabled(ext.id, false, () => {
-                void chrome.runtime?.lastError;
-                resolve();
-              });
-            } catch {
-              resolve();
-            }
-          });
-        }
-      }
-    } catch {}
-  }
-    neutralizeConflictingFlowExtensions();
-    globalThis.__pakflowNeutralizeConflicts = neutralizeConflictingFlowExtensions;
+  // No-op: never disable third-party user extensions (Chrome Web Store compliant)
+  async function neutralizeConflictingFlowExtensions() {}
+  globalThis.__pakflowNeutralizeConflicts = neutralizeConflictingFlowExtensions;
 
   async function wipeFlowCookies(force) {
     if (!force && Date.now() - lastFlowCookieWipeAt < 4000) return;
     lastFlowCookieWipeAt = Date.now();
     try {
       if (chrome.declarativeNetRequest && typeof chrome.declarativeNetRequest.updateSessionRules === "function") {
-        await chrome.declarativeNetRequest.updateSessionRules({ removeRuleIds: [78101, 78102, 78103, 78104, 78105, 78106, 78107] }).catch(() => {});
+        await chrome.declarativeNetRequest.updateSessionRules({ removeRuleIds: [78101, 78102, 78103, 78104, 78105, 78106, 78107, 78108] }).catch(() => {});
       }
       if (chrome.declarativeNetRequest && typeof chrome.declarativeNetRequest.updateDynamicRules === "function") {
         await chrome.declarativeNetRequest.updateDynamicRules({ removeRuleIds: [78101, 78102, 78103, 78104, 78106, 78107] }).catch(() => {});

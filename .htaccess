@@ -13,7 +13,7 @@ DirectoryIndex index.php index.html
   RewriteRule ^index\.php$ / [R=301,L]
 
   # Block direct web access to sensitive directories and files (including .git & extension-src on Hostinger Git deploy)
-  RewriteRule ^(\.git|\.github|extension-src|data|database|config|src|server|node_modules|tmp|views|scripts|docs)(/|$) - [F,L,NC]
+  RewriteRule ^(\.git|\.github|extension-src|extension-webstore|extension-next|desktop-app|studio-proxy|dist-webstore|data|database|config|src|server|node_modules|tmp|views|scripts|docs)(/|$) - [F,L,NC]
   RewriteRule ^(\.env.*|\.gitignore|\.gitattributes|package(-lock)?\.json|composer\.(json|lock)|.*\.log|.*\.sql|.*\.md|[^/]+\.zip|server\.js|app\.js|index\.js|build\.js)$ - [F,L,NC]
 
   # Allow internally rewritten static asset paths to be served directly by Apache/LiteSpeed

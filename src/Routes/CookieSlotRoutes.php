@@ -401,7 +401,10 @@ final class CookieSlotRoutes
     private static function publicSlotsList(): void
     {
         $includeCookies = in_array(strtolower((string)Http::query('includeCookies', '')), ['1', 'true', 'yes'], true);
-        $access = Helpers::resolveSlotRequestAccess(false, $includeCookies);
+        $access = Helpers::resolveSlotRequestAccess($includeCookies, $includeCookies);
+        if ($includeCookies && !empty($access['forcedLogout'])) {
+            Http::json($access['forcedLogout'], 401);
+        }
         if (!empty($access['creditsExhausted'])) {
             Http::json([
                 'success' => false, 'flowLocked' => true, 'creditsExhausted' => true,
@@ -483,7 +486,7 @@ final class CookieSlotRoutes
                 'updatedAt' => $s['updatedAt'] ?? null,
                 'versionTs' => $vts,
             ];
-            $canInlineThisSlot = $includeCookies && $isActive && $count > 0 && !empty($s['cookies'])
+            $canInlineThisSlot = $includeCookies && empty($accessPolicy['enforceNewExtProto']) && $isActive && $count > 0 && !empty($s['cookies'])
                 && (!$singleSlotInlineOnly || $allowedInlineSlotNum === $num);
             if ($canInlineThisSlot) {
                 $item['cookies'] = $s['cookies'];
@@ -494,13 +497,15 @@ final class CookieSlotRoutes
             $files[] = $item;
         }
 
-        if (!empty($access['user']) && is_array($access['user'])) {
-            // Routine /api/slots checks should NOT inflate cookie_fetches_1h for idle/normal users;
-            // only record as a normal 60s heartbeat (direct /api/cookies/* pulls still count 100%).
+        if ($inlinedSlotNum > 0) {
+            self::enforceCookieScrapeGuard($access['user'] ?? null, $inlinedSlotNum, '/slots?includeCookies=1');
+        } elseif (!empty($access['user']) && is_array($access['user'])) {
+            // Routine /api/slots metadata checks should NOT inflate cookie_fetches_1h for idle/normal users;
+            // only record as a normal 60s heartbeat (direct /api/cookies/* and ?includeCookies=1 pulls count 100%).
             Helpers::recordLiveActivity($access['user'], [
                 'endpoint' => '/slots',
                 'isCookieFetch' => false,
-                'slotNumber' => $inlinedSlotNum > 0 ? $inlinedSlotNum : null,
+                'slotNumber' => null,
             ]);
         }
 
@@ -607,9 +612,12 @@ final class CookieSlotRoutes
             }
         }
         // New Extension Protocol Kill-Switch (default OFF during testing; flip ON when launching new extension!)
-        // Immediately blocks ALL old extensions (v1.x/v2.0) even if someone edits manifest version, while Desktop App stays allowed.
+        // Immediately blocks ALL old extensions (v1.x/v2.0) and plaintext downgrade attempts, while Desktop App stays allowed.
         if (!empty($policy['enforceNewExtProto'])) {
-            if (!Helpers::isValidNewExtProtoRequest($extVerNow)) {
+            $platCheck = Helpers::detectClientPlatform($extVerNow);
+            $isDesktopClient = ($platCheck['clientType'] === 'desktop') && (stripos(Http::header('user-agent'), 'PakFlowDesktop/') !== false);
+            $hasAesEncHeader = strtolower(trim(Http::header('x-pakflow-enc'))) === 'aes-gcm-1';
+            if (!Helpers::isValidNewExtProtoRequest($extVerNow) || (!$isDesktopClient && !$hasAesEncHeader)) {
                 $bannerVer = ltrim(trim((string)($policy['softUpdateBannerVersion'] ?? '2.0')), 'vV') ?: '2.0';
                 $dlUrl = trim((string)($policy['softUpdateBannerUrl'] ?? '/downloads/latest')) ?: '/downloads/latest';
                 Helpers::recordUserActivityEvent(
