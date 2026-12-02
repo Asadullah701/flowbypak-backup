@@ -1719,6 +1719,8 @@ final class AdminRoutes
                 'pakTts' => false,
             ],
             'extensions' => ['flow' => $flowExt],
+            // Expose minExtVersion as latestExtVersion so legacy v1.8/v1.9 extensions keep working when v2.1 ZIP is published
+            'latestExtVersion' => Helpers::normalizeExtVersionString($settings['minExtVersion'] ?? $defaults['minExtVersion'], '1.5'),
             'minExtVersion' => Helpers::normalizeExtVersionString($settings['minExtVersion'] ?? $defaults['minExtVersion'], '1.5'),
             'accessPolicy' => array_merge($defaults['accessPolicy'], is_array($settings['accessPolicy'] ?? null) ? $settings['accessPolicy'] : []),
             'serverShuffle' => array_merge($defaults['serverShuffle'], is_array($settings['serverShuffle'] ?? null) ? $settings['serverShuffle'] : []),
