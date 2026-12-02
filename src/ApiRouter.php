@@ -31,17 +31,23 @@ final class ApiRouter
             $minVer = $range['min'];
             $maxVer = $range['max'];
             if (!Helpers::isExtVersionAllowed($clientVer, is_array($st) ? $st : null)) {
+                $normClient = Helpers::normalizeExtVersionString($clientVer, '0.0');
+                $isAboveMax = version_compare($normClient, $maxVer, '>');
                 $verLabel = ($minVer === $maxVer) ? "v{$maxVer}" : "v{$minVer}–v{$maxVer}";
                 Http::json([
                     'success' => false,
                     'authenticated' => false,
-                    'forceLogout' => true,
+                    'forceLogout' => !$isAboveMax,
                     'outdatedExtension' => true,
-                    'minVersion' => $minVer,
-                    'latestVersion' => $maxVer,
+                    'versionMismatch' => $isAboveMax,
+                    // For >maxVer versions, omit minVersion/latestVersion so existing extensions hit the direct
+                    // "outdated_extension" Download overlay instead of skipping because curVer > reqV!
+                    'minVersion' => $isAboveMax ? '' : $minVer,
+                    'latestVersion' => $isAboveMax ? '' : $maxVer,
+                    'requiredVersion' => $maxVer,
                     'downloadUrl' => '/downloads/latest',
-                    'error' => 'Official Extension Version Required',
-                    'message' => "Please install the official PakFlow Extension ({$verLabel}) from your user panel.",
+                    'error' => 'Extension Update Required',
+                    'message' => "Please download and install the official PakFlow Extension ({$verLabel}) from your user panel.",
                 ], 403);
             }
         }

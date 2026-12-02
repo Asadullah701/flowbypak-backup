@@ -334,16 +334,20 @@ final class AuthRoutes
             $minVer = $range['min'];
             $maxVer = $range['max'];
             if (!Helpers::isExtVersionAllowed(null, $settings)) {
+                $normClient = Helpers::normalizeExtVersionString(Helpers::getPakFlowExtVersionString(), '0.0');
+                $isAboveMax = version_compare($normClient, $maxVer, '>');
                 $verLabel = ($minVer === $maxVer) ? "v{$maxVer}" : "v{$minVer}–v{$maxVer}";
                 Http::json([
                     'success' => false,
                     'outdatedExtension' => true,
-                    'forceLogout' => true,
-                    'minVersion' => $minVer,
-                    'latestVersion' => $maxVer,
+                    'versionMismatch' => $isAboveMax,
+                    'forceLogout' => !$isAboveMax,
+                    'minVersion' => $isAboveMax ? '' : $minVer,
+                    'latestVersion' => $isAboveMax ? '' : $maxVer,
+                    'requiredVersion' => $maxVer,
                     'downloadUrl' => '/downloads/latest',
-                    'error' => 'Official Extension Version Required',
-                    'message' => "Please install the official PakFlow Extension ({$verLabel}) from your user panel.",
+                    'error' => 'Extension Update Required',
+                    'message' => "Please download and install the official PakFlow Extension ({$verLabel}) from your user panel.",
                 ], 403);
             }
         }
