@@ -3291,8 +3291,10 @@ final class AdminRoutes
             $extVer = trim((string)($agg['extVersion'] ?? ''));
             $clientType = (string)($agg['clientType'] ?? '');
             $desktopVer = (string)($agg['desktopVersion'] ?? '');
+            $devPlatStr = (string)($agg['devicePlatform'] ?? '');
+            $isMobileUser = !empty($agg['isMobile']) || ($devPlatStr !== '' && stripos($devPlatStr, 'Mobile') !== false);
             $isDesktop = ($clientType === 'desktop');
-            $isBlankExt = (!$isDesktop && ($extVer === '' || $extVer === '0.0'));
+            $isBlankExt = (!$isDesktop && !$isMobileUser && ($extVer === '' || $extVer === '0.0'));
             $isOldUncachedExt = (!$isDesktop && !$isBlankExt && version_compare($extVer, '1.7', '<'));
             $isKnownOfficialVer = in_array($extVer, $officialExtCandidates, true);
             $isModdedExt = (!$isDesktop && !$isBlankExt && !$isKnownOfficialVer && (preg_match('/^\d+\.\d+\.\d+/', $extVer) || version_compare($extVer, $officialExtMaxVer, '>')));
@@ -3318,23 +3320,23 @@ final class AdminRoutes
             $noCreditsToday = ($creditsUsed <= 0);
             $neverSpentCredits = ($creditsSpentEver <= 0 && $uCredTot > 0);
             $swInfo = $userSweepMap[$uid] ?? ['maxZeroCreditServers' => 0, 'maxSeqSteps' => 0, 'isSequentialSweep' => false];
-            $isSeqSweep = !empty($swInfo['isSequentialSweep']) && $neverSpentCredits && $c1h >= 12;
+            $isSeqSweep = !$isMobileUser && !empty($swInfo['isSequentialSweep']) && $neverSpentCredits && $c1h >= 12;
             $maxZeroStreak = (int)($swInfo['maxZeroCreditServers'] ?? 0);
 
-            // HIGH-CONFIDENCE THIEF SIGNALS ONLY (zero false positives on real customers!):
-            // 1) No-Ext API Script: direct API pulls without Chrome Extension or Desktop App
-            $isNoExtScraper = ($isBlankExt && ($c1h >= 10 || $flow1hCnt >= 3 || $c5m >= 5));
+            // HIGH-CONFIDENCE THIEF SIGNALS ONLY (zero false positives on real customers & Mobile App users!):
+            // 1) No-Ext API Script: direct API pulls without Chrome Extension, Desktop App, or Mobile App/Browser
+            $isNoExtScraper = (!$isMobileUser && $isBlankExt && ($c1h >= 10 || $flow1hCnt >= 3 || $c5m >= 5));
             // 2) Fast Bot Burst: hitting different Flow servers within <=8 seconds 5+ times, OR 20+ pulls in 5m across 5+ servers
-            $isFastBurstScraper = ($rapidBurst >= 5) || ($c5m >= 20 && $flow1hCnt >= 5);
+            $isFastBurstScraper = !$isMobileUser && (($rapidBurst >= 5) || ($c5m >= 20 && $flow1hCnt >= 5));
             // 3) Mass 0-Credit Lifetime Harvester: NEVER spent a single credit EVER AND pulling 6+ Flow servers with >=60 pulls/1h
-            $isMassZeroHarvester = ($neverSpentCredits && $flow1hCnt >= 6 && $c1h >= 60);
+            $isMassZeroHarvester = (!$isMobileUser && $neverSpentCredits && $flow1hCnt >= 6 && $c1h >= 60);
             // 4) Admin Upload Shadow Grabber: re-grabbed 4+ freshly updated servers within 15m of admin upload with 0 lifetime credits
-            $isShadowGrabber = ($shadowCnt >= 4 && $neverSpentCredits);
+            $isShadowGrabber = (!$isMobileUser && $shadowCnt >= 4 && $neverSpentCredits);
             // 5) Multi-Server Bot Flood: >=200 pulls/1h across >=4 servers
             $isBot = ($c1h >= 200 && ($flow1hCnt >= 4 || $isBlankExt));
 
-            // Track pure 0-credit heavy pullers (for Watchlist / Filter only — NOT auto-Thief unless proven above!)
-            $isZeroCreditPuller = $isMassZeroHarvester || $isShadowGrabber || ($neverSpentCredits && $flow1hCnt >= 4 && $c1h >= 25);
+            // Track pure 0-credit heavy pullers (for Watchlist / Filter only — NOT Mobile App & NOT auto-Thief!)
+            $isZeroCreditPuller = !$isMobileUser && ($isMassZeroHarvester || $isShadowGrabber || ($neverSpentCredits && $flow1hCnt >= 4 && $c1h >= 25));
             if ($isZeroCreditPuller) {
                 $zeroCreditPullersIds[$uid] = true;
             }
@@ -3365,7 +3367,7 @@ final class AdminRoutes
             }
 
             // Soft Watchlist Signals (AMBER only — never falsely branded as Confirmed Thief!)
-            $isZeroCreditWatch = ($neverSpentCredits && $noCreditsToday && (($c1h >= 8 && $flow1hCnt >= 2) || ($c24h >= 15 && $flow24hCnt >= 2) || $c24h >= 25));
+            $isZeroCreditWatch = (!$isMobileUser && $neverSpentCredits && $noCreditsToday && (($c1h >= 8 && $flow1hCnt >= 2) || ($c24h >= 15 && $flow24hCnt >= 2) || $c24h >= 25));
             if (!$isNoExtScraper && !$isFastBurstScraper && !$isMassZeroHarvester && !$isShadowGrabber && !$isSeqSweep && !$isBot) {
                 if ($isZeroCreditWatch) {
                     $score += 55;
