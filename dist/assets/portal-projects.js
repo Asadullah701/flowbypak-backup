@@ -14,8 +14,10 @@
 
   function getUserToken() {
     try {
-      const direct = localStorage.getItem('flow_token');
-      if (direct && direct.length > 10) return direct.trim();
+      for (const k of ['pakflow_token', 'token', 'flow_token', 'userToken']) {
+        const direct = localStorage.getItem(k);
+        if (direct && direct.length > 10) return direct.trim();
+      }
       const raw = localStorage.getItem('__flow_auth__');
       if (raw) {
         const parsed = JSON.parse(raw);

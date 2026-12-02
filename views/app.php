@@ -5552,7 +5552,7 @@ $__pfExtZipName = 'PakFlow_v' . $__pfExtSafeVer . '.zip';
             headers: { Authorization: 'Bearer ' + token },
           });
           const data = await res.json();
-          if (res.status === 401 || (data && (data.forceLogout || data.loggedOutOtherDevice || data.authenticated === false))) {
+          if (res.status === 401 || (res.status === 403 && data && (data.suspendedByAdmin || data.error === 'account_suspended')) || (data && (data.forceLogout || data.loggedOutOtherDevice || data.authenticated === false))) {
             localStorage.removeItem('pakflow_token');
             localStorage.removeItem('token');
             localStorage.removeItem('pakflow_user_cache');
@@ -5666,5 +5666,6 @@ $__pfExtZipName = 'PakFlow_v' . $__pfExtSafeVer . '.zip';
       boot();
     })();
   </script>
+  <script defer src="/assets/portal-projects.js?v=2"></script>
 </body>
 </html>
