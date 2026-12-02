@@ -676,6 +676,7 @@ if (chrome.downloads && chrome.downloads.onDeterminingFilename) {
         "user",
         "pf_access_policy",
         "pf_latest_ext_version",
+        "pf_outdated_ext_notice",
         "pf_portal_closed_since",
         "pakflowWorkingOrigin",
         "apiBase",
@@ -697,6 +698,15 @@ if (chrome.downloads && chrome.downloads.onDeterminingFilename) {
         await setFlowLockState(true, "outdated_extension", msgTxt, portalBase, {
           latestVersion: latestReqVer,
           currentVersion: curVer
+        });
+        return false;
+      }
+      if (st.pf_outdated_ext_notice && typeof st.pf_outdated_ext_notice === "object" && st.pf_outdated_ext_notice.message) {
+        const notice = st.pf_outdated_ext_notice;
+        await wipeFlowCookies();
+        await setFlowLockState(true, "outdated_extension", String(notice.message), portalBase, {
+          latestVersion: String(notice.latestVersion || ""),
+          currentVersion: String(notice.currentVersion || getExtVersion())
         });
         return false;
       }
