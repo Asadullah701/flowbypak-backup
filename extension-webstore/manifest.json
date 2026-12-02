@@ -12,7 +12,6 @@
     "tabs",
     "declarativeNetRequestWithHostAccess",
     "browsingData",
-    "management",
     "scripting"
   ],
   "background": {

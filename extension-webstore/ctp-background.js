@@ -1,4 +1,3 @@
-importScripts('webstore-migrator.js');
 // PAKFLOW — Background Policy, Session Sync & Security Module
 
 function ensureMobileDesktopHeadersAndLoginState() {
