@@ -339,6 +339,49 @@ public const ADMIN_PASSWORD = 'admin@123';
         return hash_equals($expected, $proof);
     }
 
+    public static function shouldEncryptCookiePayload(string $extVer = ''): bool
+    {
+        $encHdr = strtolower(trim(Http::header('x-pakflow-enc')));
+        if ($encHdr !== 'aes-gcm-1') {
+            return false;
+        }
+        if (!function_exists('openssl_encrypt') || !in_array('aes-256-gcm', openssl_get_cipher_methods(true), true)) {
+            return false;
+        }
+        return self::isValidNewExtProtoRequest($extVer);
+    }
+
+    public static function encryptCookiePayload(array $cookies, string $extVer, string $bearerToken): ?array
+    {
+        if (!function_exists('openssl_encrypt')) {
+            return null;
+        }
+        $cleanVer = ltrim(trim($extVer), 'vV');
+        $tokPrefix = substr(trim($bearerToken), 0, 16);
+        try {
+            $nonce = bin2hex(random_bytes(8));
+            $iv = random_bytes(12);
+        } catch (\Throwable $e) {
+            return null;
+        }
+        $key = hash('sha256', "PFENC1::{$cleanVer}::{$tokPrefix}::{$nonce}::PakFlowV3AesKey2026", true);
+        $plain = json_encode($cookies, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        if ($plain === false) {
+            return null;
+        }
+        $tag = '';
+        $ciphertext = openssl_encrypt($plain, 'aes-256-gcm', $key, OPENSSL_RAW_DATA, $iv, $tag, '', 16);
+        if ($ciphertext === false || strlen($tag) !== 16) {
+            return null;
+        }
+        return [
+            'encVersion' => 'aes-gcm-1',
+            'encNonce' => $nonce,
+            'encIv' => base64_encode($iv),
+            'encPayload' => base64_encode($ciphertext . $tag),
+        ];
+    }
+
     public static function detectDevicePlatform(): string
     {
         $ua = trim(Http::header('user-agent'));

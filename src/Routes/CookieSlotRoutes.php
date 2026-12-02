@@ -132,6 +132,29 @@ final class CookieSlotRoutes
         return false;
     }
 
+    private static function applyOptInCookieEncryption(array $payload, array $cookies): array
+    {
+        if (empty($cookies)) {
+            return $payload;
+        }
+        $extVer = Helpers::getPakFlowExtVersionString();
+        if (!Helpers::shouldEncryptCookiePayload($extVer)) {
+            return $payload;
+        }
+        $tok = Helpers::getBearerToken() ?? '';
+        $enc = Helpers::encryptCookiePayload($cookies, $extVer, $tok);
+        if (!is_array($enc)) {
+            return $payload;
+        }
+        $payload['cookies'] = [];
+        $payload['data'] = [];
+        $payload['encVersion'] = $enc['encVersion'];
+        $payload['encNonce'] = $enc['encNonce'];
+        $payload['encIv'] = $enc['encIv'];
+        $payload['encPayload'] = $enc['encPayload'];
+        return $payload;
+    }
+
     private static function saveToolCookies(string $rawToolKey, array $admin): void
     {
         $rawKey = strtolower(trim($rawToolKey));
@@ -752,7 +775,8 @@ final class CookieSlotRoutes
             'updatedAt' => $s['updatedAt'] ?? null,
         ], $activeSlots);
 
-        Http::json([
+        $activeCookies = $activeSlot['cookies'] ?? [];
+        Http::json(self::applyOptInCookieEncryption([
             'success' => true,
             'mode' => $isNanoMode ? 'nano_banana' : 'google_flow',
             'slotNumber' => $activeSlot['slotNumber'],
@@ -762,8 +786,8 @@ final class CookieSlotRoutes
             'cookieCount' => $activeSlot['cookieCount'],
             'updatedAt' => $activeSlot['updatedAt'] ?? null,
             'versionTs' => (int)($activeSlot['versionTs'] ?? 0),
-            'cookies' => $activeSlot['cookies'] ?? [],
-            'data' => $activeSlot['cookies'] ?? [],
+            'cookies' => $activeCookies,
+            'data' => $activeCookies,
             'activeCount' => count($activeSlots),
             'activeSlots' => $activeSlotsOut,
             'file' => [
@@ -772,7 +796,7 @@ final class CookieSlotRoutes
                 'cookieCount' => $activeSlot['cookieCount'],
                 'name' => $activeSlot['name'],
             ],
-        ]);
+        ], $activeCookies));
     }
 
     private static function publicAllTools(): void
@@ -863,13 +887,14 @@ final class CookieSlotRoutes
             }
             self::enforceCookieScrapeGuard($access['user'] ?? null, (int)($resolvedSlot['slotNumber'] ?? 0), '/cookies/' . $id, $vts);
             $cnt = (int)($resolvedSlot['cookieCount'] ?? count($resolvedSlot['cookies'] ?? []));
-            Http::json([
+            $slotCookies = $resolvedSlot['cookies'] ?? [];
+            Http::json(self::applyOptInCookieEncryption([
                 'success' => true,
                 'mode' => ((int)$resolvedSlot['slotNumber']) >= 11 ? 'nano_banana' : 'google_flow',
                 'slotNumber' => $resolvedSlot['slotNumber'],
                 'versionTs' => $vts,
-                'data' => $resolvedSlot['cookies'] ?? [],
-                'cookies' => $resolvedSlot['cookies'] ?? [],
+                'data' => $slotCookies,
+                'cookies' => $slotCookies,
                 'file' => [
                     'id' => 'slot_' . $resolvedSlot['slotNumber'],
                     'filename' => 'account_' . $resolvedSlot['slotNumber'] . '.json',
@@ -877,7 +902,7 @@ final class CookieSlotRoutes
                     'name' => $resolvedSlot['name'],
                     'serverType' => Helpers::getSlotTypeTag((int)$resolvedSlot['slotNumber']),
                 ],
-            ]);
+            ], $slotCookies));
         }
         Http::json(['success' => false, 'error' => "Session '$id' not found."], 404);
     }

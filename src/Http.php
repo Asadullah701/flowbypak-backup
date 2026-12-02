@@ -151,7 +151,7 @@ final class Http
             header('Access-Control-Allow-Origin: *');
         }
         header('Access-Control-Allow-Methods: GET, POST, PUT, PATCH, DELETE, OPTIONS');
-        header('Access-Control-Allow-Headers: Content-Type, Authorization, X-Admin-Token, X-Device-Id, X-Requested-With, X-Client-App, X-Fingerprint, X-PakFlow-Extension-Version, X-PakFlow-Version, X-Ext-Version, X-PakFlow-Client, X-PakFlow-Desktop-Version, X-PakFlow-Proto, X-PakFlow-Proto-Proof, Accept, Origin, Cache-Control, Pragma, If-None-Match');
+        header('Access-Control-Allow-Headers: Content-Type, Authorization, X-Admin-Token, X-Device-Id, X-Requested-With, X-Client-App, X-Fingerprint, X-PakFlow-Extension-Version, X-PakFlow-Version, X-Ext-Version, X-PakFlow-Client, X-PakFlow-Desktop-Version, X-PakFlow-Proto, X-PakFlow-Proto-Proof, X-PakFlow-Enc, Accept, Origin, Cache-Control, Pragma, If-None-Match');
         header('Access-Control-Max-Age: 86400');
         if (strtolower(self::header('access-control-request-private-network')) === 'true') {
             header('Access-Control-Allow-Private-Network: true');
