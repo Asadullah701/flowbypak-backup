@@ -1470,7 +1470,9 @@
               </div>
               <div id="repLiveFilterPills" style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:12px;">
                 <button type="button" class="btn btn-primary btn-xs" data-live-filter="all">All (0)</button>
-                <button type="button" class="btn btn-ghost btn-xs" data-live-filter="desktop" style="border-color:rgba(168,85,247,0.45);color:#d8b4fe;">Desktop (0)</button>
+                <button type="button" class="btn btn-ghost btn-xs" data-live-filter="pc" style="border-color:rgba(56,189,248,0.45);color:#7dd3fc;">PC (0)</button>
+                <button type="button" class="btn btn-ghost btn-xs" data-live-filter="mobile" style="border-color:rgba(245,158,11,0.45);color:#fde68a;">Mobile (0)</button>
+                <button type="button" class="btn btn-ghost btn-xs" data-live-filter="desktop" style="border-color:rgba(168,85,247,0.45);color:#d8b4fe;">Desktop App (0)</button>
                 <button type="button" class="btn btn-ghost btn-xs" data-live-filter="extension" style="border-color:rgba(56,189,248,0.45);color:#7dd3fc;">Chrome Ext (0)</button>
                 <button type="button" class="btn btn-ghost btn-xs" data-live-filter="logged_out" style="border-color:rgba(192,132,252,0.45);color:#e9d5ff;">Re-Logged In (0)</button>
               </div>
@@ -5673,20 +5675,27 @@
       const ct = String(row.clientType || row.suspensionSnapshot?.clientType || '').toLowerCase();
       const dv = String(row.desktopVersion || row.suspensionSnapshot?.desktopVersion || '').trim();
       const ev = String(row.extVersion || row.suspensionSnapshot?.extVersion || '').trim();
+      const dp = String(row.devicePlatform || '').trim();
+      const isMob = Boolean(row.isMobile) || /mobile|android|iphone|ipad/i.test(dp);
+      const devBadge = dp
+        ? (isMob
+          ? ' <span class="badge badge-amber" style="font-size:10px;margin-top:3px;" title="' + esc(dp) + '">&#128241; ' + esc(dp) + '</span>'
+          : ' <span class="badge badge-muted" style="font-size:10px;margin-top:3px;" title="' + esc(dp) + '">&#128187; ' + esc(dp) + '</span>')
+        : '';
       if (ct === 'desktop' && dv && dv !== '1.0') {
-        return '<span class="badge" style="background:rgba(168,85,247,0.18);color:#d8b4fe;border:1px solid rgba(168,85,247,0.45);font-size:10px;margin-top:3px;">Desktop v' + esc(dv) + '</span>';
+        return '<span class="badge" style="background:rgba(168,85,247,0.18);color:#d8b4fe;border:1px solid rgba(168,85,247,0.45);font-size:10px;margin-top:3px;">Desktop v' + esc(dv) + '</span>' + devBadge;
       }
       if (ev) {
         const maxOfficial = parseFloat(state.reportsData?.officialExtVersion || '2.0') || 2.0;
         const evNum = parseFloat(ev);
         const isBad = ev === '1.5' || ev === '1.6' || (Number.isFinite(evNum) && evNum > maxOfficial + 0.001);
-        return '<span class="badge ' + (isBad ? 'badge-rose' : 'badge-blue') + '" style="font-size:10px;margin-top:3px;">Ext v' + esc(ev) + '</span>';
+        return '<span class="badge ' + (isBad ? 'badge-rose' : 'badge-blue') + '" style="font-size:10px;margin-top:3px;">Ext v' + esc(ev) + '</span>' + devBadge;
       }
       const pulls = Number(row.cookieFetches24h || row.cookieFetches1h || row.suspensionSnapshot?.cookieFetches24h || 0);
       if (pulls > 0) {
-        return '<span class="badge badge-rose" style="font-size:10px;margin-top:3px;" title="Pulled cookies directly without Chrome Extension connected!">NO EXT (API)</span>';
+        return '<span class="badge badge-rose" style="font-size:10px;margin-top:3px;" title="Pulled cookies directly without Chrome Extension connected!">NO EXT (API)</span>' + devBadge;
       }
-      return '<span class="badge badge-muted" style="font-size:10px;margin-top:3px;" title="Web portal login only — extension not installed or not connected yet (0 cookie pulls)">Web Portal (No Ext)</span>';
+      return '<span class="badge badge-muted" style="font-size:10px;margin-top:3px;" title="Web portal login only — extension not installed or not connected yet (0 cookie pulls)">Web Portal (No Ext)</span>' + devBadge;
     }
 
     function renderRepHarvestersTable() {
@@ -5828,13 +5837,16 @@
         ? data.liveOnlineUsers
         : (Array.isArray(data.liveActiveUsers) ? data.liveActiveUsers.filter((x) => !x.isSuspended && String(x.status || '').toLowerCase() !== 'suspended') : []);
 
-      let cLoggedOut = 0, cDesktop = 0, cExt = 0;
+      let cLoggedOut = 0, cDesktop = 0, cExt = 0, cMobile = 0, cPc = 0;
       allLive.forEach((u) => {
         const isDesk = String(u.clientType || '') === 'desktop' && Boolean(u.desktopVersion) && u.desktopVersion !== '1.0';
         const isExtension = !isDesk && (String(u.clientType || '') === 'extension' || Boolean(u.extVersion));
+        const isMob = Boolean(u.isMobile) || /mobile|android|iphone|ipad/i.test(String(u.devicePlatform || ''));
         if (u.reloggedAfterLogout || u.waitingAfterLogout) cLoggedOut++;
         if (isDesk) cDesktop++;
         if (isExtension) cExt++;
+        if (isMob) cMobile++;
+        else if (u.devicePlatform) cPc++;
       });
       const pillsWrap = $('repLiveFilterPills');
       if (pillsWrap) {
@@ -5844,7 +5856,9 @@
           b.classList.toggle('btn-primary', active);
           b.classList.toggle('btn-ghost', !active);
           if (f === 'all') b.textContent = 'All (' + allLive.length + ')';
-          else if (f === 'desktop') b.textContent = 'Desktop (' + cDesktop + ')';
+          else if (f === 'pc') b.textContent = 'PC (' + cPc + ')';
+          else if (f === 'mobile') b.textContent = 'Mobile (' + cMobile + ')';
+          else if (f === 'desktop') b.textContent = 'Desktop App (' + cDesktop + ')';
           else if (f === 'extension') b.textContent = 'Chrome Ext (' + cExt + ')';
           else if (f === 'logged_out') b.textContent = 'Re-Logged In (' + cLoggedOut + ')';
         });
@@ -5854,11 +5868,14 @@
       let list = allLive.filter((u) => {
         const isDesk = String(u.clientType || '') === 'desktop' && Boolean(u.desktopVersion) && u.desktopVersion !== '1.0';
         const isExtension = !isDesk && (String(u.clientType || '') === 'extension' || Boolean(u.extVersion));
+        const isMob = Boolean(u.isMobile) || /mobile|android|iphone|ipad/i.test(String(u.devicePlatform || ''));
+        if (repLiveFilterMode === 'mobile' && !isMob) return false;
+        if (repLiveFilterMode === 'pc' && (isMob || !u.devicePlatform)) return false;
         if (repLiveFilterMode === 'desktop' && !isDesk) return false;
         if (repLiveFilterMode === 'extension' && !isExtension) return false;
         if (repLiveFilterMode === 'logged_out' && !(u.reloggedAfterLogout || u.waitingAfterLogout)) return false;
         if (!q) return true;
-        const cStr = (u.country?.short || '') + ' ' + (u.country?.name || '');
+        const cStr = (u.country?.short || '') + ' ' + (u.country?.name || '') + ' ' + (u.devicePlatform || '');
         return ((u.email || '') + ' ' + (u.ip || '') + ' ' + cStr + ' ' + (u.resellerName || '') + ' ' + (u.plan || '') + ' ' + (u.clientType || '')).toLowerCase().includes(q);
       });
 

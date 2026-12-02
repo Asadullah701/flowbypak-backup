@@ -2928,6 +2928,8 @@ final class AdminRoutes
             $devId = (string)($row['device_id'] ?? '');
             $extVer = trim((string)($row['ext_version'] ?? ''));
             $extOrigId = trim((string)($row['ext_origin_id'] ?? ''));
+            $devicePlat = trim((string)($row['device_platform'] ?? ''));
+            $isMobileDev = ($devicePlat !== '' && stripos($devicePlat, 'Mobile') !== false);
             $clientType = trim((string)($row['client_type'] ?? ''));
             $desktopVer = trim((string)($row['desktop_version'] ?? ''));
             // Never misclassify Chrome extensions or spoofed ext_v>=2.0 bots as Desktop App!
@@ -3010,6 +3012,8 @@ final class AdminRoutes
                     'extVersion' => $extVer,
                     'clientType' => $clientType,
                     'desktopVersion' => $desktopVer,
+                    'devicePlatform' => $devicePlat,
+                    'isMobile' => $isMobileDev,
                     'activeMinutesToday' => $activeMinToday,
                     'cookieFetches5m' => $cookie5m,
                     'rapidBurstHits' => $rapidBurst,
@@ -3064,6 +3068,8 @@ final class AdminRoutes
                     'extVersion' => $extVer,
                     'clientType' => $clientType,
                     'desktopVersion' => $desktopVer,
+                    'devicePlatform' => $devicePlat,
+                    'isMobile' => $isMobileDev,
                 ];
             }
             $byUser24h[$uid]['ips'][$ip] = true;
@@ -3100,6 +3106,10 @@ final class AdminRoutes
                 }
                 if ($desktopVer !== '') {
                     $byUser24h[$uid]['desktopVersion'] = $desktopVer;
+                }
+                if ($devicePlat !== '') {
+                    $byUser24h[$uid]['devicePlatform'] = $devicePlat;
+                    $byUser24h[$uid]['isMobile'] = $isMobileDev;
                 }
             }
         }
@@ -3480,6 +3490,8 @@ final class AdminRoutes
                     'extVersion' => $extVer,
                     'clientType' => $clientType,
                     'desktopVersion' => $desktopVer,
+                    'devicePlatform' => (string)($agg['devicePlatform'] ?? ''),
+                    'isMobile' => !empty($agg['isMobile']),
                     'lastSeenAt' => $agg['lastSeenAt'],
                     'lastSeenAgoSec' => max(0, $now - (int)$agg['lastSeenAt']),
                     'riskScore' => $score,

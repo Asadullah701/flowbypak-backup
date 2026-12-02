@@ -248,6 +248,7 @@ public const ADMIN_PASSWORD = 'admin@123';
                     shadow_regrab_json VARCHAR(255) NOT NULL DEFAULT "[]",
                     cookie_days_json VARCHAR(512) NOT NULL DEFAULT "[]",
                     ext_origin_id VARCHAR(64) NOT NULL DEFAULT "",
+                    device_platform VARCHAR(32) NOT NULL DEFAULT "",
                     endpoint_last VARCHAR(64) NOT NULL DEFAULT "",
                     INDEX idx_last_seen (last_seen_at),
                     INDEX idx_ip_last_seen (ip, last_seen_at),
@@ -284,6 +285,7 @@ public const ADMIN_PASSWORD = 'admin@123';
                 'shadow_regrab_json VARCHAR(255) NOT NULL DEFAULT "[]"',
                 'cookie_days_json VARCHAR(512) NOT NULL DEFAULT "[]"',
                 'ext_origin_id VARCHAR(64) NOT NULL DEFAULT ""',
+                'device_platform VARCHAR(32) NOT NULL DEFAULT ""',
             ];
             $existingCols = [];
             try {
@@ -335,6 +337,43 @@ public const ADMIN_PASSWORD = 'admin@123';
         $tok = self::getBearerToken() ?? '';
         $expected = self::computeNewExtProtoProof($extVer, $tok);
         return hash_equals($expected, $proof);
+    }
+
+    public static function detectDevicePlatform(): string
+    {
+        $ua = trim(Http::header('user-agent'));
+        $secMobile = trim(Http::header('sec-ch-ua-mobile'));
+        if ($ua === '') {
+            return $secMobile === '?1' ? 'Mobile' : '';
+        }
+        if (stripos($ua, 'PakFlowDesktop/') !== false) {
+            return 'PC (Desktop)';
+        }
+        if (stripos($ua, 'iPhone') !== false || stripos($ua, 'iPod') !== false) {
+            return 'Mobile (iOS)';
+        }
+        if (stripos($ua, 'iPad') !== false) {
+            return 'Mobile (iPad)';
+        }
+        if (stripos($ua, 'Android') !== false) {
+            return 'Mobile (Android)';
+        }
+        if ($secMobile === '?1' || preg_match('/\b(Mobile|Opera Mini|IEMobile|WebOS|BlackBerry|Mobi)\b/i', $ua)) {
+            return 'Mobile';
+        }
+        if (stripos($ua, 'Windows') !== false) {
+            return 'PC (Win)';
+        }
+        if (stripos($ua, 'Macintosh') !== false || stripos($ua, 'Mac OS') !== false) {
+            return 'PC (Mac)';
+        }
+        if (stripos($ua, 'CrOS') !== false) {
+            return 'PC (ChromeOS)';
+        }
+        if (stripos($ua, 'Linux') !== false || stripos($ua, 'X11') !== false) {
+            return 'PC (Linux)';
+        }
+        return 'PC';
     }
 
     public static function detectClientPlatform(string $extVer = ''): array
@@ -614,6 +653,7 @@ public const ADMIN_PASSWORD = 'admin@123';
         $clientType = $platformInfo['clientType'];
         $desktopVer = $platformInfo['desktopVersion'];
         $extOriginId = self::getChromeExtensionOriginId();
+        $devicePlatform = self::detectDevicePlatform();
         $deviceId = trim((string)($opts['deviceId'] ?? Http::header('x-device-id') ?: ($user['activeDeviceId'] ?? '')));
         $deviceId = substr($deviceId, 0, 120);
         $email = substr((string)($user['email'] ?? ''), 0, 255);
@@ -809,6 +849,7 @@ public const ADMIN_PASSWORD = 'admin@123';
                 $finalDeskVer = $desktopVer !== '' ? $desktopVer : ($finalClientType === 'desktop' ? $prevDeskVer : '');
                 $finalDevId = $deviceId !== '' ? $deviceId : (is_array($existing) ? (string)($existing['device_id'] ?? '') : '');
                 $finalExtOriginId = $extOriginId !== '' ? $extOriginId : (is_array($existing) ? (string)($existing['ext_origin_id'] ?? '') : '');
+                $finalDevicePlatform = $devicePlatform !== '' ? $devicePlatform : (is_array($existing) ? (string)($existing['device_platform'] ?? '') : '');
                 $slotsJson = json_encode($slotsHit, JSON_UNESCAPED_SLASHES) ?: '[]';
                 $slots1hJson = json_encode($slotsHit1h, JSON_UNESCAPED_SLASHES) ?: '[]';
                 $shadowJson = json_encode($shadowRegrab, JSON_UNESCAPED_SLASHES) ?: '[]';
@@ -822,8 +863,8 @@ public const ADMIN_PASSWORD = 'admin@123';
                         cookie_fetches_5m, cookie_5m_window_start, last_cookie_fetch_at, last_cookie_slot, rapid_burst_hits,
                         cookie_fetches_1h, cookie_window_start, cookie_fetches_24h,
                         slots_hit_json, slots_hit_1h_json, credits_used_today,
-                        etag_304_hits, projects_hits, shadow_regrab_json, cookie_days_json, ext_origin_id, endpoint_last
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        etag_304_hits, projects_hits, shadow_regrab_json, cookie_days_json, ext_origin_id, device_platform, endpoint_last
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     ON DUPLICATE KEY UPDATE
                         email = VALUES(email), plan = VALUES(plan),
                         reseller_id = VALUES(reseller_id), reseller_name = VALUES(reseller_name),
@@ -840,7 +881,7 @@ public const ADMIN_PASSWORD = 'admin@123';
                         credits_used_today = VALUES(credits_used_today),
                         etag_304_hits = VALUES(etag_304_hits), projects_hits = VALUES(projects_hits),
                         shadow_regrab_json = VALUES(shadow_regrab_json), cookie_days_json = VALUES(cookie_days_json),
-                        ext_origin_id = VALUES(ext_origin_id),
+                        ext_origin_id = VALUES(ext_origin_id), device_platform = VALUES(device_platform),
                         endpoint_last = VALUES(endpoint_last)'
                 );
                 $up->execute([
@@ -850,7 +891,7 @@ public const ADMIN_PASSWORD = 'admin@123';
                     $cookie5m, $win5mStart, $lastFetchAt, $lastSlot, $rapidBurst,
                     $cookie1h, $windowStart, $cookie24h,
                     $slotsJson, $slots1hJson, $creditsToday,
-                    $etag304Hits, $projectsHits, $shadowJson, $cookieDaysJson, $finalExtOriginId, $endpoint,
+                    $etag304Hits, $projectsHits, $shadowJson, $cookieDaysJson, $finalExtOriginId, $finalDevicePlatform, $endpoint,
                 ]);
 
                 if (mt_rand(1, 250) === 1) {
