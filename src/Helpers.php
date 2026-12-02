@@ -1235,6 +1235,34 @@ public const ADMIN_PASSWORD = 'admin@123';
         return version_compare($c, $m, '<');
     }
 
+    public static function getAllowedExtVersionRange(?array $settings = null): array
+    {
+        $st = is_array($settings) ? $settings : Db::readSettings();
+        $minVer = self::normalizeExtVersionString($st['minExtVersion'] ?? self::MIN_PAKFLOW_EXT_VERSION, '1.5');
+        $flowVerRaw = $st['extensions']['flow']['version'] ?? ($st['windowsApp']['version'] ?? $minVer);
+        $maxVer = self::normalizeExtVersionString($flowVerRaw, $minVer);
+        if (version_compare($maxVer, $minVer, '<')) {
+            $maxVer = $minVer;
+        }
+        return ['min' => $minVer, 'max' => $maxVer];
+    }
+
+    public static function isExtVersionAllowed(?string $clientVer, ?array $settings = null): bool
+    {
+        if (stripos(Http::header('user-agent'), 'PakFlowDesktop/') !== false) {
+            return true;
+        }
+        $c = self::normalizeExtVersionString($clientVer ?? self::getPakFlowExtVersionString(), '0.0');
+        $range = self::getAllowedExtVersionRange($settings);
+        if (version_compare($c, $range['min'], '<')) {
+            return false;
+        }
+        if (version_compare($c, $range['max'], '>')) {
+            return false;
+        }
+        return true;
+    }
+
     public static function getPakFlowExtVersion(): float
     {
         $str = self::getPakFlowExtVersionString();

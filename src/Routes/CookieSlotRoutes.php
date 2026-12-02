@@ -541,8 +541,11 @@ final class CookieSlotRoutes
             is_array($settings['accessPolicy'] ?? null) ? $settings['accessPolicy'] : []
         );
         $extVerNow = Helpers::getPakFlowExtVersionString();
-        $minVer = Helpers::normalizeExtVersionString($settings['minExtVersion'] ?? Helpers::MIN_PAKFLOW_EXT_VERSION, '1.5');
-        if ($extVerNow !== '' && $extVerNow !== '0.0' && Helpers::isExtVersionOutdated($extVerNow, $minVer)) {
+        $range = Helpers::getAllowedExtVersionRange($settings);
+        $minVer = $range['min'];
+        $maxVer = $range['max'];
+        if ($extVerNow !== '' && $extVerNow !== '0.0' && !Helpers::isExtVersionAllowed($extVerNow, $settings)) {
+            $verLabel = ($minVer === $maxVer) ? "v{$maxVer}" : "v{$minVer}–v{$maxVer}";
             Http::json([
                 'success' => false,
                 'outdatedExtension' => true,
@@ -552,10 +555,10 @@ final class CookieSlotRoutes
                 'cookies' => [],
                 'data' => [],
                 'minVersion' => $minVer,
-                'latestVersion' => $minVer,
+                'latestVersion' => $maxVer,
                 'downloadUrl' => '/downloads/latest',
-                'error' => 'Extension Update Required',
-                'message' => "Download and install the latest PakFlow Extension (v{$minVer}+) from your user panel.",
+                'error' => 'Official Extension Version Required',
+                'message' => "Please install the official PakFlow Extension ({$verLabel}) from your user panel.",
             ], 403);
         }
         if (!empty($policy['blockBlankExtVersion'])) {

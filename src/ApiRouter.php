@@ -25,29 +25,23 @@ final class ApiRouter
         // Admin Cookie Uploader (/api/admin/*) is already JWT-protected and must NOT be blocked by User Extension minExtVersion bumps.
         // Enforce minExtVersion on extension requests AND on any cookie/slot request carrying an explicit old ext_v (blocks v1.5 spoof bots without chrome-extension:// Origin).
         if ((($isExtOrigin || $isExtPath) || ($isCookieOrSlotPath && $hasExplicitClientVer)) && !$isLogoutPath && !$isAdminPath) {
-            $minVer = Helpers::normalizeExtVersionString(Helpers::MIN_PAKFLOW_EXT_VERSION, '1.5');
-            try {
-                $st = Db::readSettings();
-                $cfgMin = $st['minExtVersion'] ?? null;
-                if ($cfgMin !== null && trim((string)$cfgMin) !== '') {
-                    $parsedMin = Helpers::normalizeExtVersionString($cfgMin, $minVer);
-                    if (version_compare($parsedMin, '1.0', '>=')) {
-                        $minVer = $parsedMin;
-                    }
-                }
-            } catch (\Throwable $_e) {}
-            $requiredVer = $minVer;
-            if (Helpers::isExtVersionOutdated($clientVer, $requiredVer)) {
+            $st = null;
+            try { $st = Db::readSettings(); } catch (\Throwable $_e) {}
+            $range = Helpers::getAllowedExtVersionRange(is_array($st) ? $st : null);
+            $minVer = $range['min'];
+            $maxVer = $range['max'];
+            if (!Helpers::isExtVersionAllowed($clientVer, is_array($st) ? $st : null)) {
+                $verLabel = ($minVer === $maxVer) ? "v{$maxVer}" : "v{$minVer}–v{$maxVer}";
                 Http::json([
                     'success' => false,
                     'authenticated' => false,
                     'forceLogout' => true,
                     'outdatedExtension' => true,
                     'minVersion' => $minVer,
-                    'latestVersion' => $requiredVer,
+                    'latestVersion' => $maxVer,
                     'downloadUrl' => '/downloads/latest',
-                    'error' => 'Extension Update Required',
-                    'message' => "Download and install the latest PakFlow Extension (v{$requiredVer}+) from your user panel.",
+                    'error' => 'Official Extension Version Required',
+                    'message' => "Please install the official PakFlow Extension ({$verLabel}) from your user panel.",
                 ], 403);
             }
         }

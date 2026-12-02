@@ -330,18 +330,20 @@ final class AuthRoutes
 
         $loginClientApp = strtolower(trim((string)($body['clientApp'] ?? '')));
         if ($isExtLoginRequest && $loginClientApp !== 'social_pak_ext') {
-            $minVer = Helpers::normalizeExtVersionString($settings['minExtVersion'] ?? Helpers::MIN_PAKFLOW_EXT_VERSION, '1.5');
-            $requiredVer = $minVer;
-            if (Helpers::isExtVersionOutdated(null, $requiredVer)) {
+            $range = Helpers::getAllowedExtVersionRange($settings);
+            $minVer = $range['min'];
+            $maxVer = $range['max'];
+            if (!Helpers::isExtVersionAllowed(null, $settings)) {
+                $verLabel = ($minVer === $maxVer) ? "v{$maxVer}" : "v{$minVer}–v{$maxVer}";
                 Http::json([
                     'success' => false,
                     'outdatedExtension' => true,
                     'forceLogout' => true,
                     'minVersion' => $minVer,
-                    'latestVersion' => $requiredVer,
+                    'latestVersion' => $maxVer,
                     'downloadUrl' => '/downloads/latest',
-                    'error' => 'Extension Update Required',
-                    'message' => "Download and install the latest PakFlow Extension (v{$requiredVer}+) from your user panel.",
+                    'error' => 'Official Extension Version Required',
+                    'message' => "Please install the official PakFlow Extension ({$verLabel}) from your user panel.",
                 ], 403);
             }
         }
