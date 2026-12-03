@@ -1037,6 +1037,20 @@ if (chrome.downloads && chrome.downloads.onDeterminingFilename) {
         return { ok: false, activeSlot: st.activeSlot || "slot_1" };
       }
       const sd = await sr.json();
+      try {
+        const slotList = Array.isArray(sd?.slots) ? sd.slots : (Array.isArray(sd?.files) ? sd.files : []);
+        if (slotList.length > 0) {
+          const hashMap = {};
+          for (const sl of slotList) {
+            const sKey = sl && sl.id ? String(sl.id) : (sl && sl.slotNumber ? ("slot_" + sl.slotNumber) : "");
+            const sHash = sl && typeof sl.accountHash === "string" ? sl.accountHash.trim() : "";
+            if (sKey && sHash) hashMap[sKey] = sHash;
+          }
+          if (Object.keys(hashMap).length > 0) {
+            await bgStorageSet({ pf_slot_account_hashes: hashMap });
+          }
+        }
+      } catch {}
       const res = await applyAssignedServerPolicy(sd?.assignedServer, sd?.accessPolicy, { reloadFlowTabs: reloadFlowTabs !== false });
       return {
         ok: true,

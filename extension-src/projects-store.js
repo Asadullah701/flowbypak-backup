@@ -155,8 +155,10 @@ globalThis.PakFlowProjects = (() => {
       const id = String(p.id || '').toLowerCase();
       if (!id || seen.has(id)) continue;
       seen.add(id);
-      if (ctx.accountHash && p.accountHash) {
-        if (p.accountHash === ctx.accountHash) activeSlotList.push(p);
+      if (ctx.accountHash) {
+        // STRICT Account Lock: when active Google Account hash is known, ONLY show projects created under THIS exact Google Account.
+        // If Admin swapped the Google cookie/account behind this slot, old dead account projects NEVER leak!
+        if (p.accountHash && p.accountHash === ctx.accountHash) activeSlotList.push(p);
       } else if (normalize(p.slot) === ctx.slot) {
         activeSlotList.push(p);
       }
@@ -324,10 +326,6 @@ globalThis.PakFlowProjects = (() => {
               cur.url = nextUrl;
               itemChanged = true;
             }
-          }
-          if (ctx.accountHash && !cur.accountHash) {
-            cur.accountHash = ctx.accountHash;
-            itemChanged = true;
           }
           if (patch.thumbnail && /^(?:https:\/\/|data:image\/)/i.test(String(patch.thumbnail))) {
             const nextT = String(patch.thumbnail);

@@ -3,7 +3,7 @@
   'use strict';
   const $ = id => document.getElementById(id);
   let root, drawer, backdrop, savedCount, sessionTabsBar, previousFocus, scheduled = false;
-  let currentSlot = 'slot_1', currentOwnerEmail = '', currentAccountHash = '', isUserLoggedIn = true, refreshProjects;
+  let currentSlot = 'slot_1', currentOwnerEmail = '', currentAccountHash = '', slotAccountHashes = {}, isUserLoggedIn = true, refreshProjects;
   let cachedAllStoredProjects = [];
   let lastSessionTabMeta = { activeSlot: 'slot_1', tabs: [], activeCount: 0 };
   const normalizeSlot = slot => typeof slot === 'string' && slot.trim() && slot !== 'active' ? slot.trim() : 'slot_1';
@@ -45,9 +45,12 @@
     const tabs = [];
     const includedSlots = new Set();
     for (const [slotKey, list] of bySlotRaw.entries()) {
+      const liveServerHash = String((slotAccountHashes && slotAccountHashes[slotKey]) || '').trim();
       let targetHash = '';
       if (slotKey === activeSlot && currentAccountHash) {
         targetHash = currentAccountHash;
+      } else if (liveServerHash) {
+        targetHash = liveServerHash;
       } else {
         let bestTs = -1;
         for (const item of list) {
@@ -61,7 +64,8 @@
       let cnt = 0;
       for (const item of list) {
         const itemHash = String(item.accountHash || '').trim();
-        if (targetHash && itemHash && itemHash !== targetHash) continue;
+        // STRICT: if we know the current Google Account hash for this slot, NEVER count old/different/untagged account projects!
+        if (targetHash && (!itemHash || itemHash !== targetHash)) continue;
         const id = String(item.id).toLowerCase();
         if (seen.has(id)) continue;
         seen.add(id);
@@ -131,6 +135,13 @@
     if (nextEmail !== currentOwnerEmail) { currentOwnerEmail = nextEmail; changed = true; }
     const nextAccHash = String(state.pf_active_account_hash || '').trim();
     if (nextAccHash !== currentAccountHash) { currentAccountHash = nextAccHash; changed = true; }
+    if (state.pf_slot_account_hashes && typeof state.pf_slot_account_hashes === 'object') {
+      const nextMapJson = JSON.stringify(state.pf_slot_account_hashes);
+      if (nextMapJson !== JSON.stringify(slotAccountHashes)) {
+        slotAccountHashes = Object.assign({}, state.pf_slot_account_hashes);
+        changed = true;
+      }
+    }
     const nextLogged = !(state.isLoggedIn === false || state.isLoggedIn === 'false' || state.flowSessionDetached === true);
     if (nextLogged !== isUserLoggedIn) { isUserLoggedIn = nextLogged; changed = true; }
     cachedAllStoredProjects = extractAllStoredProjects(state);
@@ -142,7 +153,7 @@
     renderSessionTabs();
     if (changed) { refreshProjects?.(); schedule(); }
   }
-  const serverStorageKeys = ['activeSlot', 'lastInjectedSlot', 'pf_active_account_hash', 'sessionLoopIndex', 'userEmail', 'user', 'pakflow_user', 'pf_projects_owner_email', 'isLoggedIn', 'flowSessionDetached', 'myProjectsUnified', 'myProjectsByIp'];
+  const serverStorageKeys = ['activeSlot', 'lastInjectedSlot', 'pf_active_account_hash', 'pf_slot_account_hashes', 'sessionLoopIndex', 'userEmail', 'user', 'pakflow_user', 'pf_projects_owner_email', 'isLoggedIn', 'flowSessionDetached', 'myProjectsUnified', 'myProjectsByIp'];
   try {
     if (chrome?.runtime?.id && chrome?.storage?.local) {
       chrome.storage.local.get(serverStorageKeys, updateServer);
@@ -177,8 +188,9 @@
         if (!p || !p.id) continue;
         const pOwner = String(p.ownerEmail || '').trim().toLowerCase();
         if (currentOwnerEmail && pOwner && pOwner !== currentOwnerEmail) continue;
-        if (currentAccountHash && p.accountHash) {
-          if (p.accountHash !== currentAccountHash) continue;
+        if (currentAccountHash) {
+          // STRICT Account Lock: never show projects from a previous/swapped Google Account on this slot!
+          if (!p.accountHash || p.accountHash !== currentAccountHash) continue;
         } else if (normalizeSlot(p.slot) !== activeSlot) {
           continue;
         }

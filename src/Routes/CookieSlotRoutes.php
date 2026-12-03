@@ -483,6 +483,7 @@ final class CookieSlotRoutes
                 'status' => $s['status'] ?? 'EMPTY',
                 'isActive' => $isActive,
                 'hasCookies' => $count > 0,
+                'accountHash' => ($count > 0 && !empty($s['cookies'])) ? self::computeSlotAccountHash($s['cookies']) : '',
                 'updatedAt' => $s['updatedAt'] ?? null,
                 'versionTs' => $vts,
             ];
@@ -522,6 +523,37 @@ final class CookieSlotRoutes
             'slots' => $files,
             'tools' => [],
         ]);
+    }
+
+    /**
+     * Exact 32-bit FNV-1a account fingerprint matching Extension/Desktop/Android computeAccountHash().
+     * Non-reversible 8-hex-char ID so clients immediately hide dead projects when Admin swaps a slot's Google account.
+     */
+    private static function computeSlotAccountHash($cookies): string
+    {
+        if (!is_array($cookies) || empty($cookies)) {
+            return '';
+        }
+        $prio = ['SAPISID', '__Secure-1PAPISID', '__Secure-3PAPISID', 'SID', '__Secure-1PSID', '__Secure-3PSID'];
+        $seed = '';
+        foreach ($prio as $key) {
+            foreach ($cookies as $c) {
+                if (is_array($c) && trim((string)($c['name'] ?? '')) === $key && trim((string)($c['value'] ?? '')) !== '') {
+                    $seed = $key . ':' . trim((string)$c['value']);
+                    break 2;
+                }
+            }
+        }
+        if ($seed === '') {
+            return '';
+        }
+        $h = 2166136261;
+        $len = strlen($seed);
+        for ($i = 0; $i < $len; $i++) {
+            $h ^= ord($seed[$i]);
+            $h = (($h * 16777619) & 0xFFFFFFFF);
+        }
+        return 'acc_' . str_pad(dechex($h), 8, '0', STR_PAD_LEFT);
     }
 
     private static function enforceCookieScrapeGuard(?array $user, int $slotNumber, string $endpoint, int $slotVersionTs = 0): void

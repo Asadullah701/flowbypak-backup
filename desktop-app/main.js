@@ -370,6 +370,7 @@ function buildExtStorageSnapshot() {
     portalUrl: API_BASE,
     pf_projects_owner_email: email,
     pf_active_account_hash: runtime.currentAccountHash || '',
+    pf_slot_account_hashes: runtime.slotAccountHashes || {},
     pf_flow_sapisid_str: runtime.currentSapisid || '',
     pf_hot_patch_dir: hotPatchDir(),
     flowSessionDetached: false,
@@ -993,6 +994,13 @@ async function fetchSlotsList(mode = 'google_flow') {
     throw new Error(res.data.message || 'Your plan is locked or expired. Please renew your plan.');
   }
   runtime.slots = Array.isArray(res.data.slots) ? res.data.slots : (Array.isArray(res.data.files) ? res.data.files : []);
+  const nextHashes = {};
+  for (const s of runtime.slots) {
+    const sKey = s && s.id ? String(s.id) : (s && s.slotNumber ? ('slot_' + s.slotNumber) : '');
+    const sHash = s && typeof s.accountHash === 'string' ? s.accountHash.trim() : '';
+    if (sKey && sHash) nextHashes[sKey] = sHash;
+  }
+  runtime.slotAccountHashes = nextHashes;
   runtime.assignedServer = res.data.assignedServer || null;
   runtime.accessPolicy = res.data.accessPolicy || {};
   if (res.data.slotsVersion) runtime.lastSlotsVersion = String(res.data.slotsVersion);
@@ -1020,10 +1028,10 @@ async function launchSlot(slotNum, opts = {}) {
     if (!opts.forceRefetch && runtime.lastSlotEtag && runtime.activeSlot === slotNum) {
       hdrs['If-None-Match'] = runtime.lastSlotEtag;
     }
-    const cRes = await apiFetch(`/api/cookies/${slotNum}?ext_v=2.0`, { headers: hdrs });
+    const cRes = await apiFetch(`/api/cookies/${slotNum}?ext_v=${PAKFLOW_EXT_VER}`, { headers: hdrs });
     if (cRes.status === 401 && cRes.data?.forceLogout) {
-      await handleForcedLogout(cRes.data.error || 'Session expired or signed in on another device.');
-      return { ok: false, error: cRes.data.error };
+      await handleForcedLogout(formatLogoutReason(cRes.data, 'Session expired or signed in on another device.'));
+      return { ok: false, error: formatLogoutReason(cRes.data, 'Session expired.') };
     }
     if (cRes.status === 429) {
       throw new Error(cRes.data?.message || 'Too many server switches. Please wait a few minutes.');
@@ -1089,7 +1097,7 @@ function startBackgroundLoops() {
     try {
       const res = await apiFetch('/api/auth/me');
       if (res.status === 401 || res.data?.forceLogout) {
-        await handleForcedLogout(res.data?.error || res.data?.message || 'Session ended.');
+        await handleForcedLogout(formatLogoutReason(res.data, 'Session ended. Please sign in again.'));
         return;
       }
       if (res.ok && res.data?.user) {
@@ -1129,6 +1137,24 @@ function startBackgroundLoops() {
       }
     } catch (_) {}
   }, 45000);
+}
+
+function formatLogoutReason(data, fallback) {
+  const msg = data && typeof data.message === 'string' ? data.message.trim() : '';
+  if (msg && msg !== 'device_session_revoked' && msg !== 'session_revoked') {
+    return msg;
+  }
+  const err = data && typeof data.error === 'string' ? data.error.trim().toLowerCase() : '';
+  if (err === 'device_session_revoked' || data?.loggedOutOtherDevice) {
+    return 'Signed out: your account was logged in on another device or browser. Sign in again to use this PC.';
+  }
+  if (err === 'session_revoked') {
+    return 'Your session was refreshed by Admin. Please sign in again.';
+  }
+  if (err === 'account_suspended' || err === 'suspended') {
+    return 'Your account is suspended. Please contact support.';
+  }
+  return fallback || 'Your session ended. Please sign in again.';
 }
 
 async function handleForcedLogout(reason) {
@@ -1884,8 +1910,9 @@ function buildProjectsListResponse() {
     if (!id || seen.has(id)) continue;
     seen.add(id);
     const pSlot = /^slot_\d+$/i.test(String(p.slot || '')) ? String(p.slot) : 'slot_1';
-    if (activeHash && p.accountHash) {
-      if (p.accountHash === activeHash) activeSlotList.push(p);
+    if (activeHash) {
+      // STRICT Account Lock: only show projects created under the CURRENT Google Account on this slot!
+      if (p.accountHash && p.accountHash === activeHash) activeSlotList.push(p);
     } else if (pSlot === activeSlot) {
       activeSlotList.push(p);
     }
