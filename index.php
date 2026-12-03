@@ -145,7 +145,8 @@ if (($method === 'GET' || $method === 'HEAD') && str_starts_with($reqPath, '/dow
         if ($targetDesk === null && $subRel === '' && is_dir($deskDir)) {
             $installers = array_merge(
                 glob($deskDir . DIRECTORY_SEPARATOR . '*.exe') ?: [],
-                glob($deskDir . DIRECTORY_SEPARATOR . '*.dmg') ?: []
+                glob($deskDir . DIRECTORY_SEPARATOR . '*.dmg') ?: [],
+                glob($deskDir . DIRECTORY_SEPARATOR . '*.zip') ?: []
             );
             if (!empty($installers)) {
                 usort($installers, static fn($a, $b) => ((@filemtime($b) ?: 0) <=> (@filemtime($a) ?: 0)));

@@ -1,32 +1,59 @@
 <?php
 $__pfExtVer = '1.7';
+$__pfDeskApp = ['enabled' => false, 'version' => '', 'downloadUrl' => '', 'fileName' => 'PakFlow-Setup.exe'];
+$__pfMobApp = ['enabled' => false, 'version' => '', 'downloadUrl' => '', 'fileName' => 'PakFlow_Android.apk'];
 try {
     $__pfRoot = dirname(__DIR__);
-    $__pfVerCache = $__pfRoot . DIRECTORY_SEPARATOR . 'data' . DIRECTORY_SEPARATOR . 'version_cache.json';
-    $__pfResolved = '';
-    if (is_file($__pfVerCache) && is_readable($__pfVerCache)) {
-        $__pfVc = json_decode((string)@file_get_contents($__pfVerCache), true);
-        if (is_array($__pfVc) && !empty($__pfVc['latestExtVersion'])) {
-            $__pfResolved = trim((string)$__pfVc['latestExtVersion']);
-        }
-    }
-    if ($__pfResolved === '') {
-        require_once $__pfRoot . '/src/Env.php';
-        require_once $__pfRoot . '/src/Database.php';
-        require_once $__pfRoot . '/src/Db.php';
-        \App\Env::load($__pfRoot);
-        $__pfSettings = \App\Db::readSettings();
-        $__pfResolved = trim((string)($__pfSettings['latestExtVersion'] ?? ($__pfSettings['extensions']['flow']['version'] ?? '1.7')));
-    }
+    require_once $__pfRoot . '/src/Env.php';
+    require_once $__pfRoot . '/src/Database.php';
+    require_once $__pfRoot . '/src/Db.php';
+    \App\Env::load($__pfRoot);
+    $__pfSettings = \App\Db::readSettings();
+    $__pfResolved = trim((string)($__pfSettings['latestExtVersion'] ?? ($__pfSettings['extensions']['flow']['version'] ?? '1.7')));
     $__pfClean = ltrim($__pfResolved, 'vV');
     if ($__pfClean !== '' && preg_match('/^\d+(?:\.\d+){0,3}$/', $__pfClean)) {
         $__pfExtVer = $__pfClean;
+    }
+    if (is_array($__pfSettings['desktopApp'] ?? null)) {
+        $__d = $__pfSettings['desktopApp'];
+        $__dUrl = trim((string)($__d['downloadUrl'] ?? ''));
+        if (!empty($__d['enabled']) && $__dUrl === '') {
+            $__dUrl = '/downloads/desktop';
+        }
+        $__pfDeskApp = [
+            'enabled' => !empty($__d['enabled']) && $__dUrl !== '',
+            'version' => ltrim(trim((string)($__d['version'] ?? '')), 'vV'),
+            'downloadUrl' => $__dUrl,
+            'fileName' => trim((string)($__d['fileName'] ?? 'PakFlow-Setup.exe')) ?: 'PakFlow-Setup.exe',
+        ];
+    }
+    if (is_array($__pfSettings['mobileApp'] ?? null)) {
+        $__m = $__pfSettings['mobileApp'];
+        $__mUrl = trim((string)($__m['downloadUrl'] ?? ''));
+        if (!empty($__m['enabled']) && $__mUrl === '') {
+            $__mDir = \App\Db::dataDir() . DIRECTORY_SEPARATOR . 'mobile_app';
+            if (is_dir($__mDir) && !empty(glob($__mDir . DIRECTORY_SEPARATOR . '*.apk'))) {
+                $__mUrl = '/downloads/mobile-app';
+            }
+        }
+        $__pfMobApp = [
+            'enabled' => !empty($__m['enabled']) && $__mUrl !== '',
+            'version' => ltrim(trim((string)($__m['version'] ?? '')), 'vV'),
+            'downloadUrl' => $__mUrl,
+            'fileName' => trim((string)($__m['fileName'] ?? 'PakFlow_Android.apk')) ?: 'PakFlow_Android.apk',
+        ];
     }
 } catch (\Throwable $_) {
     $__pfExtVer = '1.7';
 }
 $__pfExtSafeVer = htmlspecialchars($__pfExtVer, ENT_QUOTES, 'UTF-8');
 $__pfExtZipName = 'PakFlow_v' . $__pfExtSafeVer . '.zip';
+$__pfDeskStyle = $__pfDeskApp['enabled'] ? 'display:inline-flex;' : 'display:none;';
+$__pfDeskHref = htmlspecialchars($__pfDeskApp['downloadUrl'] ?: '/downloads/desktop', ENT_QUOTES, 'UTF-8');
+$__pfDeskLabel = 'Download Desktop App' . ($__pfDeskApp['version'] !== '' ? (' (v' . htmlspecialchars($__pfDeskApp['version'], ENT_QUOTES, 'UTF-8') . ')') : '');
+$__pfMobStyle = $__pfMobApp['enabled'] ? 'display:inline-flex;' : 'display:none;';
+$__pfMobHref = htmlspecialchars($__pfMobApp['downloadUrl'] ?: '/downloads/mobile-app', ENT_QUOTES, 'UTF-8');
+$__pfMobLabel = 'Download Mobile App' . ($__pfMobApp['version'] !== '' ? (' (v' . htmlspecialchars($__pfMobApp['version'], ENT_QUOTES, 'UTF-8') . ')') : '');
 ?>
 <!DOCTYPE html>
 <html lang="en">
@@ -3915,6 +3942,14 @@ $__pfExtZipName = 'PakFlow_v' . $__pfExtSafeVer . '.zip';
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
             <span id="ddExtText">Get Extension (v<?= $__pfExtSafeVer ?>)</span>
           </a>
+          <a class="dd-item" id="ddDesktopAppLink" href="<?= $__pfDeskHref ?>" style="<?= $__pfDeskStyle ?>color:#d8b4fe;">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="2" y="3" width="20" height="14" rx="2" ry="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
+            <span id="ddDesktopAppText"><?= $__pfDeskLabel ?></span>
+          </a>
+          <a class="dd-item" id="ddMobileAppLink" href="<?= $__pfMobHref ?>" style="<?= $__pfMobStyle ?>color:#6ee7b7;">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="5" y="2" width="14" height="20" rx="2" ry="2"/><line x1="12" y1="18" x2="12.01" y2="18"/></svg>
+            <span id="ddMobileAppText"><?= $__pfMobLabel ?></span>
+          </a>
           <button type="button" class="dd-item signout" id="signOutBtn">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
             <span>Sign Out</span>
@@ -3964,13 +3999,13 @@ $__pfExtZipName = 'PakFlow_v' . $__pfExtSafeVer . '.zip';
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
               <span id="heroExtBtnText">Download Extension (v<?= $__pfExtSafeVer ?>)</span>
             </a>
-            <a href="/downloads/desktop" download class="btn-ext-sec" id="heroDesktopAppBtn" style="display:none;border-color:rgba(139,92,246,0.55);background:rgba(139,92,246,0.2);color:#f3e8ff;">
+            <a href="<?= $__pfDeskHref ?>" class="btn-ext-sec" id="heroDesktopAppBtn" style="<?= $__pfDeskStyle ?>border-color:rgba(139,92,246,0.55);background:rgba(139,92,246,0.2);color:#f3e8ff;">
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="2" y="3" width="20" height="14" rx="2" ry="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
-              <span id="heroDesktopAppText">Download Desktop App</span>
+              <span id="heroDesktopAppText"><?= $__pfDeskLabel ?></span>
             </a>
-            <a href="/downloads/mobile-app" download class="btn-ext-sec" id="heroMobileAppBtn" style="display:none;border-color:rgba(16,185,129,0.45);background:rgba(16,185,129,0.16);color:#ecfdf5;">
+            <a href="<?= $__pfMobHref ?>" class="btn-ext-sec" id="heroMobileAppBtn" style="<?= $__pfMobStyle ?>border-color:rgba(16,185,129,0.45);background:rgba(16,185,129,0.16);color:#ecfdf5;">
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="5" y="2" width="14" height="20" rx="2" ry="2"/><line x1="12" y1="18" x2="12.01" y2="18"/></svg>
-              <span id="heroMobileAppText">Download Mobile App</span>
+              <span id="heroMobileAppText"><?= $__pfMobLabel ?></span>
             </a>
             <a href="/downloads/<?= $__pfExtZipName ?>" download="<?= $__pfExtZipName ?>" id="heroZipFallbackLink" style="display:none;align-items:center;gap:5px;font-size:12px;font-weight:600;color:#94a3b8;text-decoration:none;padding:6px 10px;border-radius:8px;border:1px solid rgba(255,255,255,0.08);background:rgba(255,255,255,0.03);">Manual ZIP (Mobile)</a>
           </div>
@@ -4350,58 +4385,65 @@ $__pfExtZipName = 'PakFlow_v' . $__pfExtSafeVer . '.zip';
 
       async function loadDynamicExtensionRelease() {
         try {
-          const res = await fetch('/api/settings/public', { cache: 'no-store' });
+          const res = await fetch('/api/settings/public?_t=' + Date.now(), { cache: 'no-store' });
           if (!res.ok) return;
           const data = await res.json();
           applyPublicDemoConfig(data && data.demoConfig ? data.demoConfig : null);
           const deskApp = data && data.desktopApp ? data.desktopApp : null;
           const heroDeskBtn = document.getElementById('heroDesktopAppBtn');
           const heroDeskTxt = document.getElementById('heroDesktopAppText');
-          if (heroDeskBtn) {
-            const deskUrl = deskApp && deskApp.downloadUrl ? String(deskApp.downloadUrl).trim() : '';
-            if (deskApp && deskApp.enabled && deskUrl) {
-              heroDeskBtn.style.display = 'inline-flex';
-              heroDeskBtn.setAttribute('href', deskUrl);
+          const ddDeskLink = document.getElementById('ddDesktopAppLink');
+          const ddDeskTxt = document.getElementById('ddDesktopAppText');
+          const deskUrl = deskApp && deskApp.downloadUrl ? String(deskApp.downloadUrl).trim() : (deskApp && deskApp.enabled ? '/downloads/desktop' : '');
+          const showDesk = Boolean(deskApp && deskApp.enabled && deskUrl);
+          const deskLabel = 'Download Desktop App' + (deskApp && deskApp.version ? (' (v' + String(deskApp.version).replace(/^v/i, '') + ')') : '');
+          [heroDeskBtn, ddDeskLink].forEach((el) => {
+            if (!el) return;
+            if (showDesk) {
+              el.style.display = el === heroDeskBtn ? 'inline-flex' : 'flex';
+              el.setAttribute('href', deskUrl);
               if (/^https?:\/\//i.test(deskUrl)) {
-                heroDeskBtn.removeAttribute('download');
-                heroDeskBtn.setAttribute('target', '_blank');
-                heroDeskBtn.setAttribute('rel', 'noopener noreferrer');
+                el.removeAttribute('download');
+                el.setAttribute('target', '_blank');
+                el.setAttribute('rel', 'noopener noreferrer');
               } else {
-                heroDeskBtn.setAttribute('download', deskApp.fileName || 'PakFlow-Setup.exe');
-                heroDeskBtn.removeAttribute('target');
-              }
-              if (heroDeskTxt) {
-                const dv = deskApp.version ? (' (v' + String(deskApp.version).replace(/^v/i, '') + ')') : '';
-                heroDeskTxt.textContent = 'Download Desktop App' + dv;
+                el.setAttribute('download', deskApp.fileName || 'PakFlow-Setup.exe');
+                el.removeAttribute('target');
               }
             } else {
-              heroDeskBtn.style.display = 'none';
+              el.style.display = 'none';
             }
-          }
+          });
+          if (heroDeskTxt) heroDeskTxt.textContent = deskLabel;
+          if (ddDeskTxt) ddDeskTxt.textContent = deskLabel;
+
           const mobApp = data && data.mobileApp ? data.mobileApp : null;
           const heroMobBtn = document.getElementById('heroMobileAppBtn');
           const heroMobTxt = document.getElementById('heroMobileAppText');
-          if (heroMobBtn) {
-            const mobUrl = mobApp && mobApp.downloadUrl ? String(mobApp.downloadUrl).trim() : '';
-            if (mobApp && mobApp.enabled && mobUrl) {
-              heroMobBtn.style.display = 'inline-flex';
-              heroMobBtn.setAttribute('href', mobUrl);
+          const ddMobLink = document.getElementById('ddMobileAppLink');
+          const ddMobTxt = document.getElementById('ddMobileAppText');
+          const mobUrl = mobApp && mobApp.downloadUrl ? String(mobApp.downloadUrl).trim() : (mobApp && mobApp.enabled ? '/downloads/mobile-app' : '');
+          const showMob = Boolean(mobApp && mobApp.enabled && mobUrl);
+          const mobLabel = 'Download Mobile App' + (mobApp && mobApp.version ? (' (v' + String(mobApp.version).replace(/^v/i, '') + ')') : '');
+          [heroMobBtn, ddMobLink].forEach((el) => {
+            if (!el) return;
+            if (showMob) {
+              el.style.display = el === heroMobBtn ? 'inline-flex' : 'flex';
+              el.setAttribute('href', mobUrl);
               if (/^https?:\/\//i.test(mobUrl)) {
-                heroMobBtn.removeAttribute('download');
-                heroMobBtn.setAttribute('target', '_blank');
-                heroMobBtn.setAttribute('rel', 'noopener noreferrer');
+                el.removeAttribute('download');
+                el.setAttribute('target', '_blank');
+                el.setAttribute('rel', 'noopener noreferrer');
               } else {
-                heroMobBtn.setAttribute('download', mobApp.fileName || 'PakFlow_Android.apk');
-                heroMobBtn.removeAttribute('target');
-              }
-              if (heroMobTxt) {
-                const mv = mobApp.version ? (' (v' + String(mobApp.version).replace(/^v/i, '') + ')') : '';
-                heroMobTxt.textContent = 'Download Mobile App' + mv;
+                el.setAttribute('download', mobApp.fileName || 'PakFlow_Android.apk');
+                el.removeAttribute('target');
               }
             } else {
-              heroMobBtn.style.display = 'none';
+              el.style.display = 'none';
             }
-          }
+          });
+          if (heroMobTxt) heroMobTxt.textContent = mobLabel;
+          if (ddMobTxt) ddMobTxt.textContent = mobLabel;
           const flowExt = data && data.extensions && data.extensions.flow ? data.extensions.flow : null;
           if (!flowExt) return;
           const ver = String(flowExt.version || '1.7').replace(/^v/i, '');

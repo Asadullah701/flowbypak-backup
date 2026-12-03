@@ -1241,7 +1241,9 @@ final class Db
             'mobileApp' => [
                 'enabled' => false,
                 'title' => 'PakFlow Android App',
-                'version' => '1.0',
+                'version' => '2.7',
+                'forceUpdate' => false,
+                'releaseNotes' => '',
                 'fileName' => 'PakFlow_Android.apk',
                 'fileSize' => '',
                 'downloadUrl' => '',

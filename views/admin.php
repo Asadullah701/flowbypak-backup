@@ -1475,6 +1475,7 @@
                 <button type="button" class="btn btn-ghost btn-xs" data-live-filter="pc" style="border-color:rgba(56,189,248,0.45);color:#7dd3fc;">PC (0)</button>
                 <button type="button" class="btn btn-ghost btn-xs" data-live-filter="mobile" style="border-color:rgba(245,158,11,0.45);color:#fde68a;">Mobile (0)</button>
                 <button type="button" class="btn btn-ghost btn-xs" data-live-filter="desktop" style="border-color:rgba(168,85,247,0.45);color:#d8b4fe;">Desktop App (0)</button>
+                <button type="button" class="btn btn-ghost btn-xs" data-live-filter="android" style="border-color:rgba(16,185,129,0.55);color:#6ee7b7;">Android App (0)</button>
                 <button type="button" class="btn btn-ghost btn-xs" data-live-filter="extension" style="border-color:rgba(56,189,248,0.45);color:#7dd3fc;">Chrome Ext (0)</button>
                 <button type="button" class="btn btn-ghost btn-xs" data-live-filter="logged_out" style="border-color:rgba(192,132,252,0.45);color:#e9d5ff;">Re-Logged In (0)</button>
                 <button type="button" class="btn btn-ghost btn-xs" data-live-filter="cooldown" style="border-color:rgba(245,158,11,0.65);color:#fcd34d;">On Cooldown (0)</button>
@@ -1868,29 +1869,42 @@
               </div>
               <a id="mobAppDownloadLink" href="/downloads/mobile-app" class="btn btn-ghost btn-sm hidden" download>Test APK Download</a>
             </div>
-            <div class="toggle-row" style="margin-bottom:14px;">
+            <div class="toggle-row" style="margin-bottom:10px;">
               <div>
                 <strong>Show "Download Mobile App" Button on User Portal</strong>
-                <span>When ON, logged-in users see the green Mobile App button next to Launch Google Flow.</span>
+                <span>When ON, logged-in users see the green Mobile App button next to Launch Google Flow (and in Account Menu).</span>
               </div>
               <input id="mobAppEnabled" type="checkbox" class="switch" />
             </div>
+            <div class="toggle-row" style="margin-bottom:14px;">
+              <div>
+                <strong>Force Update Old APKs (Mandatory)</strong>
+                <span>When ON, Android App versions older than the Version below show a mandatory in-app update dialog &amp; block cookie sync until updated.</span>
+              </div>
+              <input id="mobAppForceUpdate" type="checkbox" class="switch" />
+            </div>
             <div class="grid-2" style="margin-bottom:10px;">
               <div class="field">
-                <label for="mobAppVersion">App Version (e.g. 1.0)</label>
-                <input id="mobAppVersion" class="input" type="text" placeholder="1.0" value="1.0" />
+                <label for="mobAppVersion">App Version (e.g. 2.7)</label>
+                <input id="mobAppVersion" class="input" type="text" placeholder="2.7" value="2.7" />
               </div>
               <div class="field">
-                <label for="mobAppFile">Upload Android APK (.apk)</label>
+                <label for="mobAppFile">Upload Android APK (.apk — supports large files via chunked upload)</label>
                 <div style="display:flex;gap:8px;align-items:center;">
                   <input id="mobAppFile" class="input" type="file" accept=".apk,application/vnd.android.package-archive" style="padding:6px 8px;" />
                   <button id="uploadMobAppBtn" type="button" class="btn btn-emerald" style="white-space:nowrap;">Upload APK</button>
                 </div>
               </div>
             </div>
-            <div class="field" style="margin-bottom:12px;">
-              <label for="mobAppUrl">Direct Download URL (Auto-filled after APK upload, or paste Google Drive / Play Store link)</label>
-              <input id="mobAppUrl" class="input" type="text" placeholder="/downloads/mobile-app or https://..." />
+            <div class="grid-2" style="margin-bottom:12px;">
+              <div class="field">
+                <label for="mobAppUrl">Direct Download URL (Auto-filled after APK upload, or paste Google Drive / Play Store link)</label>
+                <input id="mobAppUrl" class="input" type="text" placeholder="/downloads/mobile-app or https://..." />
+              </div>
+              <div class="field">
+                <label for="mobAppNotes">Release Notes (Shown in Android App update popup)</label>
+                <input id="mobAppNotes" class="input" type="text" placeholder="e.g. New UI, faster sessions &amp; accurate credits" />
+              </div>
             </div>
             <button id="saveMobAppBtn" type="button" class="btn btn-primary">Save Mobile App Settings</button>
           </div>
@@ -3951,29 +3965,63 @@
       }
     }
 
+    async function uploadFileChunked(endpoint, fieldName, file, extraFields, onProgress) {
+      const CHUNK_SIZE = 1500 * 1024; // 1.5 MB chunks — bypasses Nginx 413 & PHP upload_max_filesize limits
+      const totalChunks = Math.max(1, Math.ceil(file.size / CHUNK_SIZE));
+      const uploadId = 'up_' + Date.now() + '_' + Math.random().toString(36).slice(2, 10);
+      let lastData = null;
+      for (let i = 0; i < totalChunks; i++) {
+        const start = i * CHUNK_SIZE;
+        const end = Math.min(file.size, start + CHUNK_SIZE);
+        const slice = totalChunks === 1 ? file : file.slice(start, end);
+        const fd = new FormData();
+        fd.append(fieldName, slice, file.name);
+        fd.append('fileName', file.name);
+        fd.append('chunkIndex', String(i));
+        fd.append('totalChunks', String(totalChunks));
+        fd.append('uploadId', uploadId);
+        if (extraFields && typeof extraFields === 'object') {
+          Object.keys(extraFields).forEach((k) => fd.append(k, String(extraFields[k])));
+        }
+        const res = await fetch(endpoint, {
+          method: 'POST',
+          headers: { 'Authorization': 'Bearer ' + getToken() },
+          body: fd,
+        });
+        const rawText = await res.text();
+        let data = {};
+        try { data = JSON.parse(rawText); } catch (_e) {}
+        if (!res.ok || !data.success) {
+          throw new Error(data.message || data.error || ('Upload failed (HTTP ' + res.status + ')'));
+        }
+        lastData = data;
+        if (typeof onProgress === 'function') {
+          onProgress(Math.min(100, Math.round(((i + 1) / totalChunks) * 100)));
+        }
+      }
+      return lastData || {};
+    }
+
     if ($('uploadDeskAppBtn')) {
       $('uploadDeskAppBtn').addEventListener('click', async () => {
         const fileIn = $('deskAppFile');
         const f = fileIn && fileIn.files && fileIn.files[0];
-        if (!f) return showToast('Please choose a Desktop release file (.exe, latest.yml, .blockmap) first', true);
+        if (!f) return showToast('Please choose a Desktop release file (.exe, .zip, latest.yml, .blockmap) first', true);
         const btn = $('uploadDeskAppBtn');
         btn.disabled = true;
-        btn.textContent = 'Uploading...';
+        btn.textContent = 'Uploading 0%...';
         try {
-          const fd = new FormData();
-          fd.append('file', f);
-          fd.append('version', ($('deskAppVersion')?.value || '1.0.0').trim() || '1.0.0');
-          const res = await fetch('/api/admin/desktop-app/upload', {
-            method: 'POST',
-            headers: { 'Authorization': 'Bearer ' + getToken() },
-            body: fd,
-          });
-          const data = await res.json().catch(() => ({}));
-          if (!res.ok || !data.success) throw new Error(data.error || data.message || 'Desktop file upload failed');
+          const data = await uploadFileChunked(
+            '/api/admin/desktop-app/upload',
+            'file',
+            f,
+            { version: ($('deskAppVersion')?.value || '1.0.0').trim() || '1.0.0' },
+            (pct) => { btn.textContent = 'Uploading ' + pct + '%...'; }
+          );
           if (state.settings) state.settings.desktopApp = data.desktopApp;
           renderDesktopAppSettings(data.desktopApp);
           fileIn.value = '';
-          showToast(data.message || 'Desktop file uploaded!');
+          showToast(data.message || 'Desktop file uploaded & enabled!');
         } catch (err) { showToast(err.message, true); }
         finally { btn.disabled = false; btn.textContent = 'Upload File'; }
       });
@@ -4123,15 +4171,19 @@
 
     function renderMobileAppSettings(ma) {
       const enabled = Boolean(ma && ma.enabled);
-      const ver = (ma && ma.version) ? String(ma.version) : '1.0';
+      const forceUpd = Boolean(ma && ma.forceUpdate);
+      const ver = (ma && ma.version) ? String(ma.version) : '2.7';
       const url = (ma && ma.downloadUrl) ? String(ma.downloadUrl) : '';
+      const notes = (ma && ma.releaseNotes) ? String(ma.releaseNotes) : '';
       const fName = (ma && ma.fileName) ? String(ma.fileName) : '';
       const fSize = (ma && ma.fileSize) ? String(ma.fileSize) : '';
       if ($('mobAppEnabled')) $('mobAppEnabled').checked = enabled;
+      if ($('mobAppForceUpdate')) $('mobAppForceUpdate').checked = forceUpd;
       if ($('mobAppVersion')) $('mobAppVersion').value = ver;
       if ($('mobAppUrl')) $('mobAppUrl').value = url;
+      if ($('mobAppNotes')) $('mobAppNotes').value = notes;
       if ($('mobAppLivePill')) {
-        $('mobAppLivePill').textContent = enabled && url ? ('LIVE · v' + ver) : 'OFF';
+        $('mobAppLivePill').textContent = enabled && url ? ('LIVE · v' + ver + (forceUpd ? ' · FORCE' : '')) : 'OFF';
         $('mobAppLivePill').className = (enabled && url) ? 'badge badge-emerald' : 'badge badge-muted';
       }
       if ($('mobAppLiveMeta')) {
@@ -4153,18 +4205,15 @@
         if (!f.name.toLowerCase().endsWith('.apk')) return showToast('Only .apk files are allowed', true);
         const btn = $('uploadMobAppBtn');
         btn.disabled = true;
-        btn.textContent = 'Uploading...';
+        btn.textContent = 'Uploading 0%...';
         try {
-          const fd = new FormData();
-          fd.append('apk', f);
-          fd.append('version', ($('mobAppVersion')?.value || '1.0').trim() || '1.0');
-          const res = await fetch('/api/admin/mobile-app/upload', {
-            method: 'POST',
-            headers: { 'Authorization': 'Bearer ' + getToken() },
-            body: fd,
-          });
-          const data = await res.json().catch(() => ({}));
-          if (!res.ok || !data.success) throw new Error(data.message || 'APK upload failed');
+          const data = await uploadFileChunked(
+            '/api/admin/mobile-app/upload',
+            'apk',
+            f,
+            { version: ($('mobAppVersion')?.value || '2.7').trim() || '2.7' },
+            (pct) => { btn.textContent = 'Uploading ' + pct + '%...'; }
+          );
           if (state.settings) state.settings.mobileApp = data.mobileApp;
           renderMobileAppSettings(data.mobileApp);
           fileIn.value = '';
@@ -4182,8 +4231,10 @@
           const cur = (state.settings && state.settings.mobileApp) || {};
           const next = Object.assign({}, cur, {
             enabled: Boolean($('mobAppEnabled')?.checked),
-            version: ($('mobAppVersion')?.value || '1.0').trim() || '1.0',
+            forceUpdate: Boolean($('mobAppForceUpdate')?.checked),
+            version: ($('mobAppVersion')?.value || '2.7').trim() || '2.7',
             downloadUrl: ($('mobAppUrl')?.value || '').trim(),
+            releaseNotes: ($('mobAppNotes')?.value || '').trim(),
             updatedAt: new Date().toISOString(),
           });
           await api('/api/admin/settings', { method: 'PUT', body: JSON.stringify({ mobileApp: next }) });
@@ -5729,6 +5780,12 @@
           ? ' <span class="badge badge-amber" style="font-size:10px;margin-top:3px;" title="' + esc(dp) + '">&#128241; ' + esc(dp) + '</span>'
           : ' <span class="badge badge-muted" style="font-size:10px;margin-top:3px;" title="' + esc(dp) + '">&#128187; ' + esc(dp) + '</span>')
         : '';
+      if (ct === 'android') {
+        const aVer = dv || '2.0';
+        const latestMob = String(state.reportsData?.latestMobileAppVersion || '2.7').replace(/^v/i, '');
+        const isOutdatedMob = parseFloat(aVer) < (parseFloat(latestMob) - 0.001);
+        return '<span class="badge ' + (isOutdatedMob ? 'badge-amber' : 'badge-emerald') + '" style="font-size:10px;margin-top:3px;" title="PakFlow Native Android App' + (isOutdatedMob ? (' (Update available: v' + esc(latestMob) + ')') : ' (Latest)') + '">&#128241; Android App v' + esc(aVer) + (isOutdatedMob ? ' (Old)' : '') + '</span>';
+      }
       if (ct === 'desktop' && dv && dv !== '1.0') {
         return '<span class="badge" style="background:rgba(168,85,247,0.18);color:#d8b4fe;border:1px solid rgba(168,85,247,0.45);font-size:10px;margin-top:3px;">Desktop v' + esc(dv) + '</span>' + devBadge;
       }
@@ -5884,14 +5941,16 @@
         ? data.liveOnlineUsers
         : (Array.isArray(data.liveActiveUsers) ? data.liveActiveUsers.filter((x) => !x.isSuspended && String(x.status || '').toLowerCase() !== 'suspended') : []);
 
-      let cLoggedOut = 0, cDesktop = 0, cExt = 0, cMobile = 0, cPc = 0, cCooldown = 0;
+      let cLoggedOut = 0, cDesktop = 0, cAndroid = 0, cExt = 0, cMobile = 0, cPc = 0, cCooldown = 0;
       allLive.forEach((u) => {
-        const isDesk = String(u.clientType || '') === 'desktop' && Boolean(u.desktopVersion) && u.desktopVersion !== '1.0';
-        const isExtension = !isDesk && (String(u.clientType || '') === 'extension' || Boolean(u.extVersion));
-        const isMob = Boolean(u.isMobile) || /mobile|android|iphone|ipad/i.test(String(u.devicePlatform || ''));
+        const isAnd = String(u.clientType || '') === 'android';
+        const isDesk = !isAnd && String(u.clientType || '') === 'desktop' && Boolean(u.desktopVersion) && u.desktopVersion !== '1.0';
+        const isExtension = !isAnd && !isDesk && (String(u.clientType || '') === 'extension' || Boolean(u.extVersion));
+        const isMob = isAnd || Boolean(u.isMobile) || /mobile|android|iphone|ipad/i.test(String(u.devicePlatform || ''));
         if (u.reloggedAfterLogout || u.waitingAfterLogout) cLoggedOut++;
         if (u.cooldownActive || Number(u.cooldownRemainingSec || 0) > 0) cCooldown++;
         if (isDesk) cDesktop++;
+        if (isAnd) cAndroid++;
         if (isExtension) cExt++;
         if (isMob) cMobile++;
         else if (u.devicePlatform) cPc++;
@@ -5907,6 +5966,7 @@
           else if (f === 'pc') b.textContent = 'PC (' + cPc + ')';
           else if (f === 'mobile') b.textContent = 'Mobile (' + cMobile + ')';
           else if (f === 'desktop') b.textContent = 'Desktop App (' + cDesktop + ')';
+          else if (f === 'android') b.textContent = 'Android App (' + cAndroid + ')';
           else if (f === 'extension') b.textContent = 'Chrome Ext (' + cExt + ')';
           else if (f === 'logged_out') b.textContent = 'Re-Logged In (' + cLoggedOut + ')';
           else if (f === 'cooldown') b.textContent = 'On Cooldown (' + cCooldown + ')';
@@ -5915,12 +5975,14 @@
 
       const q = ($('repLiveSearchInput')?.value || '').trim().toLowerCase();
       let list = allLive.filter((u) => {
-        const isDesk = String(u.clientType || '') === 'desktop' && Boolean(u.desktopVersion) && u.desktopVersion !== '1.0';
-        const isExtension = !isDesk && (String(u.clientType || '') === 'extension' || Boolean(u.extVersion));
-        const isMob = Boolean(u.isMobile) || /mobile|android|iphone|ipad/i.test(String(u.devicePlatform || ''));
+        const isAnd = String(u.clientType || '') === 'android';
+        const isDesk = !isAnd && String(u.clientType || '') === 'desktop' && Boolean(u.desktopVersion) && u.desktopVersion !== '1.0';
+        const isExtension = !isAnd && !isDesk && (String(u.clientType || '') === 'extension' || Boolean(u.extVersion));
+        const isMob = isAnd || Boolean(u.isMobile) || /mobile|android|iphone|ipad/i.test(String(u.devicePlatform || ''));
         if (repLiveFilterMode === 'mobile' && !isMob) return false;
         if (repLiveFilterMode === 'pc' && (isMob || !u.devicePlatform)) return false;
         if (repLiveFilterMode === 'desktop' && !isDesk) return false;
+        if (repLiveFilterMode === 'android' && !isAnd) return false;
         if (repLiveFilterMode === 'extension' && !isExtension) return false;
         if (repLiveFilterMode === 'logged_out' && !(u.reloggedAfterLogout || u.waitingAfterLogout)) return false;
         if (repLiveFilterMode === 'cooldown' && !(u.cooldownActive || Number(u.cooldownRemainingSec || 0) > 0)) return false;

@@ -307,6 +307,30 @@ final class AdminRoutes
             if (is_array($current['extensions']['flow'] ?? null) && is_array($update['extensions']['flow'] ?? null)) {
                 $merged['extensions']['flow'] = array_merge($current['extensions']['flow'], $update['extensions']['flow']);
             }
+            // Ensure enabled Mobile App / Desktop App always have a valid downloadUrl when local files exist
+            if (is_array($merged['mobileApp'] ?? null)) {
+                $mUrl = trim((string)($merged['mobileApp']['downloadUrl'] ?? ''));
+                if (!empty($merged['mobileApp']['enabled']) && $mUrl === '') {
+                    $mobDirChk = Db::dataDir() . DIRECTORY_SEPARATOR . 'mobile_app';
+                    if (is_dir($mobDirChk) && !empty(glob($mobDirChk . DIRECTORY_SEPARATOR . '*.apk'))) {
+                        $merged['mobileApp']['downloadUrl'] = '/downloads/mobile-app';
+                    }
+                }
+            }
+            if (is_array($merged['desktopApp'] ?? null)) {
+                $dUrl = trim((string)($merged['desktopApp']['downloadUrl'] ?? ''));
+                if (!empty($merged['desktopApp']['enabled']) && $dUrl === '') {
+                    $deskDirChk = Db::dataDir() . DIRECTORY_SEPARATOR . 'desktop_app';
+                    $hasDeskFile = is_dir($deskDirChk) && !empty(array_merge(
+                        glob($deskDirChk . DIRECTORY_SEPARATOR . '*.exe') ?: [],
+                        glob($deskDirChk . DIRECTORY_SEPARATOR . '*.dmg') ?: [],
+                        glob($deskDirChk . DIRECTORY_SEPARATOR . '*.zip') ?: []
+                    ));
+                    if ($hasDeskFile) {
+                        $merged['desktopApp']['downloadUrl'] = '/downloads/desktop';
+                    }
+                }
+            }
             $merged['allowTrialExtensionAccess'] = array_key_exists('allowTrialExtensionAccess', $update)
                 ? (bool)$update['allowTrialExtensionAccess']
                 : (($current['allowTrialExtensionAccess'] ?? true) !== false);
@@ -1676,14 +1700,33 @@ final class AdminRoutes
         $settings = Db::readSettings();
         $defaults = Db::defaultSettings();
         $rev = Db::getDbRevision();
-        $etag = "W/\"pubset-$rev\"";
+        $mobResolved = array_merge(
+            $defaults['mobileApp'] ?? ['enabled' => false, 'version' => '2.7', 'forceUpdate' => false, 'releaseNotes' => '', 'downloadUrl' => ''],
+            is_array($settings['mobileApp'] ?? null) ? $settings['mobileApp'] : []
+        );
+        if (!empty($mobResolved['enabled']) && trim((string)($mobResolved['downloadUrl'] ?? '')) === '') {
+            $mobDirChk = Db::dataDir() . DIRECTORY_SEPARATOR . 'mobile_app';
+            if (is_dir($mobDirChk) && !empty(glob($mobDirChk . DIRECTORY_SEPARATOR . '*.apk'))) {
+                $mobResolved['downloadUrl'] = '/downloads/mobile-app';
+            }
+        }
+        $deskResolved = array_merge(
+            $defaults['desktopApp'] ?? ['enabled' => false, 'version' => '1.0.0', 'downloadUrl' => '/downloads/desktop'],
+            is_array($settings['desktopApp'] ?? null) ? $settings['desktopApp'] : []
+        );
+        unset($deskResolved['proxies']);
+        if (!empty($deskResolved['enabled']) && trim((string)($deskResolved['downloadUrl'] ?? '')) === '') {
+            $deskResolved['downloadUrl'] = '/downloads/desktop';
+        }
+        $flowExt = $settings['extensions']['flow'] ?? ($defaults['extensions']['flow'] ?? []);
+        $sigHash = substr(md5(json_encode([$rev, $mobResolved, $deskResolved, $flowExt, $settings['minExtVersion'] ?? ''])), 0, 12);
+        $etag = "W/\"pubset-{$rev}-{$sigHash}\"";
         header('Cache-Control: no-cache');
         header("ETag: $etag");
         if (Http::header('if-none-match') === $etag) {
             http_response_code(304);
             exit;
         }
-        $flowExt = $settings['extensions']['flow'] ?? ($defaults['extensions']['flow'] ?? []);
         Http::json([
             'success' => true,
             'brandName' => $settings['brandName'] ?? $defaults['brandName'],
@@ -1697,18 +1740,8 @@ final class AdminRoutes
             'plans' => $settings['plans'] ?? $defaults['plans'],
             'planDurations' => Helpers::getPlanDurations($settings),
             'demoConfig' => Helpers::getDemoConfig($settings),
-            'mobileApp' => array_merge(
-                $defaults['mobileApp'] ?? ['enabled' => false, 'version' => '1.0', 'downloadUrl' => ''],
-                is_array($settings['mobileApp'] ?? null) ? $settings['mobileApp'] : []
-            ),
-            'desktopApp' => (function () use ($defaults, $settings) {
-                $d = array_merge(
-                    $defaults['desktopApp'] ?? ['enabled' => false, 'version' => '1.0.0', 'downloadUrl' => '/downloads/desktop'],
-                    is_array($settings['desktopApp'] ?? null) ? $settings['desktopApp'] : []
-                );
-                unset($d['proxies']);
-                return $d;
-            })(),
+            'mobileApp' => $mobResolved,
+            'desktopApp' => $deskResolved,
             'toolsVisibility' => [
                 'chatgpt' => false,
                 'supergrok' => false,
@@ -2523,48 +2556,120 @@ final class AdminRoutes
         ]);
     }
 
-    private static function uploadMobileAppApk(): void
+    /**
+     * Handles both single-shot and chunked multipart uploads so large .exe / .apk files
+     * NEVER hit Nginx 413 Payload Too Large or PHP upload_max_filesize limits.
+     */
+    private static function receivePossiblyChunkedUpload(string $fieldName, string $targetDir, string $fallbackName): array
     {
-        if (empty($_FILES['apk']) || !is_array($_FILES['apk'])) {
-            Http::json(['success' => false, 'error' => 'NoFile', 'message' => 'Please select an .apk file to upload.'], 400);
+        if (empty($_FILES[$fieldName]) || !is_array($_FILES[$fieldName])) {
+            Http::json(['success' => false, 'error' => 'NoFile', 'message' => 'No file received by server. If uploading a large file, try again — chunked upload is active.'], 400);
         }
-        $file = $_FILES['apk'];
+        $file = $_FILES[$fieldName];
         if (($file['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK) {
             $errCode = (int)($file['error'] ?? 0);
             $msg = ($errCode === UPLOAD_ERR_INI_SIZE || $errCode === UPLOAD_ERR_FORM_SIZE)
-                ? 'APK file exceeds server upload_max_filesize limit. Increase upload_max_filesize/post_max_size in CloudPanel PHP settings or paste a direct download link.'
-                : ('Upload failed (error code ' . $errCode . ').');
+                ? 'Chunk exceeds PHP upload_max_filesize limit.'
+                : ('Upload failed (PHP error code ' . $errCode . ').');
             Http::json(['success' => false, 'error' => 'UploadError', 'message' => $msg], 400);
         }
-        $origName = (string)($file['name'] ?? 'PakFlow_Android.apk');
         $tmpPath = (string)($file['tmp_name'] ?? '');
+        if ($tmpPath === '' || !is_uploaded_file($tmpPath)) {
+            Http::json(['success' => false, 'error' => 'InvalidUpload', 'message' => 'Invalid uploaded file data.'], 400);
+        }
+        if (!is_dir($targetDir) && !@mkdir($targetDir, 0775, true)) {
+            Http::json(['success' => false, 'error' => 'DirError', 'message' => 'Could not create upload directory on server. Check permissions on data/.'], 500);
+        }
+
+        $totalChunks = max(1, (int)($_POST['totalChunks'] ?? 1));
+        $chunkIndex = max(0, (int)($_POST['chunkIndex'] ?? 0));
+        $origName = basename((string)($_POST['fileName'] ?? ($file['name'] ?? $fallbackName)));
+        if ($origName === '' || $origName === 'blob') {
+            $origName = $fallbackName;
+        }
+
+        if ($totalChunks <= 1) {
+            return ['complete' => true, 'assembledPath' => $tmpPath, 'isTempAssembled' => false, 'origName' => $origName];
+        }
+
+        $rawUid = preg_replace('/[^a-zA-Z0-9_-]/', '', (string)($_POST['uploadId'] ?? ''));
+        if ($rawUid === '' || strlen($rawUid) < 6) {
+            Http::json(['success' => false, 'error' => 'InvalidUploadId', 'message' => 'Missing chunked uploadId.'], 400);
+        }
+        $chunksDir = $targetDir . DIRECTORY_SEPARATOR . '.chunks';
+        if (!is_dir($chunksDir)) {
+            @mkdir($chunksDir, 0775, true);
+        }
+        // Clean stale .part files older than 2 hours
+        foreach (glob($chunksDir . DIRECTORY_SEPARATOR . '*.part') ?: [] as $oldPart) {
+            if ((time() - (@filemtime($oldPart) ?: time())) > 7200) {
+                @unlink($oldPart);
+            }
+        }
+        $partPath = $chunksDir . DIRECTORY_SEPARATOR . $rawUid . '.part';
+        if ($chunkIndex === 0 && is_file($partPath)) {
+            @unlink($partPath);
+        }
+        $in = @fopen($tmpPath, 'rb');
+        $out = @fopen($partPath, $chunkIndex === 0 ? 'wb' : 'ab');
+        if (!$in || !$out) {
+            if ($in) fclose($in);
+            if ($out) fclose($out);
+            Http::json(['success' => false, 'error' => 'ChunkWriteFailed', 'message' => 'Failed to write upload chunk to server disk.'], 500);
+        }
+        stream_copy_to_stream($in, $out);
+        fclose($in);
+        fclose($out);
+
+        if ($chunkIndex + 1 < $totalChunks) {
+            return ['complete' => false, 'chunkIndex' => $chunkIndex, 'totalChunks' => $totalChunks, 'origName' => $origName];
+        }
+        return ['complete' => true, 'assembledPath' => $partPath, 'isTempAssembled' => true, 'origName' => $origName];
+    }
+
+    private static function uploadMobileAppApk(): void
+    {
+        $mobDir = Db::dataDir() . DIRECTORY_SEPARATOR . 'mobile_app';
+        $rx = self::receivePossiblyChunkedUpload('apk', $mobDir, 'PakFlow_Android.apk');
+        if (empty($rx['complete'])) {
+            Http::json([
+                'success' => true,
+                'partial' => true,
+                'chunkIndex' => $rx['chunkIndex'],
+                'totalChunks' => $rx['totalChunks'],
+            ]);
+        }
+
+        $origName = (string)$rx['origName'];
+        $srcPath = (string)$rx['assembledPath'];
+        $isAssembled = !empty($rx['isTempAssembled']);
         if (!str_ends_with(strtolower($origName), '.apk')) {
+            if ($isAssembled) @unlink($srcPath);
             Http::json(['success' => false, 'error' => 'InvalidFile', 'message' => 'Only .apk Android package files are allowed.'], 400);
         }
-        if ($tmpPath === '' || !is_uploaded_file($tmpPath)) {
-            Http::json(['success' => false, 'error' => 'InvalidUpload', 'message' => 'Invalid uploaded file.'], 400);
-        }
         // Verify APK ZIP magic header (PK\x03\x04)
-        $fh = @fopen($tmpPath, 'rb');
+        $fh = @fopen($srcPath, 'rb');
         $sig = $fh ? fread($fh, 4) : '';
         if ($fh) fclose($fh);
         if ($sig !== "PK\x03\x04") {
+            if ($isAssembled) @unlink($srcPath);
             Http::json(['success' => false, 'error' => 'InvalidApk', 'message' => 'Uploaded file is not a valid Android APK archive.'], 400);
         }
 
-        $rawVer = trim((string)($_POST['version'] ?? '1.0'));
-        $cleanVer = preg_replace('/[^0-9A-Za-z._-]/', '', ltrim($rawVer, 'vV')) ?: '1.0';
-        $safeFileName = 'PakFlow_Android_v' . $cleanVer . '.apk';
-        $mobDir = Db::dataDir() . DIRECTORY_SEPARATOR . 'mobile_app';
-        if (!is_dir($mobDir)) {
-            @mkdir($mobDir, 0775, true);
+        $rawVer = trim((string)($_POST['version'] ?? ''));
+        if ($rawVer === '' && preg_match('/v?(\d+\.\d+(?:\.\d+)?)/i', $origName, $vm)) {
+            $rawVer = $vm[1];
         }
-        // Remove older APKs to save disk space
+        $cleanVer = preg_replace('/[^0-9A-Za-z._-]/', '', ltrim($rawVer !== '' ? $rawVer : '2.7', 'vV')) ?: '2.7';
+        $safeFileName = 'PakFlow_Android_v' . $cleanVer . '.apk';
+
         foreach (glob($mobDir . DIRECTORY_SEPARATOR . '*.apk') ?: [] as $oldApk) {
             @unlink($oldApk);
         }
         $destPath = $mobDir . DIRECTORY_SEPARATOR . $safeFileName;
-        if (!@move_uploaded_file($tmpPath, $destPath)) {
+        $saved = $isAssembled ? @rename($srcPath, $destPath) : @move_uploaded_file($srcPath, $destPath);
+        if (!$saved) {
+            if ($isAssembled) @unlink($srcPath);
             Http::json(['success' => false, 'error' => 'SaveFailed', 'message' => 'Could not save APK to data/mobile_app/. Check folder permissions.'], 500);
         }
 
@@ -2574,15 +2679,18 @@ final class AdminRoutes
             : (max(1, (int)round($bytes / 1024)) . ' KB');
 
         $settings = Db::readSettings();
-        $mobileApp = [
+        $curMob = is_array($settings['mobileApp'] ?? null) ? $settings['mobileApp'] : [];
+        $mobileApp = array_merge($curMob, [
             'enabled' => true,
             'title' => 'PakFlow Android App',
             'version' => $cleanVer,
+            'forceUpdate' => !empty($curMob['forceUpdate']),
+            'releaseNotes' => (string)($curMob['releaseNotes'] ?? ''),
             'fileName' => $safeFileName,
             'fileSize' => $sizeLabel,
             'downloadUrl' => '/downloads/mobile-app',
             'updatedAt' => Db::isoNow(),
-        ];
+        ]);
         $settings['mobileApp'] = $mobileApp;
         Db::writeSettings($settings);
 
@@ -2595,29 +2703,34 @@ final class AdminRoutes
 
     private static function uploadDesktopAppFile(): void
     {
-        if (empty($_FILES['file']) || !is_array($_FILES['file'])) {
-            Http::json(['success' => false, 'error' => 'Please select a Desktop App file (.exe, .yml, .blockmap, .dmg).'], 400);
+        $deskDir = Db::dataDir() . DIRECTORY_SEPARATOR . 'desktop_app';
+        $rx = self::receivePossiblyChunkedUpload('file', $deskDir, 'PakFlow-Setup.exe');
+        if (empty($rx['complete'])) {
+            Http::json([
+                'success' => true,
+                'partial' => true,
+                'chunkIndex' => $rx['chunkIndex'],
+                'totalChunks' => $rx['totalChunks'],
+            ]);
         }
-        $f = $_FILES['file'];
-        if (($f['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK || empty($f['tmp_name']) || !is_uploaded_file((string)$f['tmp_name'])) {
-            Http::json(['success' => false, 'error' => 'File upload failed (check PHP upload_max_filesize / post_max_size for large .exe files, or paste a GitHub Releases link).'], 400);
-        }
-        $origName = basename((string)($f['name'] ?? ''));
+
+        $origName = (string)$rx['origName'];
+        $srcPath = (string)$rx['assembledPath'];
+        $isAssembled = !empty($rx['isTempAssembled']);
         $ext = strtolower(pathinfo($origName, PATHINFO_EXTENSION));
         if (!in_array($ext, ['exe', 'yml', 'yaml', 'blockmap', 'dmg', 'zip'], true)) {
+            if ($isAssembled) @unlink($srcPath);
             Http::json(['success' => false, 'error' => 'Allowed desktop release formats: .exe, .yml, .blockmap, .dmg, .zip'], 400);
         }
         $safeBase = preg_replace('/[^a-zA-Z0-9._-]/', '_', $origName);
         if ($safeBase === '' || $safeBase === null) {
             $safeBase = 'PakFlow-Setup.' . $ext;
         }
-        $deskDir = dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'data' . DIRECTORY_SEPARATOR . 'desktop_app';
-        if (!is_dir($deskDir)) {
-            @mkdir($deskDir, 0775, true);
-        }
         $destPath = $deskDir . DIRECTORY_SEPARATOR . $safeBase;
-        if (!@move_uploaded_file((string)$f['tmp_name'], $destPath)) {
-            Http::json(['success' => false, 'error' => 'Failed to save desktop release file on server.'], 500);
+        $saved = $isAssembled ? @rename($srcPath, $destPath) : @move_uploaded_file($srcPath, $destPath);
+        if (!$saved) {
+            if ($isAssembled) @unlink($srcPath);
+            Http::json(['success' => false, 'error' => 'Failed to save desktop release file on server. Check permissions on data/desktop_app/.'], 500);
         }
 
         $bytes = @filesize($destPath) ?: 0;
@@ -2627,7 +2740,7 @@ final class AdminRoutes
 
         $rawVer = trim((string)($_POST['version'] ?? ''));
         $cleanVer = ltrim($rawVer, 'vV');
-        if ($cleanVer === '' && preg_match('/(\d+\.\d+\.\d+)/', $safeBase, $vm)) {
+        if ($cleanVer === '' && preg_match('/(\d+\.\d+(?:\.\d+)?)/', $safeBase, $vm)) {
             $cleanVer = $vm[1];
         }
 
@@ -2637,7 +2750,7 @@ final class AdminRoutes
         if ($cleanVer !== '') {
             $cur['version'] = $cleanVer;
         }
-        if ($ext === 'exe' || $ext === 'dmg') {
+        if (in_array($ext, ['exe', 'dmg', 'zip'], true)) {
             $cur['enabled'] = true;
             $cur['fileName'] = $safeBase;
             $cur['fileSize'] = $sizeLabel;
@@ -2649,7 +2762,7 @@ final class AdminRoutes
 
         Http::json([
             'success' => true,
-            'message' => "Uploaded {$safeBase} ({$sizeLabel}) for PakFlow Desktop App!",
+            'message' => "Uploaded {$safeBase} ({$sizeLabel}) and enabled PakFlow Desktop App!",
             'fileName' => $safeBase,
             'fileSize' => $sizeLabel,
             'desktopApp' => $cur,
@@ -2862,6 +2975,10 @@ final class AdminRoutes
         $platDesktop15m = [];
         $platDesktop24h = [];
         $platDesktopVersions = [];
+        $platAndroid5m = [];
+        $platAndroid15m = [];
+        $platAndroid24h = [];
+        $platAndroidVersions = [];
         $platExt5m = [];
         $platExt15m = [];
         $platExt24h = [];
@@ -2980,6 +3097,10 @@ final class AdminRoutes
                 $platDesktop24h[$uid] = true;
                 $dvKey = $desktopVer !== '' ? ('v' . $desktopVer) : 'v1.0';
                 $platDesktopVersions[$dvKey][$uid] = true;
+            } elseif ($clientType === 'android') {
+                $platAndroid24h[$uid] = true;
+                $avKey = $desktopVer !== '' ? ('v' . $desktopVer) : 'v2.0';
+                $platAndroidVersions[$avKey][$uid] = true;
             } elseif ($clientType === 'extension') {
                 $platExt24h[$uid] = true;
                 $evKey = $extVer !== '' ? ('v' . $extVer) : 'unknown';
@@ -3001,6 +3122,8 @@ final class AdminRoutes
                 $liveIps15m[$ip] = true;
                 if ($clientType === 'desktop') {
                     $platDesktop15m[$uid] = true;
+                } elseif ($clientType === 'android') {
+                    $platAndroid15m[$uid] = true;
                 } elseif ($clientType === 'extension') {
                     $platExt15m[$uid] = true;
                 } else {
@@ -3857,6 +3980,11 @@ final class AdminRoutes
             $desktopVerCounts[$verK] = count($uMap);
         }
         arsort($desktopVerCounts);
+        $androidVerCounts = [];
+        foreach ($platAndroidVersions as $verK => $uMap) {
+            $androidVerCounts[$verK] = count($uMap);
+        }
+        arsort($androidVerCounts);
         $extVerCounts = [];
         foreach ($platExtVersions as $verK => $uMap) {
             $extVerCounts[$verK] = count($uMap);
@@ -3961,6 +4089,8 @@ final class AdminRoutes
             'liveCctvEvents' => $liveCctvEvents,
             'detectedExtensionIds' => $detectedExtensionIds,
             'officialExtVersion' => $officialExtMaxVer,
+            'latestMobileAppVersion' => ltrim(trim((string)($settings['mobileApp']['version'] ?? '2.7')), 'vV') ?: '2.7',
+            'mobileAppForceUpdate' => !empty($settings['mobileApp']['forceUpdate']),
             'live' => [
                 'online5m' => count($liveUsers5m),
                 'online15m' => count($liveUsers15m),
@@ -3984,6 +4114,10 @@ final class AdminRoutes
                     'desktopOnline15m' => count($platDesktop15m),
                     'desktopActive24h' => count($platDesktop24h),
                     'desktopVersions' => $desktopVerCounts,
+                    'androidOnline5m' => count($platAndroid5m),
+                    'androidOnline15m' => count($platAndroid15m),
+                    'androidActive24h' => count($platAndroid24h),
+                    'androidVersions' => $androidVerCounts,
                     'extensionOnline5m' => count($platExt5m),
                     'extensionOnline15m' => count($platExt15m),
                     'extensionActive24h' => count($platExt24h),

@@ -437,6 +437,25 @@ final class AuthRoutes
             Http::json(Helpers::buildAdminSuspendedPayload(), 403);
         }
 
+        // Enforce Android Mobile App Mandatory Force Update (when Admin enables Force Update)
+        $mobPlat = Helpers::detectClientPlatform(Helpers::getPakFlowExtVersionString());
+        if ($mobPlat['clientType'] === 'android') {
+            $mobCfg = is_array($settings['mobileApp'] ?? null) ? $settings['mobileApp'] : [];
+            $mobLatest = ltrim(trim((string)($mobCfg['version'] ?? '')), 'vV');
+            $mobCur = ltrim(trim((string)($mobPlat['desktopVersion'] ?? '0')), 'vV');
+            if (!empty($mobCfg['forceUpdate']) && $mobLatest !== '' && version_compare($mobCur, $mobLatest, '<')) {
+                $mobDl = trim((string)($mobCfg['downloadUrl'] ?? '/downloads/mobile-app')) ?: '/downloads/mobile-app';
+                Http::json([
+                    'success' => false,
+                    'mobileUpdateRequired' => true,
+                    'latestAppVersion' => $mobLatest,
+                    'downloadUrl' => $mobDl,
+                    'error' => 'MobileAppUpdateRequired',
+                    'message' => "PakFlow Android v{$mobLatest} is required. Please update the app to continue.",
+                ], 403);
+            }
+        }
+
         // Enforce Per-User Personal Cooldown Period (set by Admin in Monitor)
         $uCdUntil = (int)($user['cooldownUntilTs'] ?? 0);
         if ($uCdUntil > time()) {

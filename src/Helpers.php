@@ -423,13 +423,28 @@ public const ADMIN_PASSWORD = 'admin@123';
     {
         $xClient = strtolower(trim(Http::header('x-pakflow-client')));
         $xDeskVer = trim(Http::header('x-pakflow-desktop-version'));
+        $xAppVer = trim(Http::header('x-pakflow-app-version'));
         $ua = trim(Http::header('user-agent'));
         $origin = trim(Http::header('origin'));
 
         if ($xDeskVer === '' && preg_match('/PakFlowDesktop\/([0-9]+(?:\.[0-9]+){1,3})/i', $ua, $m)) {
             $xDeskVer = $m[1];
         }
+        if ($xAppVer === '' && preg_match('/Pakflow-Android\/([0-9]+(?:\.[0-9]+){1,3})/i', $ua, $ma)) {
+            $xAppVer = $ma[1];
+        }
         $isChromeExtOrigin = str_starts_with($origin, 'chrome-extension://');
+        $isAndroid = !$isChromeExtOrigin
+            && (
+                $xClient === 'android'
+                || stripos($ua, 'Pakflow-Android/') !== false
+            );
+        if ($isAndroid) {
+            return [
+                'clientType' => 'android',
+                'desktopVersion' => substr($xAppVer !== '' ? ltrim($xAppVer, 'vV') : '2.0', 0, 24),
+            ];
+        }
         $isDesktop = !$isChromeExtOrigin
             && (
                 stripos($ua, 'PakFlowDesktop/') !== false

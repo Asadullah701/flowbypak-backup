@@ -564,6 +564,27 @@ final class CookieSlotRoutes
             is_array($settings['accessPolicy'] ?? null) ? $settings['accessPolicy'] : []
         );
         $extVerNow = Helpers::getPakFlowExtVersionString();
+        $platCheckMob = Helpers::detectClientPlatform($extVerNow);
+        if ($platCheckMob['clientType'] === 'android') {
+            $mobCfg = is_array($settings['mobileApp'] ?? null) ? $settings['mobileApp'] : [];
+            $mobLatest = ltrim(trim((string)($mobCfg['version'] ?? '')), 'vV');
+            $mobCur = ltrim(trim((string)($platCheckMob['desktopVersion'] ?? '0')), 'vV');
+            if (!empty($mobCfg['forceUpdate']) && $mobLatest !== '' && version_compare($mobCur, $mobLatest, '<')) {
+                $mobDl = trim((string)($mobCfg['downloadUrl'] ?? '/downloads/mobile-app')) ?: '/downloads/mobile-app';
+                Http::json([
+                    'success' => false,
+                    'flowLocked' => true,
+                    'mobileUpdateRequired' => true,
+                    'latestAppVersion' => $mobLatest,
+                    'downloadUrl' => $mobDl,
+                    'cookieCount' => 0,
+                    'cookies' => [],
+                    'data' => [],
+                    'error' => 'MobileAppUpdateRequired',
+                    'message' => "PakFlow Android v{$mobLatest} is required. Please update your Mobile App.",
+                ], 403);
+            }
+        }
         $range = Helpers::getAllowedExtVersionRange($settings);
         $minVer = $range['min'];
         $maxVer = $range['max'];
