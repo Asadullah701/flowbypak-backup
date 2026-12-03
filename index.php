@@ -162,24 +162,55 @@ if (($method === 'GET' || $method === 'HEAD') && str_starts_with($reqPath, '/dow
             $dispName = ($extLow === 'yml' || $extLow === 'yaml' || $extLow === 'blockmap') ? null : $bName;
             Http::sendFile($targetDesk, $mime, $dispName, 'no-cache, must-revalidate');
         }
+        // Fallback: redirect /downloads/desktop (or latest.yml/.blockmap) to configured GitHub Releases URL so it never 404s
+        try {
+            $dSettings = \App\Db::readSettings();
+            $dCfg = is_array($dSettings['desktopApp'] ?? null) ? $dSettings['desktopApp'] : [];
+            $dVer = ltrim(trim((string)($dCfg['version'] ?? '1.0.10')), 'vV') ?: '1.0.10';
+            $feedBase = rtrim(trim((string)($dCfg['updateFeedUrl'] ?? 'https://github.com/pakrizwan69/flow/releases/latest/download')), '/');
+            $cfgDlUrl = trim((string)($dCfg['downloadUrl'] ?? ''));
+            if ($subRel === '') {
+                $redirUrl = (preg_match('#^https?://#i', $cfgDlUrl))
+                    ? $cfgDlUrl
+                    : ($feedBase . '/PakFlow-Setup-' . rawurlencode($dVer) . '.exe');
+                header('Cache-Control: no-store');
+                header('Location: ' . $redirUrl, true, 302);
+                exit;
+            } elseif (preg_match('#^https?://#i', $feedBase) && stripos($feedBase, '/downloads/desktop') === false) {
+                header('Cache-Control: no-store');
+                header('Location: ' . $feedBase . '/' . rawurlencode(basename($subRel)), true, 302);
+                exit;
+            }
+        } catch (\Throwable $_) {}
         Http::json(['success' => false, 'error' => 'DesktopAppNotFound', 'message' => 'Desktop App release file has not been uploaded yet.'], 404);
     }
 
     $isMobileAppReq = ($reqPath === '/downloads/mobile-app' || str_ends_with(strtolower($exactBase), '.apk'));
     if ($isMobileAppReq) {
-        $mobDir = __DIR__ . DIRECTORY_SEPARATOR . 'data' . DIRECTORY_SEPARATOR . 'mobile_app';
+        $mobDirs = [
+            __DIR__ . DIRECTORY_SEPARATOR . 'data' . DIRECTORY_SEPARATOR . 'mobile_app',
+            $publicDir . DIRECTORY_SEPARATOR . 'downloads',
+            $distDir . DIRECTORY_SEPARATOR . 'downloads',
+        ];
         $targetApk = null;
         if (str_ends_with(strtolower($exactBase), '.apk')) {
-            $cand = $safeResolve($mobDir, $exactBase);
-            if ($cand !== null) {
-                $targetApk = $cand;
+            foreach ($mobDirs as $mDir) {
+                $cand = $safeResolve($mDir, $exactBase);
+                if ($cand !== null) {
+                    $targetApk = $cand;
+                    break;
+                }
             }
         }
-        if ($targetApk === null && is_dir($mobDir)) {
-            $apks = glob($mobDir . DIRECTORY_SEPARATOR . '*.apk') ?: [];
-            if (!empty($apks)) {
-                usort($apks, static fn($a, $b) => ((@filemtime($b) ?: 0) <=> (@filemtime($a) ?: 0)));
-                $targetApk = $apks[0];
+        if ($targetApk === null) {
+            foreach ($mobDirs as $mDir) {
+                if (!is_dir($mDir)) continue;
+                $apks = glob($mDir . DIRECTORY_SEPARATOR . '*.apk') ?: [];
+                if (!empty($apks)) {
+                    usort($apks, static fn($a, $b) => ((@filemtime($b) ?: 0) <=> (@filemtime($a) ?: 0)));
+                    $targetApk = $apks[0];
+                    break;
+                }
             }
         }
         if ($targetApk !== null && is_file($targetApk) && is_readable($targetApk)) {

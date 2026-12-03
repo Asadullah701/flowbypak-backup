@@ -32,7 +32,10 @@ try {
         $__mUrl = trim((string)($__m['downloadUrl'] ?? ''));
         if (!empty($__m['enabled']) && $__mUrl === '') {
             $__mDir = \App\Db::dataDir() . DIRECTORY_SEPARATOR . 'mobile_app';
-            if (is_dir($__mDir) && !empty(glob($__mDir . DIRECTORY_SEPARATOR . '*.apk'))) {
+            $__hasMobApk = (is_dir($__mDir) && !empty(glob($__mDir . DIRECTORY_SEPARATOR . '*.apk')))
+                || !empty(glob($__pfRoot . DIRECTORY_SEPARATOR . 'public' . DIRECTORY_SEPARATOR . 'downloads' . DIRECTORY_SEPARATOR . '*.apk'))
+                || !empty(glob($__pfRoot . DIRECTORY_SEPARATOR . 'dist' . DIRECTORY_SEPARATOR . 'downloads' . DIRECTORY_SEPARATOR . '*.apk'));
+            if ($__hasMobApk) {
                 $__mUrl = '/downloads/mobile-app';
             }
         }

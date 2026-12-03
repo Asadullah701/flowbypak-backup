@@ -1705,8 +1705,11 @@ final class AdminRoutes
             is_array($settings['mobileApp'] ?? null) ? $settings['mobileApp'] : []
         );
         if (!empty($mobResolved['enabled']) && trim((string)($mobResolved['downloadUrl'] ?? '')) === '') {
-            $mobDirChk = Db::dataDir() . DIRECTORY_SEPARATOR . 'mobile_app';
-            if (is_dir($mobDirChk) && !empty(glob($mobDirChk . DIRECTORY_SEPARATOR . '*.apk'))) {
+            $rootDirMob = dirname(__DIR__, 2);
+            $hasApkAny = (is_dir(Db::dataDir() . DIRECTORY_SEPARATOR . 'mobile_app') && !empty(glob(Db::dataDir() . DIRECTORY_SEPARATOR . 'mobile_app' . DIRECTORY_SEPARATOR . '*.apk')))
+                || !empty(glob($rootDirMob . DIRECTORY_SEPARATOR . 'public' . DIRECTORY_SEPARATOR . 'downloads' . DIRECTORY_SEPARATOR . '*.apk'))
+                || !empty(glob($rootDirMob . DIRECTORY_SEPARATOR . 'dist' . DIRECTORY_SEPARATOR . 'downloads' . DIRECTORY_SEPARATOR . '*.apk'));
+            if ($hasApkAny) {
                 $mobResolved['downloadUrl'] = '/downloads/mobile-app';
             }
         }
