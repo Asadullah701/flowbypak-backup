@@ -3,33 +3,26 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0" />
-<title>PakFlow Web Studio — AI Video &amp; Image Studio</title>
+<title>Google Flow — PakFlow Studio</title>
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
 <style>
   :root {
-    --bg: #07080d;
-    --bg-2: #0d1018;
-    --panel: rgba(16, 19, 29, 0.88);
-    --panel-solid: #111521;
-    --panel-hover: #171c2b;
-    --border: rgba(255, 255, 255, 0.08);
+    --bg: #111214;
+    --surface: #18191c;
+    --surface-2: #202226;
+    --surface-3: #2a2d33;
+    --pill: #1d1e22;
+    --border: rgba(255, 255, 255, 0.09);
     --border-strong: rgba(255, 255, 255, 0.16);
-    --text: #f3f5fa;
-    --muted: #8f98b2;
-    --muted-2: #636c86;
-    --accent: #7c5cff;
-    --accent-2: #9b7bff;
-    --accent-glow: rgba(124, 92, 255, 0.32);
-    --emerald: #10b981;
-    --emerald-soft: rgba(16, 185, 129, 0.14);
-    --amber: #f59e0b;
-    --amber-soft: rgba(245, 158, 11, 0.14);
-    --red: #ef4444;
-    --red-soft: rgba(239, 68, 68, 0.14);
-    --radius: 16px;
-    --radius-sm: 11px;
+    --text: #f1f3f4;
+    --muted: #9aa0a6;
+    --muted-2: #6d7278;
+    --white: #ffffff;
+    --green: #34d399;
+    --amber: #fbbf24;
+    --red: #f87171;
   }
 
   * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -37,205 +30,101 @@
     height: 100%;
     background: var(--bg);
     color: var(--text);
-    font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
     -webkit-font-smoothing: antialiased;
     overflow-x: hidden;
   }
 
-  body::before {
-    content: "";
-    position: fixed;
-    inset: 0;
-    pointer-events: none;
-    background:
-      radial-gradient(680px 420px at 14% -8%, rgba(124, 92, 255, 0.16), transparent 65%),
-      radial-gradient(560px 380px at 88% 108%, rgba(16, 185, 129, 0.11), transparent 65%);
-    z-index: 0;
-  }
-
   .hidden { display: none !important; }
 
-  /* ── Login Gate ── */
+  /* ── Login Gate (Minimal Dark Flow Style) ── */
   #loginView {
-    position: relative;
-    z-index: 2;
     min-height: 100vh;
     display: flex;
     align-items: center;
     justify-content: center;
     padding: 24px;
+    background: radial-gradient(circle at 50% 0%, #1d1f26 0%, #111214 60%);
   }
 
   .login-card {
     width: 100%;
-    max-width: 420px;
-    background: var(--panel);
+    max-width: 390px;
+    background: var(--surface);
     border: 1px solid var(--border-strong);
     border-radius: 22px;
-    padding: 32px 28px;
-    backdrop-filter: blur(22px);
-    box-shadow: 0 24px 70px rgba(0, 0, 0, 0.55);
+    padding: 30px 26px;
+    box-shadow: 0 24px 70px rgba(0, 0, 0, 0.6);
   }
 
-  .brand-row {
+  .login-head {
     display: flex;
     align-items: center;
-    gap: 12px;
-    margin-bottom: 18px;
+    gap: 11px;
+    margin-bottom: 20px;
   }
 
-  .brand-mark {
-    width: 42px;
-    height: 42px;
-    border-radius: 13px;
-    background: linear-gradient(135deg, #7c5cff 0%, #10b981 100%);
+  .flow-mark {
+    width: 38px;
+    height: 38px;
+    border-radius: 12px;
+    background: #fff;
+    color: #111214;
     display: flex;
     align-items: center;
     justify-content: center;
     font-weight: 800;
-    font-size: 19px;
-    color: #fff;
-    box-shadow: 0 8px 24px rgba(124, 92, 255, 0.35);
+    font-size: 18px;
     flex-shrink: 0;
   }
 
-  .brand-title {
-    font-size: 19px;
-    font-weight: 800;
-    letter-spacing: -0.02em;
-  }
+  .login-title { font-size: 18px; font-weight: 700; letter-spacing: -0.02em; }
+  .login-sub { font-size: 12px; color: var(--muted); margin-top: 2px; }
 
-  .brand-sub {
-    font-size: 12px;
-    color: var(--muted);
-    margin-top: 2px;
-  }
-
-  .pill-row {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 7px;
-    margin-bottom: 22px;
-  }
-
-  .mini-pill {
-    font-size: 11px;
-    font-weight: 600;
-    padding: 4px 10px;
-    border-radius: 999px;
-    background: rgba(255, 255, 255, 0.05);
-    border: 1px solid var(--border);
-    color: var(--muted);
-  }
-
-  .mini-pill.green {
-    color: #6ee7b7;
-    background: var(--emerald-soft);
-    border-color: rgba(16, 185, 129, 0.25);
-  }
-
-  .field {
-    margin-bottom: 14px;
-  }
-
-  .field label {
-    display: block;
-    font-size: 12px;
-    font-weight: 600;
-    color: var(--muted);
-    margin-bottom: 6px;
-  }
-
+  .field { margin-bottom: 14px; }
+  .field label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 6px; font-weight: 500; }
   .input {
     width: 100%;
-    height: 44px;
+    height: 43px;
     border-radius: 11px;
     border: 1px solid var(--border-strong);
-    background: rgba(7, 9, 15, 0.85);
+    background: #111214;
     color: var(--text);
     padding: 0 13px;
     font-size: 14px;
     font-family: inherit;
     outline: none;
-    transition: border-color 0.16s, box-shadow 0.16s;
   }
+  .input:focus { border-color: rgba(255, 255, 255, 0.45); }
 
-  .input:focus {
-    border-color: var(--accent);
-    box-shadow: 0 0 0 3px rgba(124, 92, 255, 0.2);
-  }
-
-  .btn {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    gap: 8px;
+  .btn-white {
+    width: 100%;
+    height: 44px;
+    border-radius: 999px;
     border: none;
-    border-radius: 11px;
+    background: #fff;
+    color: #111214;
     font-family: inherit;
     font-size: 14px;
-    font-weight: 600;
+    font-weight: 700;
     cursor: pointer;
-    transition: transform 0.12s, background 0.16s, opacity 0.16s, border-color 0.16s;
-    text-decoration: none;
+    transition: opacity 0.15s;
   }
+  .btn-white:hover:not(:disabled) { opacity: 0.92; }
+  .btn-white:disabled { opacity: 0.5; cursor: not-allowed; }
 
-  .btn:active { transform: scale(0.985); }
-  .btn:disabled { opacity: 0.55; cursor: not-allowed; transform: none; }
-
-  .btn-primary {
-    background: linear-gradient(135deg, #7c5cff 0%, #6344f5 100%);
-    color: #fff;
-    box-shadow: 0 8px 24px var(--accent-glow);
-  }
-  .btn-primary:hover:not(:disabled) {
-    background: linear-gradient(135deg, #8b6eff 0%, #7152ff 100%);
-  }
-
-  .btn-ghost {
-    background: rgba(255, 255, 255, 0.05);
-    color: var(--text);
-    border: 1px solid var(--border);
-  }
-  .btn-ghost:hover:not(:disabled) {
-    background: rgba(255, 255, 255, 0.1);
-    border-color: var(--border-strong);
-  }
-
-  .btn-danger {
-    background: var(--red-soft);
-    color: #fca5a5;
-    border: 1px solid rgba(239, 68, 68, 0.28);
-  }
-  .btn-danger:hover:not(:disabled) {
-    background: rgba(239, 68, 68, 0.24);
-  }
-
-  .btn-full { width: 100%; height: 46px; }
-  .btn-sm { height: 32px; padding: 0 11px; font-size: 12px; border-radius: 9px; }
-
-  .alert {
-    padding: 10px 13px;
+  .err-banner {
+    padding: 10px 12px;
     border-radius: 10px;
+    background: rgba(248, 113, 113, 0.14);
+    border: 1px solid rgba(248, 113, 113, 0.35);
+    color: #fecaca;
     font-size: 12.5px;
-    line-height: 1.45;
     margin-bottom: 14px;
   }
-  .alert-err {
-    background: var(--red-soft);
-    border: 1px solid rgba(239, 68, 68, 0.35);
-    color: #fecaca;
-  }
-  .alert-warn {
-    background: var(--amber-soft);
-    border: 1px solid rgba(245, 158, 11, 0.35);
-    color: #fde68a;
-  }
 
-  /* ── Studio Shell ── */
+  /* ── Studio Shell (Exact Google Flow Layout) ── */
   #studioView {
-    position: relative;
-    z-index: 2;
     min-height: 100vh;
     display: flex;
     flex-direction: column;
@@ -245,460 +134,209 @@
     position: sticky;
     top: 0;
     z-index: 40;
-    height: 62px;
-    padding: 0 20px;
+    height: 54px;
+    padding: 0 18px;
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: 12px;
-    background: rgba(7, 8, 13, 0.84);
+    background: rgba(17, 18, 20, 0.92);
     border-bottom: 1px solid var(--border);
-    backdrop-filter: blur(18px);
+    backdrop-filter: blur(16px);
   }
 
-  .topbar-left {
+  .top-left {
     display: flex;
     align-items: center;
     gap: 10px;
     min-width: 0;
   }
 
-  .topbar-logo {
-    width: 34px;
-    height: 34px;
-    border-radius: 10px;
-    background: linear-gradient(135deg, #7c5cff 0%, #10b981 100%);
+  .top-logo {
+    width: 28px;
+    height: 28px;
+    border-radius: 8px;
+    background: #fff;
+    color: #111214;
     display: flex;
     align-items: center;
     justify-content: center;
     font-weight: 800;
-    font-size: 15px;
-    color: #fff;
+    font-size: 14px;
     flex-shrink: 0;
   }
 
-  .topbar-name {
-    font-weight: 800;
-    font-size: 15px;
-    letter-spacing: -0.02em;
-    white-space: nowrap;
-  }
-
-  .badge-beta {
-    font-size: 10px;
-    font-weight: 700;
-    letter-spacing: 0.05em;
-    text-transform: uppercase;
-    padding: 3px 7px;
-    border-radius: 999px;
-    background: rgba(124, 92, 255, 0.18);
-    border: 1px solid rgba(124, 92, 255, 0.35);
-    color: #c4b5fd;
-  }
-
-  .topbar-right {
+  .crumb {
     display: flex;
     align-items: center;
-    gap: 9px;
-    flex-wrap: wrap;
-    justify-content: flex-end;
+    gap: 8px;
+    font-size: 13.5px;
+    font-weight: 600;
+    color: var(--text);
+    white-space: nowrap;
+  }
+  .crumb span.sep { color: var(--muted-2); font-weight: 400; }
+  .crumb span.sub { color: var(--muted); font-weight: 500; }
+
+  .top-right {
+    display: flex;
+    align-items: center;
+    gap: 8px;
   }
 
-  .status-pill {
-    display: inline-flex;
-    align-items: center;
-    gap: 7px;
-    height: 34px;
-    padding: 0 12px;
+  .pill-chip {
+    height: 32px;
+    padding: 0 11px;
     border-radius: 999px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    color: var(--text);
     font-size: 12px;
     font-weight: 600;
-    background: rgba(255, 255, 255, 0.04);
-    border: 1px solid var(--border);
-    color: var(--muted);
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
     white-space: nowrap;
   }
 
-  .status-dot {
-    width: 8px;
-    height: 8px;
+  .dot {
+    width: 7px;
+    height: 7px;
     border-radius: 50%;
     background: var(--amber);
   }
-  .status-pill.online {
-    background: var(--emerald-soft);
-    border-color: rgba(16, 185, 129, 0.3);
-    color: #6ee7b7;
+  .pill-chip.online .dot {
+    background: var(--green);
+    box-shadow: 0 0 0 3px rgba(52, 211, 153, 0.22);
   }
-  .status-pill.online .status-dot {
-    background: var(--emerald);
-    box-shadow: 0 0 0 4px rgba(16, 185, 129, 0.2);
-  }
-
-  .credits-pill {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    height: 34px;
-    padding: 0 13px;
-    border-radius: 999px;
-    background: rgba(124, 92, 255, 0.14);
-    border: 1px solid rgba(124, 92, 255, 0.34);
-    color: #e9e2ff;
-    font-size: 12.5px;
-    font-weight: 700;
-    white-space: nowrap;
+  .pill-chip.online {
+    border-color: rgba(52, 211, 153, 0.3);
+    color: #a7f3d0;
   }
 
-  .user-chip {
-    display: inline-flex;
-    align-items: center;
-    gap: 7px;
-    height: 34px;
+  .icon-btn {
+    height: 32px;
     padding: 0 11px;
     border-radius: 999px;
-    background: rgba(255, 255, 255, 0.04);
     border: 1px solid var(--border);
-    font-size: 12px;
-    color: var(--muted);
-    max-width: 210px;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  /* ── Main Layout ── */
-  .workspace {
-    width: 100%;
-    max-width: 1460px;
-    margin: 0 auto;
-    padding: 20px;
-    display: grid;
-    grid-template-columns: 410px minmax(0, 1fr);
-    gap: 20px;
-    align-items: start;
-    flex: 1;
-  }
-
-  .panel {
-    background: var(--panel);
-    border: 1px solid var(--border);
-    border-radius: var(--radius);
-    backdrop-filter: blur(18px);
-  }
-
-  .composer {
-    position: sticky;
-    top: 82px;
-    padding: 18px;
-    display: flex;
-    flex-direction: column;
-    gap: 15px;
-  }
-
-  .mode-tabs {
-    display: grid;
-    grid-template-columns: repeat(3, 1fr);
-    gap: 6px;
-    background: rgba(7, 9, 15, 0.75);
-    padding: 5px;
-    border-radius: 12px;
-    border: 1px solid var(--border);
-  }
-
-  .mode-tab {
-    height: 36px;
-    border: none;
-    border-radius: 8px;
     background: transparent;
     color: var(--muted);
     font-family: inherit;
     font-size: 12px;
     font-weight: 600;
     cursor: pointer;
-    transition: all 0.15s;
-  }
-
-  .mode-tab.active {
-    background: var(--accent);
-    color: #fff;
-    box-shadow: 0 4px 14px rgba(124, 92, 255, 0.35);
-  }
-
-  .section-label {
-    display: flex;
+    display: inline-flex;
     align-items: center;
-    justify-content: space-between;
-    font-size: 11.5px;
-    font-weight: 700;
-    letter-spacing: 0.04em;
-    text-transform: uppercase;
-    color: var(--muted);
-    margin-bottom: 7px;
+    gap: 5px;
   }
+  .icon-btn:hover { background: var(--surface-2); color: var(--text); }
 
-  .prompt-box {
-    width: 100%;
-    min-height: 126px;
-    max-height: 240px;
-    resize: vertical;
-    border-radius: 13px;
-    border: 1px solid var(--border-strong);
-    background: rgba(7, 9, 15, 0.85);
-    color: var(--text);
-    padding: 12px 13px;
-    font-size: 13.5px;
-    line-height: 1.5;
-    font-family: inherit;
-    outline: none;
-  }
-  .prompt-box:focus {
-    border-color: var(--accent);
-    box-shadow: 0 0 0 3px rgba(124, 92, 255, 0.18);
-  }
-
-  .chip-row {
+  /* ── Body Split: Slim Flow Left Nav + Full-Bleed Media Canvas ── */
+  .flow-body {
     display: flex;
-    flex-wrap: wrap;
-    gap: 6px;
-    margin-top: 8px;
+    flex: 1;
+    min-height: calc(100vh - 54px);
   }
 
-  .prompt-chip {
-    font-size: 11px;
-    padding: 4px 9px;
-    border-radius: 999px;
-    background: rgba(255, 255, 255, 0.04);
-    border: 1px solid var(--border);
-    color: var(--muted);
-    cursor: pointer;
-    transition: all 0.14s;
-  }
-  .prompt-chip:hover {
-    color: var(--text);
-    border-color: rgba(124, 92, 255, 0.45);
-    background: rgba(124, 92, 255, 0.12);
-  }
-
-  /* ── Frame Uploads ── */
-  .frames-grid {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 10px;
-  }
-
-  .dropzone {
-    position: relative;
-    height: 108px;
-    border-radius: 12px;
-    border: 1.5px dashed var(--border-strong);
-    background: rgba(7, 9, 15, 0.6);
+  .left-rail {
+    width: 196px;
+    flex-shrink: 0;
+    padding: 16px 12px;
+    border-right: 1px solid var(--border);
     display: flex;
     flex-direction: column;
-    align-items: center;
-    justify-content: center;
     gap: 4px;
-    cursor: pointer;
-    overflow: hidden;
-    text-align: center;
-    padding: 8px;
-    transition: border-color 0.16s, background 0.16s;
+    position: sticky;
+    top: 54px;
+    height: calc(100vh - 54px);
   }
-  .dropzone:hover {
-    border-color: var(--accent);
-    background: rgba(124, 92, 255, 0.07);
-  }
-  .dropzone img {
-    position: absolute;
-    inset: 0;
-    width: 100%;
-    height: 100%;
-    object-fit: cover;
-  }
-  .dropzone-label {
-    font-size: 12px;
-    font-weight: 600;
-    color: var(--text);
-  }
-  .dropzone-sub {
-    font-size: 10.5px;
-    color: var(--muted);
-  }
-  .dropzone-clear {
-    position: absolute;
-    top: 6px;
-    right: 6px;
-    width: 24px;
-    height: 24px;
-    border-radius: 50%;
+
+  .rail-item {
+    height: 38px;
+    padding: 0 12px;
+    border-radius: 10px;
     border: none;
-    background: rgba(0, 0, 0, 0.72);
-    color: #fff;
-    font-size: 14px;
-    line-height: 1;
-    cursor: pointer;
-    z-index: 3;
-  }
-
-  /* ── Model Selector ── */
-  .model-list {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 8px;
-  }
-
-  .model-card {
-    text-align: left;
-    padding: 10px 11px;
-    border-radius: 11px;
-    border: 1px solid var(--border);
-    background: rgba(7, 9, 15, 0.65);
-    color: var(--text);
-    cursor: pointer;
-    transition: all 0.15s;
+    background: transparent;
+    color: var(--muted);
     font-family: inherit;
-  }
-  .model-card:hover {
-    border-color: var(--border-strong);
-    background: var(--panel-hover);
-  }
-  .model-card.selected {
-    border-color: var(--accent);
-    background: rgba(124, 92, 255, 0.14);
-    box-shadow: 0 0 0 1px rgba(124, 92, 255, 0.45);
-  }
-  .model-top {
+    font-size: 13px;
+    font-weight: 500;
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 4px;
-    margin-bottom: 4px;
-  }
-  .model-name {
-    font-size: 12px;
-    font-weight: 700;
-    line-height: 1.25;
-  }
-  .model-cost {
-    font-size: 11px;
-    font-weight: 700;
-    color: #c4b5fd;
-    white-space: nowrap;
-  }
-  .model-desc {
-    font-size: 10.5px;
-    color: var(--muted);
-    line-height: 1.3;
-  }
-
-  /* ── Aspect Ratio ── */
-  .ratio-row {
-    display: grid;
-    grid-template-columns: repeat(3, 1fr);
-    gap: 8px;
-  }
-
-  .ratio-btn {
-    height: 38px;
-    border-radius: 10px;
-    border: 1px solid var(--border);
-    background: rgba(7, 9, 15, 0.65);
-    color: var(--muted);
-    font-family: inherit;
-    font-size: 12px;
-    font-weight: 600;
     cursor: pointer;
-    transition: all 0.14s;
+    text-align: left;
+    transition: background 0.14s, color 0.14s;
   }
-  .ratio-btn.active {
-    border-color: var(--accent);
-    background: rgba(124, 92, 255, 0.16);
+  .rail-item:hover { background: var(--surface); color: var(--text); }
+  .rail-item.active {
+    background: var(--surface-2);
     color: #fff;
+    font-weight: 600;
   }
-
-  .composer-hint {
+  .rail-left { display: flex; align-items: center; gap: 9px; }
+  .rail-count {
     font-size: 11px;
     color: var(--muted-2);
-    text-align: center;
+    background: rgba(255, 255, 255, 0.05);
+    padding: 2px 7px;
+    border-radius: 999px;
   }
 
-  /* ── Gallery Column ── */
-  .gallery-col {
-    display: flex;
-    flex-direction: column;
-    gap: 14px;
+  .rail-foot {
+    margin-top: auto;
+    padding-top: 12px;
+    border-top: 1px solid var(--border);
+    font-size: 11px;
+    color: var(--muted-2);
+    line-height: 1.45;
+  }
+
+  /* ── Main Media Grid Canvas ── */
+  .canvas {
+    flex: 1;
     min-width: 0;
+    padding: 18px 22px 210px;
   }
 
-  .gallery-bar {
+  .offline-strip {
+    margin-bottom: 14px;
+    padding: 10px 14px;
+    border-radius: 12px;
+    background: rgba(251, 191, 36, 0.1);
+    border: 1px solid rgba(251, 191, 36, 0.28);
+    color: #fde68a;
+    font-size: 12.5px;
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 12px;
-    flex-wrap: wrap;
-    padding: 12px 16px;
-  }
-
-  .filter-pills {
-    display: flex;
-    align-items: center;
-    gap: 6px;
+    gap: 10px;
     flex-wrap: wrap;
   }
 
-  .filter-pill {
-    height: 32px;
-    padding: 0 12px;
-    border-radius: 999px;
-    border: 1px solid var(--border);
-    background: transparent;
-    color: var(--muted);
-    font-family: inherit;
-    font-size: 12px;
-    font-weight: 600;
-    cursor: pointer;
-  }
-  .filter-pill.active {
-    background: rgba(255, 255, 255, 0.11);
-    border-color: var(--border-strong);
-    color: #fff;
-  }
-
-  .jobs-grid {
+  .media-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(290px, 1fr));
-    gap: 16px;
+    grid-template-columns: repeat(auto-fill, minmax(265px, 1fr));
+    gap: 14px;
   }
 
-  .job-card {
-    background: var(--panel);
-    border: 1px solid var(--border);
-    border-radius: 16px;
+  .flow-card {
+    position: relative;
+    border-radius: 14px;
     overflow: hidden;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    aspect-ratio: 16 / 10;
     display: flex;
     flex-direction: column;
-    transition: border-color 0.18s, transform 0.18s;
+    transition: border-color 0.16s, transform 0.16s;
   }
-  .job-card:hover {
-    border-color: var(--border-strong);
-  }
+  .flow-card.portrait { aspect-ratio: 4 / 5; }
+  .flow-card.square { aspect-ratio: 1 / 1; }
+  .flow-card:hover { border-color: var(--border-strong); }
 
-  .media-stage {
-    position: relative;
-    width: 100%;
-    aspect-ratio: 16 / 9;
-    background: #06070c;
-    overflow: hidden;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-  }
-
-  .media-stage.portrait { aspect-ratio: 4 / 5; }
-  .media-stage.square { aspect-ratio: 1 / 1; }
-
-  .media-stage video,
-  .media-stage img {
+  .flow-card video,
+  .flow-card img {
     width: 100%;
     height: 100%;
     object-fit: cover;
@@ -706,263 +344,448 @@
     background: #000;
   }
 
-  .stage-badge {
+  .card-top-tag {
     position: absolute;
-    top: 10px;
-    left: 10px;
+    top: 9px;
+    left: 9px;
+    z-index: 3;
     font-size: 10.5px;
-    font-weight: 700;
-    padding: 4px 9px;
+    font-weight: 600;
+    padding: 3px 8px;
     border-radius: 999px;
-    background: rgba(7, 8, 13, 0.78);
+    background: rgba(17, 18, 20, 0.78);
     border: 1px solid rgba(255, 255, 255, 0.14);
-    color: #eef1fa;
+    color: #e8eaed;
     backdrop-filter: blur(8px);
-    z-index: 2;
   }
 
-  .stage-badge.right {
-    left: auto;
-    right: 10px;
-  }
-
-  .shimmer-box {
-    width: 100%;
-    height: 100%;
-    padding: 20px;
+  .card-overlay {
+    position: absolute;
+    inset: auto 0 0 0;
+    z-index: 3;
+    padding: 28px 10px 9px;
+    background: linear-gradient(to top, rgba(0, 0, 0, 0.86) 0%, rgba(0, 0, 0, 0.35) 65%, transparent 100%);
     display: flex;
     flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    gap: 11px;
-    text-align: center;
-    background: linear-gradient(125deg, #0b0e18 0%, #15192d 45%, #0b0e18 100%);
-    background-size: 220% 220%;
-    animation: shimmerMove 2.4s ease infinite;
+    gap: 7px;
+    opacity: 0;
+    transition: opacity 0.16s;
   }
+  .flow-card:hover .card-overlay,
+  .flow-card.always-overlay .card-overlay { opacity: 1; }
 
-  @keyframes shimmerMove {
-    0% { background-position: 0% 50%; }
-    50% { background-position: 100% 50%; }
-    100% { background-position: 0% 50%; }
-  }
-
-  .spinner {
-    width: 30px;
-    height: 30px;
-    border-radius: 50%;
-    border: 3px solid rgba(124, 92, 255, 0.22);
-    border-top-color: var(--accent-2);
-    animation: spin 0.85s linear infinite;
-  }
-  @keyframes spin { to { transform: rotate(360deg); } }
-
-  .progress-wrap {
-    width: 82%;
-    height: 6px;
-    border-radius: 999px;
-    background: rgba(255, 255, 255, 0.08);
+  .card-prompt-line {
+    font-size: 11.5px;
+    line-height: 1.35;
+    color: #f1f3f4;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
     overflow: hidden;
   }
-  .progress-fill {
-    height: 100%;
+
+  .card-actions {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+  }
+
+  .card-btn-row { display: flex; align-items: center; gap: 5px; }
+
+  .mini-btn {
+    height: 27px;
+    padding: 0 9px;
     border-radius: 999px;
-    background: linear-gradient(90deg, #7c5cff 0%, #10b981 100%);
-    transition: width 0.35s ease;
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    background: rgba(24, 25, 28, 0.88);
+    color: #f1f3f4;
+    font-family: inherit;
+    font-size: 11px;
+    font-weight: 600;
+    cursor: pointer;
+    text-decoration: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
   }
+  .mini-btn:hover { background: #fff; color: #111214; }
 
-  .stage-text {
-    font-size: 12px;
-    color: #cbd5e1;
-    max-width: 90%;
+  .trash-btn {
+    width: 28px;
+    height: 28px;
+    border-radius: 8px;
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    background: rgba(24, 25, 28, 0.85);
+    color: var(--muted);
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 13px;
   }
+  .trash-btn:hover { color: #fecaca; border-color: rgba(248, 113, 113, 0.45); background: rgba(248, 113, 113, 0.18); }
 
-  .failed-box {
+  /* Generating & Failed States (Exact Google Flow Cards!) */
+  .gen-state {
     width: 100%;
     height: 100%;
     padding: 18px;
     display: flex;
     flex-direction: column;
+    justify-content: center;
+    align-items: center;
+    text-align: center;
+    gap: 10px;
+    background: linear-gradient(125deg, #17181b 0%, #23252b 50%, #17181b 100%);
+    background-size: 220% 220%;
+    animation: flowPulse 2.3s ease infinite;
+  }
+  @keyframes flowPulse {
+    0% { background-position: 0% 50%; }
+    50% { background-position: 100% 50%; }
+    100% { background-position: 0% 50%; }
+  }
+
+  .gen-ring {
+    width: 28px;
+    height: 28px;
+    border-radius: 50%;
+    border: 2.5px solid rgba(255, 255, 255, 0.14);
+    border-top-color: #fff;
+    animation: spin 0.85s linear infinite;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  .gen-bar {
+    width: 78%;
+    height: 4px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.1);
+    overflow: hidden;
+  }
+  .gen-bar-fill {
+    height: 100%;
+    background: #fff;
+    border-radius: 999px;
+    transition: width 0.35s ease;
+  }
+  .gen-stage { font-size: 11.5px; color: var(--muted); max-width: 90%; }
+
+  .fail-state {
+    width: 100%;
+    height: 100%;
+    padding: 16px;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    background: #1b1c1f;
+  }
+  .fail-top { display: flex; flex-direction: column; gap: 5px; }
+  .fail-title { font-size: 13px; font-weight: 600; color: #f1f3f4; display: flex; align-items: center; gap: 6px; }
+  .fail-desc { font-size: 12px; color: var(--muted); line-height: 1.4; }
+  .fail-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .refund-tag { font-size: 10.5px; color: #6ee7b7; background: rgba(52, 211, 153, 0.12); padding: 3px 8px; border-radius: 999px; }
+
+  .empty-canvas {
+    grid-column: 1 / -1;
+    min-height: 46vh;
+    display: flex;
+    flex-direction: column;
     align-items: center;
     justify-content: center;
     text-align: center;
-    gap: 8px;
-    background: rgba(239, 68, 68, 0.06);
+    gap: 10px;
+    color: var(--muted);
+  }
+  .empty-canvas h2 { font-size: 20px; font-weight: 600; color: var(--text); letter-spacing: -0.02em; }
+  .empty-canvas p { font-size: 13px; max-width: 430px; line-height: 1.5; }
+  .sample-row { display: flex; flex-wrap: wrap; justify-content: center; gap: 7px; margin-top: 8px; }
+  .sample-chip {
+    padding: 6px 12px;
+    border-radius: 999px;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    color: var(--muted);
+    font-size: 12px;
+    cursor: pointer;
+  }
+  .sample-chip:hover { color: #fff; border-color: var(--border-strong); background: var(--surface-2); }
+
+  /* ── Iconic Google Flow Floating Bottom Composer Pill ── */
+  .composer-dock {
+    position: fixed;
+    left: 196px;
+    right: 0;
+    bottom: 18px;
+    z-index: 50;
+    display: flex;
+    justify-content: center;
+    padding: 0 18px;
+    pointer-events: none;
   }
 
-  .failed-title {
-    font-size: 13px;
-    font-weight: 700;
-    color: #fca5a5;
-  }
-  .failed-err {
-    font-size: 11.5px;
-    color: #cbd5e1;
-    line-height: 1.4;
-    max-width: 92%;
-  }
-
-  .job-body {
-    padding: 13px 14px 14px;
+  .composer-pill {
+    pointer-events: auto;
+    width: 100%;
+    max-width: 780px;
+    background: rgba(29, 30, 34, 0.96);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    border-radius: 26px;
+    padding: 12px 14px 10px;
+    backdrop-filter: blur(22px);
+    box-shadow: 0 22px 64px rgba(0, 0, 0, 0.72);
     display: flex;
     flex-direction: column;
     gap: 10px;
+    position: relative;
+  }
+
+  .frames-bar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+    padding-bottom: 4px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+  }
+
+  .frame-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    padding: 4px 8px 4px 4px;
+    border-radius: 10px;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    font-size: 11.5px;
+    color: var(--text);
+  }
+  .frame-chip img { width: 28px; height: 28px; border-radius: 6px; object-fit: cover; }
+  .frame-chip button {
+    background: none;
+    border: none;
+    color: var(--muted);
+    cursor: pointer;
+    font-size: 14px;
+    line-height: 1;
+    padding: 0 2px;
+  }
+  .frame-chip button:hover { color: #fff; }
+
+  .prompt-row {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+  }
+
+  .plus-btn {
+    width: 34px;
+    height: 34px;
+    border-radius: 50%;
+    border: 1px solid var(--border-strong);
+    background: var(--surface-2);
+    color: #fff;
+    font-size: 19px;
+    line-height: 1;
+    cursor: pointer;
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    margin-top: 2px;
+  }
+  .plus-btn:hover { background: var(--surface-3); }
+
+  #promptInput {
     flex: 1;
-  }
-
-  .job-prompt {
-    font-size: 12.5px;
+    min-height: 38px;
+    max-height: 140px;
+    resize: none;
+    border: none;
+    background: transparent;
+    color: #fff;
+    font-family: inherit;
+    font-size: 14.5px;
     line-height: 1.45;
-    color: #e2e8f0;
-    display: -webkit-box;
-    -webkit-line-clamp: 2;
-    -webkit-box-orient: vertical;
-    overflow: hidden;
-    word-break: break-word;
+    outline: none;
+    padding-top: 6px;
   }
+  #promptInput::placeholder { color: var(--muted); }
 
-  .job-meta {
+  .pill-controls {
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: 8px;
-    font-size: 11px;
-    color: var(--muted);
+    flex-wrap: wrap;
   }
 
-  .job-actions {
+  .ctrl-left, .ctrl-right {
     display: flex;
     align-items: center;
     gap: 6px;
     flex-wrap: wrap;
-    margin-top: auto;
   }
 
-  .empty-state {
-    grid-column: 1 / -1;
-    padding: 58px 24px;
-    text-align: center;
-    background: var(--panel);
-    border: 1px dashed var(--border-strong);
-    border-radius: 18px;
+  .flow-select-btn {
+    height: 32px;
+    padding: 0 11px;
+    border-radius: 999px;
+    border: 1px solid var(--border);
+    background: var(--surface-2);
+    color: var(--text);
+    font-family: inherit;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    position: relative;
   }
-  .empty-state h3 {
+  .flow-select-btn:hover { background: var(--surface-3); border-color: var(--border-strong); }
+
+  .submit-arrow {
+    width: 36px;
+    height: 36px;
+    border-radius: 50%;
+    border: none;
+    background: #fff;
+    color: #111214;
     font-size: 17px;
-    font-weight: 700;
-    margin-bottom: 8px;
+    font-weight: 800;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    transition: transform 0.12s, opacity 0.15s;
+    flex-shrink: 0;
   }
-  .empty-state p {
-    font-size: 13px;
-    color: var(--muted);
-    max-width: 440px;
-    margin: 0 auto;
-    line-height: 1.55;
-  }
+  .submit-arrow:hover:not(:disabled) { transform: scale(1.05); }
+  .submit-arrow:disabled { opacity: 0.4; cursor: not-allowed; }
 
-  /* ── Lightbox Modal ── */
-  .modal-backdrop {
+  /* Upward Popover Menu (Model / Ratio / Frames) */
+  .popover {
+    position: absolute;
+    bottom: calc(100% + 10px);
+    right: 14px;
+    width: 280px;
+    background: #1c1e22;
+    border: 1px solid var(--border-strong);
+    border-radius: 16px;
+    padding: 7px;
+    box-shadow: 0 18px 48px rgba(0, 0, 0, 0.72);
+    z-index: 80;
+  }
+  .popover.left { right: auto; left: 14px; width: 220px; }
+
+  .pop-opt {
+    width: 100%;
+    padding: 9px 10px;
+    border-radius: 10px;
+    border: none;
+    background: transparent;
+    color: var(--text);
+    font-family: inherit;
+    text-align: left;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .pop-opt:hover { background: var(--surface-2); }
+  .pop-opt.active { background: var(--surface-3); }
+  .pop-opt-title { font-size: 12.5px; font-weight: 600; }
+  .pop-opt-sub { font-size: 10.5px; color: var(--muted); margin-top: 2px; }
+  .pop-opt-cr { font-size: 11px; font-weight: 700; color: #d1d5db; white-space: nowrap; }
+
+  /* Lightbox */
+  .modal-bg {
     position: fixed;
     inset: 0;
     z-index: 100;
-    background: rgba(4, 5, 10, 0.88);
-    backdrop-filter: blur(12px);
+    background: rgba(0, 0, 0, 0.88);
+    backdrop-filter: blur(10px);
     display: flex;
     align-items: center;
     justify-content: center;
     padding: 20px;
   }
-
-  .modal-card {
+  .modal-box {
     width: 100%;
-    max-width: 940px;
-    max-height: 92vh;
-    background: var(--panel-solid);
+    max-width: 960px;
+    background: var(--surface);
     border: 1px solid var(--border-strong);
-    border-radius: 20px;
+    border-radius: 18px;
     overflow: hidden;
-    display: flex;
-    flex-direction: column;
   }
-
-  .modal-head {
-    padding: 13px 18px;
+  .modal-top {
+    padding: 12px 16px;
     border-bottom: 1px solid var(--border);
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 10px;
+    font-size: 13px;
+    font-weight: 600;
   }
-
-  .modal-media {
+  .modal-stage {
     background: #000;
     display: flex;
     align-items: center;
     justify-content: center;
-    max-height: 68vh;
-    overflow: hidden;
+    max-height: 70vh;
   }
-  .modal-media video,
-  .modal-media img {
-    max-width: 100%;
-    max-height: 68vh;
-    object-fit: contain;
-  }
-
-  .modal-foot {
-    padding: 14px 18px;
+  .modal-stage video, .modal-stage img { max-width: 100%; max-height: 70vh; object-fit: contain; }
+  .modal-bot {
+    padding: 13px 16px;
+    border-top: 1px solid var(--border);
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: 12px;
     flex-wrap: wrap;
-    border-top: 1px solid var(--border);
   }
 
-  .modal-prompt {
-    font-size: 13px;
-    color: #e2e8f0;
-    line-height: 1.45;
-    flex: 1;
-    min-width: 220px;
-  }
-
-  /* ── Toast ── */
   #toast {
     position: fixed;
-    bottom: 22px;
-    right: 22px;
+    top: 66px;
+    right: 18px;
     z-index: 120;
-    padding: 11px 16px;
-    border-radius: 12px;
-    background: #171c2c;
+    padding: 9px 14px;
+    border-radius: 10px;
+    background: #23252a;
     border: 1px solid var(--border-strong);
     color: #fff;
-    font-size: 13px;
+    font-size: 12.5px;
     font-weight: 600;
-    box-shadow: 0 12px 34px rgba(0, 0, 0, 0.5);
     opacity: 0;
-    transform: translateY(10px);
+    transform: translateY(-6px);
     pointer-events: none;
-    transition: opacity 0.2s, transform 0.2s;
+    transition: opacity 0.18s, transform 0.18s;
   }
   #toast.show { opacity: 1; transform: translateY(0); }
-  #toast.err { border-color: rgba(239, 68, 68, 0.55); background: #261319; color: #fecaca; }
-  #toast.ok { border-color: rgba(16, 185, 129, 0.5); background: #10241d; color: #a7f3d0; }
+  #toast.err { background: #2c1619; border-color: rgba(248, 113, 113, 0.5); color: #fecaca; }
+  #toast.ok { background: #12261e; border-color: rgba(52, 211, 153, 0.45); color: #a7f3d0; }
 
-  @media (max-width: 980px) {
-    .workspace {
-      grid-template-columns: 1fr;
-      padding: 14px;
-    }
-    .composer {
-      position: static;
-    }
-    .topbar {
+  @media (max-width: 860px) {
+    .flow-body { flex-direction: column; }
+    .left-rail {
+      width: 100%;
       height: auto;
-      padding: 10px 14px;
-      flex-wrap: wrap;
+      position: static;
+      flex-direction: row;
+      overflow-x: auto;
+      border-right: none;
+      border-bottom: 1px solid var(--border);
+      padding: 8px 12px;
     }
-    .user-chip { display: none; }
+    .rail-foot { display: none; }
+    .rail-item { flex-shrink: 0; height: 34px; padding: 0 11px; }
+    .composer-dock { left: 0; bottom: 12px; padding: 0 10px; }
+    .canvas { padding: 14px 12px 210px; }
+    .crumb span.sub, .crumb span.sep { display: none; }
   }
 </style>
 </head>
@@ -971,171 +794,154 @@
 <!-- ── Login View ── -->
 <div id="loginView">
   <form id="loginForm" class="login-card">
-    <div class="brand-row">
-      <div class="brand-mark">P</div>
+    <div class="login-head">
+      <div class="flow-mark">F</div>
       <div>
-        <div class="brand-title">PakFlow Web Studio</div>
-        <div class="brand-sub">Google Flow Ultra &amp; Veo 3.1 — Direct Browser Studio</div>
+        <div class="login-title">PakFlow Studio</div>
+        <div class="login-sub">Google Flow Ultra &bull; Direct Browser Access</div>
       </div>
     </div>
 
-    <div class="pill-row">
-      <span class="mini-pill green">No Extension Needed</span>
-      <span class="mini-pill">iPhone / Android / PC</span>
-      <span class="mini-pill">Permanent History</span>
-    </div>
-
-    <div id="loginError" class="alert alert-err hidden"></div>
+    <div id="loginError" class="err-banner hidden"></div>
 
     <div class="field">
-      <label for="loginEmail">PakFlow Account Email</label>
+      <label for="loginEmail">PakFlow Email</label>
       <input id="loginEmail" class="input" type="email" autocomplete="username" placeholder="you@gmail.com" required />
     </div>
-
     <div class="field">
       <label for="loginPassword">Password</label>
-      <input id="loginPassword" class="input" type="password" autocomplete="current-password" placeholder="Enter your PakFlow password" required />
+      <input id="loginPassword" class="input" type="password" autocomplete="current-password" placeholder="Password" required />
     </div>
-
-    <button id="loginSubmitBtn" class="btn btn-primary btn-full" type="submit">Sign In to Web Studio</button>
+    <button id="loginSubmitBtn" class="btn-white" type="submit">Continue to Flow</button>
   </form>
 </div>
 
-<!-- ── Main Studio View ── -->
+<!-- ── Google Flow Style Workspace ── -->
 <div id="studioView" class="hidden">
   <header class="topbar">
-    <div class="topbar-left">
-      <div class="topbar-logo">P</div>
-      <div class="topbar-name">PakFlow Studio</div>
-      <span class="badge-beta">No-Extension</span>
+    <div class="top-left">
+      <div class="top-logo">F</div>
+      <div class="crumb">
+        <span>Flow</span>
+        <span class="sep">/</span>
+        <span class="sub" id="projectTitle">My Studio Project</span>
+      </div>
     </div>
 
-    <div class="topbar-right">
-      <div id="engineStatusPill" class="status-pill" title="Live Flow Ultra worker status">
-        <span class="status-dot"></span>
-        <span id="engineStatusText">Checking workers...</span>
+    <div class="top-right">
+      <div id="engineStatusPill" class="pill-chip" title="Live Flow Ultra Worker status">
+        <span class="dot"></span>
+        <span id="engineStatusText">Worker Offline</span>
       </div>
-      <div class="credits-pill" title="Your PakFlow live credits">
+      <div class="pill-chip" title="Available PakFlow credits">
         <span>&#9889;</span>
         <span id="creditsVal">0</span>
-        <span>cr</span>
       </div>
-      <div id="userChip" class="user-chip"></div>
-      <button id="logoutBtn" class="btn btn-ghost btn-sm" type="button">Sign Out</button>
+      <button id="refreshBtn" class="icon-btn" type="button" title="Refresh gallery">&#8635;</button>
+      <button id="logoutBtn" class="icon-btn" type="button">Sign out</button>
     </div>
   </header>
 
-  <main class="workspace">
-    <!-- Left Composer -->
-    <section class="panel composer">
-      <div id="workerOfflineBanner" class="alert alert-warn hidden">
-        No Flow Ultra worker is currently connected. You can still queue jobs now — they will run automatically as soon as the worker starts (or cancel anytime for an instant credit refund).
-      </div>
-
-      <div class="mode-tabs" role="tablist">
-        <button class="mode-tab active" type="button" data-mode="text-to-video">Text to Video</button>
-        <button class="mode-tab" type="button" data-mode="frames-to-video">Frames to Video</button>
-        <button class="mode-tab" type="button" data-mode="text-to-image">Nano Banana</button>
-      </div>
-
-      <!-- Frames Upload (shown only in frames-to-video mode) -->
-      <div id="framesSection" class="hidden">
-        <div class="section-label">
-          <span>Reference Frames</span>
-          <span style="font-weight:500;text-transform:none;color:var(--muted-2)">PNG / JPG / WebP</span>
-        </div>
-        <div class="frames-grid">
-          <div class="dropzone" id="startDrop">
-            <input type="file" id="startFile" accept="image/png,image/jpeg,image/webp" class="hidden" />
-            <div class="dropzone-label">+ Start Frame</div>
-            <div class="dropzone-sub">First frame of clip</div>
-            <img id="startPreview" class="hidden" alt="Start frame" />
-            <button type="button" id="startClear" class="dropzone-clear hidden">&times;</button>
-          </div>
-          <div class="dropzone" id="endDrop">
-            <input type="file" id="endFile" accept="image/png,image/jpeg,image/webp" class="hidden" />
-            <div class="dropzone-label">+ End Frame</div>
-            <div class="dropzone-sub">Optional transition</div>
-            <img id="endPreview" class="hidden" alt="End frame" />
-            <button type="button" id="endClear" class="dropzone-clear hidden">&times;</button>
-          </div>
-        </div>
-      </div>
-
-      <!-- Prompt -->
-      <div>
-        <div class="section-label">
-          <span>Prompt</span>
-          <span id="promptCount" style="font-weight:500;text-transform:none;color:var(--muted-2)">0 / 2000</span>
-        </div>
-        <textarea id="promptInput" class="prompt-box" maxlength="2000" placeholder="Describe your cinematic scene, camera motion, lighting, and sound..."></textarea>
-        <div class="chip-row">
-          <button type="button" class="prompt-chip" data-sample="Cinematic drone shot flying through misty emerald mountains in northern Pakistan at golden sunrise, volumetric sunbeams, ultra-detailed 4K film grain">Northern Pakistan Drone</button>
-          <button type="button" class="prompt-chip" data-sample="Close-up luxury espresso pouring into a crystal glass in slow motion, rich golden crema, warm moody cafe lighting, shallow depth of field">Slow-Mo Espresso</button>
-          <button type="button" class="prompt-chip" data-sample="Cyberpunk rain-soaked Tokyo alley at midnight, glowing neon reflections on wet asphalt, slow tracking camera, dramatic cinematic lighting">Neon Rain Alley</button>
-        </div>
-      </div>
-
-      <!-- Model Picker -->
-      <div>
-        <div class="section-label">
-          <span>AI Model</span>
-          <span style="font-weight:500;text-transform:none;color:var(--muted-2)">Auto-refund on fail</span>
-        </div>
-        <div id="modelList" class="model-list"></div>
-      </div>
-
-      <!-- Aspect Ratio -->
-      <div>
-        <div class="section-label">
-          <span>Aspect Ratio</span>
-        </div>
-        <div class="ratio-row">
-          <button type="button" class="ratio-btn active" data-ratio="16:9">16:9 Landscape</button>
-          <button type="button" class="ratio-btn" data-ratio="9:16">9:16 Reels</button>
-          <button type="button" class="ratio-btn" data-ratio="1:1">1:1 Square</button>
-        </div>
-      </div>
-
-      <button id="generateBtn" class="btn btn-primary btn-full" type="button">
-        Generate Video &bull; 20 cr
+  <div class="flow-body">
+    <!-- Left Media Filter Rail (Exact Flow Sidebar) -->
+    <aside class="left-rail">
+      <button type="button" class="rail-item active" data-filter="all">
+        <span class="rail-left"><span>&#9638;</span><span>All media</span></span>
+        <span class="rail-count" id="cntAll">0</span>
       </button>
-      <div class="composer-hint">Tip: Press <strong>Ctrl + Enter</strong> to generate immediately. Cookies stay 100% server-side.</div>
-    </section>
+      <button type="button" class="rail-item" data-filter="video">
+        <span class="rail-left"><span>&#9654;</span><span>Videos</span></span>
+        <span class="rail-count" id="cntVideo">0</span>
+      </button>
+      <button type="button" class="rail-item" data-filter="image">
+        <span class="rail-left"><span>&#9723;</span><span>Images</span></span>
+        <span class="rail-count" id="cntImage">0</span>
+      </button>
+      <button type="button" class="rail-item" data-filter="active">
+        <span class="rail-left"><span>&#9203;</span><span>Generating</span></span>
+        <span class="rail-count" id="cntActive">0</span>
+      </button>
 
-    <!-- Right Gallery -->
-    <section class="gallery-col">
-      <div class="panel gallery-bar">
-        <div class="filter-pills">
-          <button type="button" class="filter-pill active" data-filter="all">All Creations</button>
-          <button type="button" class="filter-pill" data-filter="video">Videos</button>
-          <button type="button" class="filter-pill" data-filter="image">Images</button>
-          <button type="button" class="filter-pill" data-filter="active">Running</button>
+      <div class="rail-foot">
+        <div id="userFootLabel" style="color:var(--muted);font-weight:600;margin-bottom:3px;word-break:break-all"></div>
+        <div>Permanent history &bull; Zero cookies exposed</div>
+      </div>
+    </aside>
+
+    <!-- Main Full-Bleed Grid -->
+    <main class="canvas">
+      <div id="workerOfflineBanner" class="offline-strip hidden">
+        <span>No Flow Ultra worker is currently connected — start <strong>worker.js</strong> on your PC or VPS to process queued generations.</span>
+      </div>
+      <div id="jobsGrid" class="media-grid"></div>
+    </main>
+  </div>
+
+  <!-- Iconic Floating Bottom Flow Prompt Pill -->
+  <div class="composer-dock">
+    <div class="composer-pill" id="composerPill">
+      <input type="file" id="startFile" accept="image/png,image/jpeg,image/webp" class="hidden" />
+      <input type="file" id="endFile" accept="image/png,image/jpeg,image/webp" class="hidden" />
+
+      <div id="framesBar" class="frames-bar hidden"></div>
+
+      <div class="prompt-row">
+        <button type="button" id="plusFrameBtn" class="plus-btn" title="Add Start / End reference frame">+</button>
+        <textarea id="promptInput" rows="1" maxlength="2000" placeholder="What do you want to create?"></textarea>
+      </div>
+
+      <div class="pill-controls">
+        <div class="ctrl-left">
+          <button type="button" id="modePillBtn" class="flow-select-btn">
+            <span id="modePillText">Text to Video</span>
+            <span>&#9662;</span>
+          </button>
         </div>
-        <div style="display:flex;align-items:center;gap:10px">
-          <span id="jobCountLabel" style="font-size:12px;color:var(--muted)">0 items</span>
-          <button id="refreshBtn" class="btn btn-ghost btn-sm" type="button">Refresh</button>
+
+        <div class="ctrl-right">
+          <button type="button" id="modelPillBtn" class="flow-select-btn">
+            <span id="modelPillText">Veo 3.1 - Fast</span>
+            <span>&#9662;</span>
+          </button>
+          <button type="button" id="ratioPillBtn" class="flow-select-btn" title="Aspect ratio">
+            <span id="ratioPillText">16:9</span>
+          </button>
+          <span class="pill-chip" style="height:32px;font-size:11.5px;color:var(--muted)" id="costPillText">20 cr</span>
+          <button type="button" id="generateBtn" class="submit-arrow" title="Generate (Ctrl+Enter)">&rarr;</button>
         </div>
       </div>
 
-      <div id="jobsGrid" class="jobs-grid"></div>
-    </section>
-  </main>
+      <!-- Popovers -->
+      <div id="modePopover" class="popover left hidden">
+        <button type="button" class="pop-opt" data-mode="text-to-video">
+          <div><div class="pop-opt-title">Text to Video</div><div class="pop-opt-sub">Veo 3.1 &amp; Omni models</div></div>
+        </button>
+        <button type="button" class="pop-opt" data-mode="frames-to-video">
+          <div><div class="pop-opt-title">Frames to Video</div><div class="pop-opt-sub">Animate start &amp; end frames</div></div>
+        </button>
+        <button type="button" class="pop-opt" data-mode="text-to-image">
+          <div><div class="pop-opt-title">Nano Banana Image</div><div class="pop-opt-sub">Photorealistic AI image</div></div>
+        </button>
+      </div>
+
+      <div id="modelPopover" class="popover hidden"></div>
+    </div>
+  </div>
 </div>
 
-<!-- ── Cinema Lightbox Modal ── -->
-<div id="lightbox" class="modal-backdrop hidden">
-  <div class="modal-card">
-    <div class="modal-head">
-      <div id="lightboxMeta" style="font-size:13px;font-weight:700">Preview</div>
-      <button id="lightboxClose" class="btn btn-ghost btn-sm" type="button">Close (Esc)</button>
+<!-- Lightbox -->
+<div id="lightbox" class="modal-bg hidden">
+  <div class="modal-box">
+    <div class="modal-top">
+      <span id="lightboxMeta">Preview</span>
+      <button type="button" id="lightboxClose" class="icon-btn">Close</button>
     </div>
-    <div id="lightboxMedia" class="modal-media"></div>
-    <div class="modal-foot">
-      <div id="lightboxPrompt" class="modal-prompt"></div>
-      <div style="display:flex;gap:8px;flex-shrink:0">
-        <button id="lightboxCopy" class="btn btn-ghost btn-sm" type="button">Copy Prompt</button>
-        <a id="lightboxDownload" class="btn btn-primary btn-sm" href="#" download>Download</a>
+    <div id="lightboxMedia" class="modal-stage"></div>
+    <div class="modal-bot">
+      <div id="lightboxPrompt" style="font-size:13px;color:var(--text);flex:1;min-width:200px"></div>
+      <div style="display:flex;gap:8px">
+        <button type="button" id="lightboxCopy" class="icon-btn">Copy prompt</button>
+        <a id="lightboxDownload" class="mini-btn" style="height:32px;padding:0 14px;background:#fff;color:#111214" href="#" download>Download</a>
       </div>
     </div>
   </div>
@@ -1147,6 +953,7 @@
 (function () {
   'use strict';
 
+  const RATIOS = ['16:9', '9:16', '1:1'];
   const state = {
     user: null,
     models: [],
@@ -1170,24 +977,11 @@
     el.textContent = msg;
     el.className = 'show ' + (type || '');
     clearTimeout(el._t);
-    el._t = setTimeout(() => { el.className = ''; }, 3200);
+    el._t = setTimeout(() => { el.className = ''; }, 3000);
   }
 
-  function escHtml(s) {
-    return String(s || '')
-      .replace(/&/g, '&amp;')
-      .replace(/</g, '&lt;')
-      .replace(/>/g, '&gt;')
-      .replace(/"/g, '&quot;');
-  }
-
-  function formatTimeAgo(ts) {
-    const diff = Math.max(0, Math.floor((Date.now() - Number(ts || 0)) / 1000));
-    if (diff < 10) return 'just now';
-    if (diff < 60) return diff + 's ago';
-    if (diff < 3600) return Math.floor(diff / 60) + 'm ago';
-    if (diff < 86400) return Math.floor(diff / 3600) + 'h ago';
-    return Math.floor(diff / 86400) + 'd ago';
+  function esc(s) {
+    return String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
   }
 
   async function api(url, opts) {
@@ -1196,59 +990,82 @@
     return { status: res.status, ok: res.ok, data };
   }
 
-  function getSelectedModelObj() {
+  function closePopovers() {
+    $('modePopover').classList.add('hidden');
+    $('modelPopover').classList.add('hidden');
+  }
+
+  function getSelectedModel() {
     return state.models.find((m) => m.id === state.selectedModel) || state.models[0] || {
       id: 'veo-3.1-fast', label: 'Veo 3.1 - Fast', type: 'video', credits: 20,
     };
   }
 
-  function updateGenerateButton() {
-    const m = getSelectedModelObj();
-    const verb = m.type === 'image' ? 'Generate Image' : 'Generate Video';
-    const btn = $('generateBtn');
-    if (state.isSubmitting) {
-      btn.textContent = 'Queueing generation...';
-      btn.disabled = true;
-    } else {
-      btn.textContent = `${verb} • ${m.credits} cr`;
-      btn.disabled = false;
-    }
-  }
-
-  function renderModels() {
+  function syncComposerPills() {
+    const modeNames = {
+      'text-to-video': 'Text to Video',
+      'frames-to-video': 'Frames to Video',
+      'text-to-image': 'Nano Banana',
+    };
+    $('modePillText').textContent = modeNames[state.mode] || 'Text to Video';
     const wantType = state.mode === 'text-to-image' ? 'image' : 'video';
     const visible = state.models.filter((m) => m.type === wantType);
     if (visible.length && !visible.some((m) => m.id === state.selectedModel)) {
       state.selectedModel = visible[0].id;
     }
-    const list = $('modelList');
-    list.innerHTML = visible.map((m) => `
-      <button type="button" class="model-card ${m.id === state.selectedModel ? 'selected' : ''}" data-model="${escHtml(m.id)}">
-        <div class="model-top">
-          <span class="model-name">${escHtml(m.label)}</span>
-          <span class="model-cost">${Number(m.credits)} cr</span>
+    const m = getSelectedModel();
+    $('modelPillText').textContent = m.label;
+    $('ratioPillText').textContent = state.aspectRatio;
+    $('costPillText').textContent = `${m.credits} cr`;
+    $('generateBtn').disabled = state.isSubmitting;
+
+    $('modelPopover').innerHTML = state.models.map((item) => `
+      <button type="button" class="pop-opt ${item.id === state.selectedModel ? 'active' : ''}" data-pick-model="${esc(item.id)}">
+        <div>
+          <div class="pop-opt-title">${esc(item.label)}</div>
+          <div class="pop-opt-sub">${esc(item.desc || '')}</div>
         </div>
-        <div class="model-desc">${escHtml(m.desc || '')}</div>
+        <span class="pop-opt-cr">${item.credits} cr</span>
       </button>
     `).join('');
 
-    list.querySelectorAll('.model-card').forEach((btn) => {
+    $('modelPopover').querySelectorAll('[data-pick-model]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        state.selectedModel = btn.getAttribute('data-model');
-        renderModels();
-        updateGenerateButton();
+        const picked = state.models.find((x) => x.id === btn.getAttribute('data-pick-model'));
+        if (picked) {
+          state.selectedModel = picked.id;
+          if (picked.type === 'image') state.mode = 'text-to-image';
+          else if (state.mode === 'text-to-image') state.mode = state.startImageDataUrl ? 'frames-to-video' : 'text-to-video';
+        }
+        closePopovers();
+        syncComposerPills();
       });
     });
-    updateGenerateButton();
+
+    renderFramesBar();
   }
 
-  function setMode(nextMode) {
-    state.mode = nextMode;
-    document.querySelectorAll('.mode-tab').forEach((t) => {
-      t.classList.toggle('active', t.getAttribute('data-mode') === nextMode);
-    });
-    $('framesSection').classList.toggle('hidden', nextMode !== 'frames-to-video');
-    renderModels();
+  function renderFramesBar() {
+    const bar = $('framesBar');
+    if (!state.startImageDataUrl && !state.endImageDataUrl) {
+      bar.classList.add('hidden');
+      bar.innerHTML = '';
+      return;
+    }
+    bar.classList.remove('hidden');
+    let html = '';
+    if (state.startImageDataUrl) {
+      html += `<span class="frame-chip"><img src="${state.startImageDataUrl}" alt="" />Start Frame<button type="button" id="clrStart">&times;</button></span>`;
+    }
+    if (state.endImageDataUrl) {
+      html += `<span class="frame-chip"><img src="${state.endImageDataUrl}" alt="" />End Frame<button type="button" id="clrEnd">&times;</button></span>`;
+    } else if (state.startImageDataUrl) {
+      html += `<button type="button" class="mini-btn" id="addEndFrameBtn">+ End Frame</button>`;
+    }
+    bar.innerHTML = html;
+    if ($('clrStart')) $('clrStart').onclick = () => { state.startImageDataUrl = ''; renderFramesBar(); };
+    if ($('clrEnd')) $('clrEnd').onclick = () => { state.endImageDataUrl = ''; renderFramesBar(); };
+    if ($('addEndFrameBtn')) $('addEndFrameBtn').onclick = () => $('endFile').click();
   }
 
   function renderEngineStatus() {
@@ -1259,7 +1076,7 @@
     const ready = Number(state.engine.slotsReady || 0);
     if (online > 0) {
       pill.classList.add('online');
-      txt.textContent = `${online} Worker${online > 1 ? 's' : ''} • ${ready || state.engine.activeServerSlots || 1} Slot${ready === 1 ? '' : 's'} Ready`;
+      txt.textContent = `${ready || state.engine.activeServerSlots || 1} Slots Ready`;
       banner.classList.add('hidden');
     } else {
       pill.classList.remove('online');
@@ -1271,26 +1088,19 @@
   function renderUser() {
     if (!state.user) return;
     $('creditsVal').textContent = Number(state.user.credits || 0).toLocaleString();
-    const label = state.user.isAdmin ? 'Admin' : (state.user.email || state.user.name || 'User');
-    $('userChip').textContent = label;
+    $('userFootLabel').textContent = state.user.email || state.user.name || '';
     renderEngineStatus();
   }
 
   function openLightbox(job) {
-    const box = $('lightbox');
-    $('lightboxMeta').textContent = `${job.modelLabel} • ${job.aspectRatio} • ${job.creditsCost} cr`;
+    $('lightboxMeta').textContent = `${job.modelLabel} • ${job.aspectRatio}`;
     $('lightboxPrompt').textContent = job.prompt || '';
-    const mediaEl = $('lightboxMedia');
-    if (job.mediaType === 'image') {
-      mediaEl.innerHTML = `<img src="${escHtml(job.outputUrl)}" alt="Generated image" />`;
-    } else {
-      mediaEl.innerHTML = `<video src="${escHtml(job.outputUrl)}" controls autoplay playsinline loop></video>`;
-    }
+    $('lightboxMedia').innerHTML = job.mediaType === 'image'
+      ? `<img src="${esc(job.outputUrl)}" alt="" />`
+      : `<video src="${esc(job.outputUrl)}" controls autoplay playsinline loop></video>`;
     $('lightboxDownload').href = job.outputUrl + '?download=1';
-    $('lightboxCopy').onclick = () => {
-      navigator.clipboard?.writeText(job.prompt || '').then(() => showToast('Prompt copied!', 'ok'));
-    };
-    box.classList.remove('hidden');
+    $('lightboxCopy').onclick = () => navigator.clipboard?.writeText(job.prompt || '').then(() => showToast('Copied!', 'ok'));
+    $('lightbox').classList.remove('hidden');
   }
 
   function closeLightbox() {
@@ -1299,143 +1109,174 @@
   }
 
   function renderJobs() {
-    const grid = $('jobsGrid');
-    const filtered = state.jobs.filter((j) => {
+    const all = state.jobs;
+    $('cntAll').textContent = all.length;
+    $('cntVideo').textContent = all.filter((j) => j.mediaType === 'video').length;
+    $('cntImage').textContent = all.filter((j) => j.mediaType === 'image').length;
+    $('cntActive').textContent = all.filter((j) => j.status === 'queued' || j.status === 'processing').length;
+
+    const list = all.filter((j) => {
       if (state.filter === 'video') return j.mediaType === 'video';
       if (state.filter === 'image') return j.mediaType === 'image';
       if (state.filter === 'active') return j.status === 'queued' || j.status === 'processing';
       return true;
     });
-    $('jobCountLabel').textContent = `${filtered.length} item${filtered.length === 1 ? '' : 's'}`;
 
-    if (!filtered.length) {
+    const grid = $('jobsGrid');
+    if (!list.length) {
       grid.innerHTML = `
-        <div class="empty-state">
-          <h3>Your PakFlow Studio Gallery is Ready</h3>
-          <p>Write a prompt on the left, choose Veo 3.1, Omni, or Nano Banana Pro, and click Generate. Your finished videos and images stay saved here permanently — even if slots rotate.</p>
+        <div class="empty-canvas">
+          <h2>What do you want to create?</h2>
+          <p>Type a prompt in the floating Flow bar below to generate Veo 3.1 videos or Nano Banana Pro images. Your media stays saved permanently.</p>
+          <div class="sample-row">
+            <button type="button" class="sample-chip" data-sample="Cinematic drone shot flying through misty mountains in northern Pakistan at golden sunrise, 4K film grain">Northern Pakistan Drone</button>
+            <button type="button" class="sample-chip" data-sample="Slow-motion luxury espresso pouring into crystal glass, rich golden crema, warm moody lighting">Slow-Mo Espresso</button>
+            <button type="button" class="sample-chip" data-sample="Neon rain-soaked cyber alley at midnight, wet asphalt reflections, cinematic tracking camera">Neon Rain Alley</button>
+          </div>
         </div>`;
+      grid.querySelectorAll('[data-sample]').forEach((b) => {
+        b.onclick = () => {
+          $('promptInput').value = b.getAttribute('data-sample');
+          autoGrowPrompt();
+          $('promptInput').focus();
+        };
+      });
       return;
     }
 
-    grid.innerHTML = filtered.map((j) => {
+    grid.innerHTML = list.map((j) => {
       const ratioCls = j.aspectRatio === '9:16' ? 'portrait' : (j.aspectRatio === '1:1' ? 'square' : '');
-      let stageHtml = '';
       if (j.status === 'completed' && j.outputUrl) {
-        if (j.mediaType === 'image') {
-          stageHtml = `<img src="${escHtml(j.outputUrl)}" loading="lazy" alt="Generated image" data-open="${escHtml(j.id)}" style="cursor:pointer" />`;
-        } else {
-          stageHtml = `<video src="${escHtml(j.outputUrl)}" controls playsinline muted loop preload="metadata"></video>`;
-        }
-      } else if (j.status === 'failed') {
-        stageHtml = `
-          <div class="failed-box">
-            <div class="failed-title">Generation Failed</div>
-            <div class="failed-err">${escHtml(j.error || 'Google Flow could not complete this request.')}</div>
-            ${j.refunded ? '<span class="mini-pill green">Credits Refunded</span>' : ''}
-          </div>`;
-      } else {
-        const pct = Math.max(5, Math.min(99, Number(j.progress || 8)));
-        stageHtml = `
-          <div class="shimmer-box">
-            <div class="spinner"></div>
-            <div class="progress-wrap"><div class="progress-fill" style="width:${pct}%"></div></div>
-            <div class="stage-text">${escHtml(j.stageText || 'Working on Flow Ultra...')} (${pct}%)</div>
-          </div>`;
-      }
-
-      const actions = [];
-      if (j.status === 'completed' && j.outputUrl) {
-        actions.push(`<a class="btn btn-primary btn-sm" href="${escHtml(j.outputUrl)}?download=1" download>Download</a>`);
-        actions.push(`<button type="button" class="btn btn-ghost btn-sm" data-open="${escHtml(j.id)}">Fullscreen</button>`);
-      }
-      actions.push(`<button type="button" class="btn btn-ghost btn-sm" data-reuse="${escHtml(j.id)}">Reuse</button>`);
-      if (j.status === 'queued') {
-        actions.push(`<button type="button" class="btn btn-danger btn-sm" data-del="${escHtml(j.id)}">Cancel &amp; Refund</button>`);
-      } else if (j.status !== 'processing') {
-        actions.push(`<button type="button" class="btn btn-ghost btn-sm" data-del="${escHtml(j.id)}">Delete</button>`);
-      }
-
-      return `
-        <article class="job-card">
-          <div class="media-stage ${ratioCls}">
-            <span class="stage-badge">${escHtml(j.modelLabel)}</span>
-            <span class="stage-badge right">${escHtml(j.aspectRatio)}</span>
-            ${stageHtml}
-          </div>
-          <div class="job-body">
-            <div class="job-prompt" title="${escHtml(j.prompt)}">${escHtml(j.prompt)}</div>
-            <div class="job-meta">
-              <span>${j.creditsCost} cr${j.slotNumber ? ' &bull; Slot #' + j.slotNumber : ''}</span>
-              <span>${formatTimeAgo(j.createdAt)}</span>
+        const media = j.mediaType === 'image'
+          ? `<img src="${esc(j.outputUrl)}" loading="lazy" alt="" data-open="${esc(j.id)}" style="cursor:pointer" />`
+          : `<video src="${esc(j.outputUrl)}" muted loop playsinline preload="metadata" data-hover-vid="1"></video>`;
+        return `
+          <article class="flow-card ${ratioCls}">
+            <span class="card-top-tag">${esc(j.modelLabel)}</span>
+            ${media}
+            <div class="card-overlay">
+              <div class="card-prompt-line">${esc(j.prompt)}</div>
+              <div class="card-actions">
+                <div class="card-btn-row">
+                  <button type="button" class="mini-btn" data-open="${esc(j.id)}">Open</button>
+                  <a class="mini-btn" href="${esc(j.outputUrl)}?download=1" download>Download</a>
+                  <button type="button" class="mini-btn" data-reuse="${esc(j.id)}">Reuse</button>
+                </div>
+                <button type="button" class="trash-btn" data-del="${esc(j.id)}" title="Delete">&#128465;</button>
+              </div>
             </div>
-            <div class="job-actions">${actions.join('')}</div>
+          </article>`;
+      }
+
+      if (j.status === 'failed') {
+        return `
+          <article class="flow-card ${ratioCls}">
+            <div class="fail-state">
+              <div class="fail-top">
+                <div class="fail-title">&#9888; Failed</div>
+                <div class="fail-desc">${esc(j.error || 'Flow could not generate this prompt. Please try again.')}</div>
+              </div>
+              <div class="fail-foot">
+                <div style="display:flex;gap:6px;align-items:center">
+                  ${j.refunded ? '<span class="refund-tag">Credits Refunded</span>' : ''}
+                  <button type="button" class="mini-btn" data-reuse="${esc(j.id)}">Retry</button>
+                </div>
+                <button type="button" class="trash-btn" data-del="${esc(j.id)}" title="Delete">&#128465;</button>
+              </div>
+            </div>
+          </article>`;
+      }
+
+      const pct = Math.max(6, Math.min(99, Number(j.progress || 10)));
+      return `
+        <article class="flow-card ${ratioCls} always-overlay">
+          <span class="card-top-tag">${esc(j.modelLabel)} &bull; ${pct}%</span>
+          <div class="gen-state">
+            <div class="gen-ring"></div>
+            <div class="gen-bar"><div class="gen-bar-fill" style="width:${pct}%"></div></div>
+            <div class="gen-stage">${esc(j.stageText || 'Generating on Flow Ultra...')}</div>
+          </div>
+          <div class="card-overlay">
+            <div class="card-prompt-line">${esc(j.prompt)}</div>
+            <div class="card-actions">
+              <span style="font-size:11px;color:var(--muted)">${j.slotNumber ? 'Slot #' + j.slotNumber : 'Queued'}</span>
+              ${j.status === 'queued' ? `<button type="button" class="mini-btn" data-del="${esc(j.id)}">Cancel &amp; Refund</button>` : ''}
+            </div>
           </div>
         </article>`;
     }).join('');
 
+    grid.querySelectorAll('[data-hover-vid]').forEach((v) => {
+      v.addEventListener('mouseenter', () => v.play().catch(() => {}));
+      v.addEventListener('mouseleave', () => { v.pause(); });
+    });
     grid.querySelectorAll('[data-open]').forEach((el) => {
-      el.addEventListener('click', () => {
+      el.onclick = () => {
         const job = state.jobs.find((x) => x.id === el.getAttribute('data-open'));
         if (job) openLightbox(job);
-      });
+      };
     });
-
     grid.querySelectorAll('[data-reuse]').forEach((el) => {
-      el.addEventListener('click', () => {
+      el.onclick = () => {
         const job = state.jobs.find((x) => x.id === el.getAttribute('data-reuse'));
         if (!job) return;
         $('promptInput').value = job.prompt || '';
-        $('promptCount').textContent = `${$('promptInput').value.length} / 2000`;
-        setMode(job.mode || (job.mediaType === 'image' ? 'text-to-image' : 'text-to-video'));
+        autoGrowPrompt();
         state.selectedModel = job.modelId || state.selectedModel;
+        state.mode = job.mode || 'text-to-video';
         state.aspectRatio = job.aspectRatio || '16:9';
-        document.querySelectorAll('.ratio-btn').forEach((b) => {
-          b.classList.toggle('active', b.getAttribute('data-ratio') === state.aspectRatio);
-        });
-        renderModels();
-        showToast('Prompt loaded into studio composer', 'ok');
-        window.scrollTo({ top: 0, behavior: 'smooth' });
-      });
+        syncComposerPills();
+        $('promptInput').focus();
+      };
     });
-
     grid.querySelectorAll('[data-del]').forEach((el) => {
-      el.addEventListener('click', async () => {
-        const jid = el.getAttribute('data-del');
+      el.onclick = async () => {
         el.disabled = true;
-        const r = await api('/api/jobs/' + encodeURIComponent(jid), { method: 'DELETE' });
+        const r = await api('/api/jobs/' + encodeURIComponent(el.getAttribute('data-del')), { method: 'DELETE' });
         if (r.ok && r.data.ok) {
-          showToast(r.data.refunded ? 'Cancelled & credits refunded' : 'Removed from gallery', 'ok');
+          showToast(r.data.refunded ? 'Cancelled & credits refunded' : 'Deleted', 'ok');
           await Promise.all([loadJobs(), loadMe()]);
         } else {
-          showToast(r.data.message || 'Could not remove item', 'err');
+          showToast(r.data.message || 'Delete failed', 'err');
           el.disabled = false;
         }
-      });
+      };
     });
+  }
+
+  function autoGrowPrompt() {
+    const el = $('promptInput');
+    el.style.height = 'auto';
+    el.style.height = Math.min(140, Math.max(38, el.scrollHeight)) + 'px';
+  }
+
+  function readFrameFile(file, key) {
+    if (!file || !file.type.startsWith('image/')) return showToast('Select a PNG, JPG, or WebP image', 'err');
+    const fr = new FileReader();
+    fr.onload = () => {
+      state[key] = String(fr.result || '');
+      if (state.mode !== 'frames-to-video') state.mode = 'frames-to-video';
+      syncComposerPills();
+    };
+    fr.readAsDataURL(file);
   }
 
   function schedulePoll() {
     clearTimeout(state.pollTimer);
     if (!state.user) return;
     const active = state.jobs.filter((j) => j.status === 'queued' || j.status === 'processing').length;
-    const interval = active > 0 ? 3000 : 12000;
     state.pollTimer = setTimeout(async () => {
       await loadJobs();
       const nowActive = state.jobs.filter((j) => j.status === 'queued' || j.status === 'processing').length;
-      if (nowActive !== state.lastActiveCount || state.engine.workersOnline === 0) {
-        await loadMe();
-      }
+      if (nowActive !== state.lastActiveCount || state.engine.workersOnline === 0) await loadMe();
       state.lastActiveCount = nowActive;
       schedulePoll();
-    }, interval);
+    }, active > 0 ? 3000 : 12000);
   }
 
   async function loadJobs() {
     const r = await api('/api/jobs');
-    if (r.status === 401) {
-      showLogin();
-      return;
-    }
+    if (r.status === 401) return showLogin();
     if (r.ok && r.data.ok) {
       state.jobs = Array.isArray(r.data.jobs) ? r.data.jobs : [];
       if (typeof r.data.workersOnline === 'number') {
@@ -1453,16 +1294,12 @@
       return false;
     }
     state.user = r.data.user;
-    if (Array.isArray(r.data.models) && r.data.models.length) {
-      state.models = r.data.models;
-    }
-    if (r.data.engine) {
-      state.engine = r.data.engine;
-    }
+    if (Array.isArray(r.data.models) && r.data.models.length) state.models = r.data.models;
+    if (r.data.engine) state.engine = r.data.engine;
     $('loginView').classList.add('hidden');
     $('studioView').classList.remove('hidden');
     renderUser();
-    renderModels();
+    syncComposerPills();
     return true;
   }
 
@@ -1473,70 +1310,16 @@
     $('loginView').classList.remove('hidden');
   }
 
-  function wireFrameUpload(dropId, inputId, previewId, clearId, stateKey) {
-    const drop = $(dropId);
-    const input = $(inputId);
-    const preview = $(previewId);
-    const clearBtn = $(clearId);
-
-    function handleFile(file) {
-      if (!file || !file.type.startsWith('image/')) {
-        showToast('Please select a PNG, JPG, or WebP image', 'err');
-        return;
-      }
-      if (file.size > 9 * 1024 * 1024) {
-        showToast('Image too large (max 9 MB)', 'err');
-        return;
-      }
-      const reader = new FileReader();
-      reader.onload = () => {
-        state[stateKey] = String(reader.result || '');
-        preview.src = state[stateKey];
-        preview.classList.remove('hidden');
-        clearBtn.classList.remove('hidden');
-      };
-      reader.readAsDataURL(file);
-    }
-
-    drop.addEventListener('click', (e) => {
-      if (e.target === clearBtn) return;
-      input.click();
-    });
-    input.addEventListener('change', () => {
-      if (input.files && input.files[0]) handleFile(input.files[0]);
-      input.value = '';
-    });
-    drop.addEventListener('dragover', (e) => { e.preventDefault(); drop.style.borderColor = '#7c5cff'; });
-    drop.addEventListener('dragleave', () => { drop.style.borderColor = ''; });
-    drop.addEventListener('drop', (e) => {
-      e.preventDefault();
-      drop.style.borderColor = '';
-      if (e.dataTransfer?.files?.[0]) handleFile(e.dataTransfer.files[0]);
-    });
-    clearBtn.addEventListener('click', (e) => {
-      e.stopPropagation();
-      state[stateKey] = '';
-      preview.src = '';
-      preview.classList.add('hidden');
-      clearBtn.classList.add('hidden');
-    });
-  }
-
   async function submitGeneration() {
     if (state.isSubmitting) return;
     const prompt = $('promptInput').value.trim();
     if (prompt.length < 2) {
-      showToast('Please enter a prompt first', 'err');
+      showToast('Enter a prompt first', 'err');
       $('promptInput').focus();
       return;
     }
-    if (state.mode === 'frames-to-video' && !state.startImageDataUrl) {
-      showToast('Please upload at least a Start Frame image', 'err');
-      return;
-    }
-
     state.isSubmitting = true;
-    updateGenerateButton();
+    syncComposerPills();
     try {
       const r = await api('/api/generate', {
         method: 'POST',
@@ -1544,14 +1327,14 @@
         body: JSON.stringify({
           prompt,
           model: state.selectedModel,
-          mode: state.mode,
+          mode: state.startImageDataUrl ? 'frames-to-video' : state.mode,
           aspectRatio: state.aspectRatio,
-          startImageDataUrl: state.mode === 'frames-to-video' ? state.startImageDataUrl : '',
-          endImageDataUrl: state.mode === 'frames-to-video' ? state.endImageDataUrl : '',
+          startImageDataUrl: state.startImageDataUrl,
+          endImageDataUrl: state.endImageDataUrl,
         }),
       });
       if (!r.ok || !r.data.ok) {
-        showToast(r.data.message || 'Could not queue generation', 'err');
+        showToast(r.data.message || 'Could not start generation', 'err');
         return;
       }
       if (state.user && typeof r.data.credits === 'number') {
@@ -1562,112 +1345,98 @@
         state.jobs.unshift(r.data.job);
         renderJobs();
       }
-      showToast('Generation queued on Flow Ultra!', 'ok');
-      state.lastActiveCount = state.jobs.filter((j) => j.status === 'queued' || j.status === 'processing').length;
+      $('promptInput').value = '';
+      autoGrowPrompt();
+      showToast('Queued on Flow Ultra!', 'ok');
       schedulePoll();
     } finally {
       state.isSubmitting = false;
-      updateGenerateButton();
+      syncComposerPills();
     }
   }
 
-  // ── Event Wiring ──
-  $('loginForm').addEventListener('submit', async (e) => {
+  // Wiring
+  $('loginForm').onsubmit = async (e) => {
     e.preventDefault();
-    const errEl = $('loginError');
+    const err = $('loginError');
     const btn = $('loginSubmitBtn');
-    errEl.classList.add('hidden');
+    err.classList.add('hidden');
     btn.disabled = true;
     btn.textContent = 'Signing in...';
     try {
       const r = await api('/api/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          email: $('loginEmail').value.trim(),
-          password: $('loginPassword').value,
-        }),
+        body: JSON.stringify({ email: $('loginEmail').value.trim(), password: $('loginPassword').value }),
       });
       if (!r.ok || !r.data.ok) {
-        errEl.textContent = r.data.message || 'Invalid email or password';
-        errEl.classList.remove('hidden');
+        err.textContent = r.data.message || 'Invalid credentials';
+        err.classList.remove('hidden');
         return;
       }
-      const ok = await loadMe();
-      if (ok) {
-        await loadJobs();
-        schedulePoll();
-      }
+      if (await loadMe()) { await loadJobs(); schedulePoll(); }
     } finally {
       btn.disabled = false;
-      btn.textContent = 'Sign In to Web Studio';
+      btn.textContent = 'Continue to Flow';
     }
+  };
+
+  $('logoutBtn').onclick = async () => { await api('/api/logout', { method: 'POST' }); showLogin(); };
+  $('refreshBtn').onclick = async () => { await Promise.all([loadMe(), loadJobs()]); showToast('Refreshed', 'ok'); };
+  $('generateBtn').onclick = submitGeneration;
+  $('plusFrameBtn').onclick = () => (state.startImageDataUrl ? $('endFile').click() : $('startFile').click());
+  $('startFile').onchange = () => { if ($('startFile').files[0]) readFrameFile($('startFile').files[0], 'startImageDataUrl'); $('startFile').value = ''; };
+  $('endFile').onchange = () => { if ($('endFile').files[0]) readFrameFile($('endFile').files[0], 'endImageDataUrl'); $('endFile').value = ''; };
+
+  $('modePillBtn').onclick = (e) => {
+    e.stopPropagation();
+    const wasOpen = !$('modePopover').classList.contains('hidden');
+    closePopovers();
+    if (!wasOpen) $('modePopover').classList.remove('hidden');
+  };
+  $('modelPillBtn').onclick = (e) => {
+    e.stopPropagation();
+    const wasOpen = !$('modelPopover').classList.contains('hidden');
+    closePopovers();
+    if (!wasOpen) $('modelPopover').classList.remove('hidden');
+  };
+  $('ratioPillBtn').onclick = () => {
+    const idx = (RATIOS.indexOf(state.aspectRatio) + 1) % RATIOS.length;
+    state.aspectRatio = RATIOS[idx];
+    syncComposerPills();
+  };
+
+  $('modePopover').querySelectorAll('[data-mode]').forEach((b) => {
+    b.onclick = () => {
+      state.mode = b.getAttribute('data-mode');
+      closePopovers();
+      syncComposerPills();
+    };
   });
 
-  $('logoutBtn').addEventListener('click', async () => {
-    await api('/api/logout', { method: 'POST' });
-    showLogin();
-  });
-
-  document.querySelectorAll('.mode-tab').forEach((btn) => {
-    btn.addEventListener('click', () => setMode(btn.getAttribute('data-mode')));
-  });
-
-  document.querySelectorAll('.ratio-btn').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      state.aspectRatio = btn.getAttribute('data-ratio');
-      document.querySelectorAll('.ratio-btn').forEach((b) => b.classList.toggle('active', b === btn));
-    });
-  });
-
-  document.querySelectorAll('.filter-pill').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      state.filter = btn.getAttribute('data-filter');
-      document.querySelectorAll('.filter-pill').forEach((b) => b.classList.toggle('active', b === btn));
+  document.querySelectorAll('.rail-item').forEach((b) => {
+    b.onclick = () => {
+      state.filter = b.getAttribute('data-filter');
+      document.querySelectorAll('.rail-item').forEach((x) => x.classList.toggle('active', x === b));
       renderJobs();
-    });
+    };
   });
 
-  document.querySelectorAll('.prompt-chip').forEach((chip) => {
-    chip.addEventListener('click', () => {
-      $('promptInput').value = chip.getAttribute('data-sample') || '';
-      $('promptCount').textContent = `${$('promptInput').value.length} / 2000`;
-      $('promptInput').focus();
-    });
-  });
-
-  $('promptInput').addEventListener('input', () => {
-    $('promptCount').textContent = `${$('promptInput').value.length} / 2000`;
-  });
-
+  $('promptInput').addEventListener('input', autoGrowPrompt);
   $('promptInput').addEventListener('keydown', (e) => {
-    if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
-      e.preventDefault();
-      submitGeneration();
-    }
+    if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); submitGeneration(); }
   });
 
-  $('generateBtn').addEventListener('click', submitGeneration);
-  $('refreshBtn').addEventListener('click', async () => {
-    await Promise.all([loadMe(), loadJobs()]);
-    showToast('Refreshed', 'ok');
+  document.addEventListener('click', (e) => {
+    if (!e.target.closest('#composerPill')) closePopovers();
   });
 
-  $('lightboxClose').addEventListener('click', closeLightbox);
-  $('lightbox').addEventListener('click', (e) => {
-    if (e.target === $('lightbox')) closeLightbox();
-  });
-  document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && !$('lightbox').classList.contains('hidden')) closeLightbox();
-  });
+  $('lightboxClose').onclick = closeLightbox;
+  $('lightbox').onclick = (e) => { if (e.target === $('lightbox')) closeLightbox(); };
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { closeLightbox(); closePopovers(); } });
 
-  wireFrameUpload('startDrop', 'startFile', 'startPreview', 'startClear', 'startImageDataUrl');
-  wireFrameUpload('endDrop', 'endFile', 'endPreview', 'endClear', 'endImageDataUrl');
-
-  // ── Boot ──
   (async function boot() {
-    const ok = await loadMe();
-    if (ok) {
+    if (await loadMe()) {
       await loadJobs();
       state.lastActiveCount = state.jobs.filter((j) => j.status === 'queued' || j.status === 'processing').length;
       schedulePoll();
