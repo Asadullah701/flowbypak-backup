@@ -13,19 +13,19 @@ html[data-pakflow-flow-home="true"] body {
 
 /* Hide shared project grid, cards, headers, and banners on Flow homepage.
    Never touches #pakflow-my-projects-root, #pakflow-home-ultra-root, or #pakflow-access-lock-overlay. */
-html[data-pakflow-flow-home="true"] body > *:not(#pakflow-my-projects-root):not(#pakflow-home-ultra-root):not(#pakflow-access-lock-overlay):not(.cdk-overlay-container),
-html[data-pakflow-flow-home="true"] body > *:not(#pakflow-my-projects-root):not(#pakflow-home-ultra-root):not(#pakflow-access-lock-overlay):not(.cdk-overlay-container) * {
+html[data-pakflow-flow-home="true"] body>*:not(#pakflow-my-projects-root):not(#pakflow-home-ultra-root):not(#pakflow-access-lock-overlay):not(.cdk-overlay-container),
+html[data-pakflow-flow-home="true"] body>*:not(#pakflow-my-projects-root):not(#pakflow-home-ultra-root):not(#pakflow-access-lock-overlay):not(.cdk-overlay-container) * {
   visibility: hidden !important;
   pointer-events: none !important;
 }
 
 /* 1) Reveal Google Flow's genuine native "+ New project" button in ALL languages (0ms pure CSS via .new-project-button). */
-html[data-pakflow-flow-home="true"] body > *:not(#pakflow-my-projects-root):not(#pakflow-home-ultra-root):not(#pakflow-access-lock-overlay) button.new-project-button,
-html[data-pakflow-flow-home="true"] body > *:not(#pakflow-my-projects-root):not(#pakflow-home-ultra-root):not(#pakflow-access-lock-overlay) button.new-project-button *,
-html[data-pakflow-flow-home="true"] body > *:not(#pakflow-my-projects-root):not(#pakflow-home-ultra-root):not(#pakflow-access-lock-overlay) .new-project-button,
-html[data-pakflow-flow-home="true"] body > *:not(#pakflow-my-projects-root):not(#pakflow-home-ultra-root):not(#pakflow-access-lock-overlay) .new-project-button *,
-html[data-pakflow-flow-home="true"] body > *:not(#pakflow-my-projects-root):not(#pakflow-home-ultra-root):not(#pakflow-access-lock-overlay) [data-pakflow-real-new-btn="true"],
-html[data-pakflow-flow-home="true"] body > *:not(#pakflow-my-projects-root):not(#pakflow-home-ultra-root):not(#pakflow-access-lock-overlay) [data-pakflow-real-new-btn="true"] * {
+html[data-pakflow-flow-home="true"] body>*:not(#pakflow-my-projects-root):not(#pakflow-home-ultra-root):not(#pakflow-access-lock-overlay) button.new-project-button,
+html[data-pakflow-flow-home="true"] body>*:not(#pakflow-my-projects-root):not(#pakflow-home-ultra-root):not(#pakflow-access-lock-overlay) button.new-project-button *,
+html[data-pakflow-flow-home="true"] body>*:not(#pakflow-my-projects-root):not(#pakflow-home-ultra-root):not(#pakflow-access-lock-overlay) .new-project-button,
+html[data-pakflow-flow-home="true"] body>*:not(#pakflow-my-projects-root):not(#pakflow-home-ultra-root):not(#pakflow-access-lock-overlay) .new-project-button *,
+html[data-pakflow-flow-home="true"] body>*:not(#pakflow-my-projects-root):not(#pakflow-home-ultra-root):not(#pakflow-access-lock-overlay) [data-pakflow-real-new-btn="true"],
+html[data-pakflow-flow-home="true"] body>*:not(#pakflow-my-projects-root):not(#pakflow-home-ultra-root):not(#pakflow-access-lock-overlay) [data-pakflow-real-new-btn="true"] * {
   visibility: visible !important;
   pointer-events: auto !important;
 }
@@ -36,36 +36,42 @@ html[data-pakflow-flow-home="true"] body > *:not(#pakflow-my-projects-root):not(
   visibility: visible !important;
   pointer-events: auto !important;
 }
-html[data-pakflow-flow-home="true"] body > *:not(#pakflow-my-projects-root):not(#pakflow-home-ultra-root):not(#pakflow-access-lock-overlay) [data-pakflow-top-profile="true"],
-html[data-pakflow-flow-home="true"] body > *:not(#pakflow-my-projects-root):not(#pakflow-home-ultra-root):not(#pakflow-access-lock-overlay) [data-pakflow-top-profile="true"] * {
+
+html[data-pakflow-flow-home="true"] body>*:not(#pakflow-my-projects-root):not(#pakflow-home-ultra-root):not(#pakflow-access-lock-overlay) [data-pakflow-top-profile="true"],
+html[data-pakflow-flow-home="true"] body>*:not(#pakflow-my-projects-root):not(#pakflow-home-ultra-root):not(#pakflow-access-lock-overlay) [data-pakflow-top-profile="true"] * {
   visibility: visible !important;
   pointer-events: none !important;
 }
-html[data-pakflow-flow-home="true"] body > .cdk-overlay-container,
-html[data-pakflow-flow-home="true"] body > [data-radix-popper-content-wrapper],
+
+html[data-pakflow-flow-home="true"] body>.cdk-overlay-container,
+html[data-pakflow-flow-home="true"] body>[data-radix-popper-content-wrapper],
 html[data-pakflow-flow-home="true"] body [role="dialog"]:not(#pakflow-home-ultra-popover) {
   visibility: visible !important;
   z-index: 2147483645 !important;
 }
-html[data-pakflow-flow-home="true"] body > .cdk-overlay-container *,
-html[data-pakflow-flow-home="true"] body > [data-radix-popper-content-wrapper] *,
+
+html[data-pakflow-flow-home="true"] body>.cdk-overlay-container *,
+html[data-pakflow-flow-home="true"] body>[data-radix-popper-content-wrapper] *,
 html[data-pakflow-flow-home="true"] body [role="dialog"]:not(#pakflow-home-ultra-popover) * {
   visibility: visible !important;
 }
+
 /* Backdrop click closes native dialog cleanly */
-html[data-pakflow-flow-home="true"] body > .cdk-overlay-container .cdk-overlay-backdrop {
+html[data-pakflow-flow-home="true"] body>.cdk-overlay-container .cdk-overlay-backdrop {
   pointer-events: auto !important;
 }
+
 /* Match 2nd-screen behavior: keep all links & account buttons inside homepage native dialog unclickable... */
-html[data-pakflow-flow-home="true"] body > .cdk-overlay-container a,
-html[data-pakflow-flow-home="true"] body > .cdk-overlay-container button,
-html[data-pakflow-flow-home="true"] body > [data-radix-popper-content-wrapper] a,
-html[data-pakflow-flow-home="true"] body > [data-radix-popper-content-wrapper] button,
+html[data-pakflow-flow-home="true"] body>.cdk-overlay-container a,
+html[data-pakflow-flow-home="true"] body>.cdk-overlay-container button,
+html[data-pakflow-flow-home="true"] body>[data-radix-popper-content-wrapper] a,
+html[data-pakflow-flow-home="true"] body>[data-radix-popper-content-wrapper] button,
 html[data-pakflow-flow-home="true"] body [role="dialog"]:not(#pakflow-home-ultra-popover) a,
 html[data-pakflow-flow-home="true"] body [role="dialog"]:not(#pakflow-home-ultra-popover) button {
   pointer-events: none !important;
   cursor: default !important;
 }
+
 /* ...EXCEPT the Close (X) button and the Visible Watermarking toggle switch! */
 html[data-pakflow-flow-home="true"] body [role="dialog"]:not(#pakflow-home-ultra-popover) button[aria-label*="close" i],
 html[data-pakflow-flow-home="true"] body [role="dialog"]:not(#pakflow-home-ultra-popover) button[aria-label*="dismiss" i],
@@ -78,21 +84,21 @@ html[data-pakflow-flow-home="true"] body [role="dialog"]:not(#pakflow-home-ultra
 html[data-pakflow-flow-home="true"] body [role="dialog"]:not(#pakflow-home-ultra-popover) .mdc-switch,
 html[data-pakflow-flow-home="true"] body [role="dialog"]:not(#pakflow-home-ultra-popover) .mdc-switch *,
 html[data-pakflow-flow-home="true"] body [role="dialog"]:not(#pakflow-home-ultra-popover) input[type="checkbox"],
-html[data-pakflow-flow-home="true"] body > .cdk-overlay-container button[aria-label*="close" i],
-html[data-pakflow-flow-home="true"] body > .cdk-overlay-container button[mat-dialog-close],
-html[data-pakflow-flow-home="true"] body > .cdk-overlay-container [data-pakflow-allow-close="true"],
-html[data-pakflow-flow-home="true"] body > .cdk-overlay-container [role="switch"],
-html[data-pakflow-flow-home="true"] body > .cdk-overlay-container [aria-checked],
-html[data-pakflow-flow-home="true"] body > .cdk-overlay-container mat-slide-toggle,
-html[data-pakflow-flow-home="true"] body > .cdk-overlay-container mat-slide-toggle *,
-html[data-pakflow-flow-home="true"] body > .cdk-overlay-container .mdc-switch,
-html[data-pakflow-flow-home="true"] body > .cdk-overlay-container .mdc-switch *,
-html[data-pakflow-flow-home="true"] body > .cdk-overlay-container input[type="checkbox"],
-html[data-pakflow-flow-home="true"] body > [data-radix-popper-content-wrapper] button[aria-label*="close" i],
-html[data-pakflow-flow-home="true"] body > [data-radix-popper-content-wrapper] [data-pakflow-allow-close="true"],
-html[data-pakflow-flow-home="true"] body > [data-radix-popper-content-wrapper] [role="switch"],
-html[data-pakflow-flow-home="true"] body > [data-radix-popper-content-wrapper] [aria-checked],
-html[data-pakflow-flow-home="true"] body > [data-radix-popper-content-wrapper] input[type="checkbox"] {
+html[data-pakflow-flow-home="true"] body>.cdk-overlay-container button[aria-label*="close" i],
+html[data-pakflow-flow-home="true"] body>.cdk-overlay-container button[mat-dialog-close],
+html[data-pakflow-flow-home="true"] body>.cdk-overlay-container [data-pakflow-allow-close="true"],
+html[data-pakflow-flow-home="true"] body>.cdk-overlay-container [role="switch"],
+html[data-pakflow-flow-home="true"] body>.cdk-overlay-container [aria-checked],
+html[data-pakflow-flow-home="true"] body>.cdk-overlay-container mat-slide-toggle,
+html[data-pakflow-flow-home="true"] body>.cdk-overlay-container mat-slide-toggle *,
+html[data-pakflow-flow-home="true"] body>.cdk-overlay-container .mdc-switch,
+html[data-pakflow-flow-home="true"] body>.cdk-overlay-container .mdc-switch *,
+html[data-pakflow-flow-home="true"] body>.cdk-overlay-container input[type="checkbox"],
+html[data-pakflow-flow-home="true"] body>[data-radix-popper-content-wrapper] button[aria-label*="close" i],
+html[data-pakflow-flow-home="true"] body>[data-radix-popper-content-wrapper] [data-pakflow-allow-close="true"],
+html[data-pakflow-flow-home="true"] body>[data-radix-popper-content-wrapper] [role="switch"],
+html[data-pakflow-flow-home="true"] body>[data-radix-popper-content-wrapper] [aria-checked],
+html[data-pakflow-flow-home="true"] body>[data-radix-popper-content-wrapper] input[type="checkbox"] {
   pointer-events: auto !important;
   cursor: pointer !important;
 }
@@ -105,6 +111,7 @@ button[aria-label*="Xóa dự án" i] {
   pointer-events: none !important;
   cursor: default !important;
 }
+
 button[aria-label*="Delete project" i],
 button[aria-label*="Xóa dự án" i] {
   display: none !important;

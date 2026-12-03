@@ -211,16 +211,65 @@ function loadVaultState() {
   } catch (_) {}
 }
 
+// ── Protocol v3 Proof & AES-256-GCM Cookie Decryption (Matches PHP Helpers.php byte-for-byte) ──
+const PAKFLOW_EXT_VER = '2.0';
+const PAKFLOW_PROTO_SALT = 'PakFlowV3Shield2026';
+const PAKFLOW_AES_SALT = 'PakFlowV3AesKey2026';
+
+function computeProtoV3Proof(extVer, bearerToken) {
+  const cleanVer = String(extVer || PAKFLOW_EXT_VER).trim().replace(/^[vV]+/, '');
+  const tokPrefix = String(bearerToken || '').trim().slice(0, 16);
+  return crypto
+    .createHash('sha256')
+    .update(`PF3::${cleanVer}::${tokPrefix}::${PAKFLOW_PROTO_SALT}`, 'utf8')
+    .digest('hex')
+    .slice(0, 24);
+}
+
+function decryptEncryptedCookies(data, bearerToken, extVer = PAKFLOW_EXT_VER) {
+  if (!data || typeof data !== 'object') return [];
+  if (String(data.encVersion || '').toLowerCase() === 'aes-gcm-1' && data.encPayload && data.encIv && data.encNonce) {
+    try {
+      const cleanVer = String(extVer || PAKFLOW_EXT_VER).trim().replace(/^[vV]+/, '');
+      const tokPrefix = String(bearerToken || '').trim().slice(0, 16);
+      const key = crypto
+        .createHash('sha256')
+        .update(`PFENC1::${cleanVer}::${tokPrefix}::${String(data.encNonce)}::${PAKFLOW_AES_SALT}`, 'utf8')
+        .digest();
+      const iv = Buffer.from(String(data.encIv), 'base64');
+      const raw = Buffer.from(String(data.encPayload), 'base64');
+      if (raw.length > 16) {
+        const ciphertext = raw.subarray(0, raw.length - 16);
+        const authTag = raw.subarray(raw.length - 16);
+        const decipher = crypto.createDecipheriv('aes-256-gcm', key, iv);
+        decipher.setAuthTag(authTag);
+        const plain = Buffer.concat([decipher.update(ciphertext), decipher.final()]).toString('utf8');
+        const parsed = JSON.parse(plain);
+        if (Array.isArray(parsed)) return parsed;
+      }
+    } catch (_) {}
+  }
+  if (Array.isArray(data.cookies)) return data.cookies;
+  if (Array.isArray(data.data)) return data.data;
+  return [];
+}
+
 // ── API Client (Always Uses Direct Connection to flowbypak.com So Admin IP Monitor Stays Accurate!) ──
 async function apiFetch(endpoint, options = {}) {
   const url = endpoint.startsWith('http') ? endpoint : `${API_BASE}${endpoint}`;
+  const authTok = options.headers?.Authorization
+    ? String(options.headers.Authorization).replace(/^Bearer\s+/i, '').trim()
+    : String(runtime.token || '').trim();
   const headers = Object.assign(
     {
       Accept: 'application/json',
       'X-Device-Id': getHardwareDeviceId(),
       'X-PakFlow-Client': 'desktop',
       'X-PakFlow-Desktop-Version': APP_VERSION,
-      'X-PakFlow-Extension-Version': '2.0',
+      'X-PakFlow-Extension-Version': PAKFLOW_EXT_VER,
+      'X-PakFlow-Proto': '3',
+      'X-PakFlow-Proto-Proof': computeProtoV3Proof(PAKFLOW_EXT_VER, authTok),
+      'X-PakFlow-Enc': 'aes-gcm-1',
       'User-Agent': `PakFlowDesktop/${APP_VERSION} (${os.platform()} ${os.arch()})`,
     },
     options.headers || {}
@@ -936,7 +985,7 @@ function setFlowViewVisible(visible) {
 // ── Slot Sync & Launch Flow ──
 async function fetchSlotsList(mode = 'google_flow') {
   const qMode = mode === 'nano_banana' ? 'nano' : 'flow';
-  const res = await apiFetch(`/api/slots?mode=${qMode}&includeCookies=1&ext_v=2.0`);
+  const res = await apiFetch(`/api/slots?mode=${qMode}&includeCookies=0&ext_v=${PAKFLOW_EXT_VER}`);
   if (!res.ok || !res.data) {
     throw new Error(res.data?.message || res.data?.error || 'Could not fetch server slots.');
   }
@@ -987,7 +1036,7 @@ async function launchSlot(slotNum, opts = {}) {
     if (!cRes.ok || !cRes.data || cRes.data.flowLocked) {
       throw new Error(cRes.data?.message || cRes.data?.error || `Server ${slotNum} is not available right now.`);
     }
-    cookies = Array.isArray(cRes.data.cookies) ? cRes.data.cookies : (Array.isArray(cRes.data.data) ? cRes.data.data : []);
+    cookies = decryptEncryptedCookies(cRes.data, runtime.token, PAKFLOW_EXT_VER);
     versionTs = Number(cRes.data.versionTs || 0);
     const etag = cRes.headers?.get?.('etag');
     if (etag) runtime.lastSlotEtag = etag;
@@ -1068,9 +1117,9 @@ function startBackgroundLoops() {
       if (remoteVer && remoteVer !== runtime.lastSlotsVersion) {
         runtime.lastSlotsVersion = remoteVer;
         runtime.lastSlotEtag = '';
-        const cRes = await apiFetch(`/api/cookies/${runtime.activeSlot}?ext_v=2.0`);
+        const cRes = await apiFetch(`/api/cookies/${runtime.activeSlot}?ext_v=${PAKFLOW_EXT_VER}`);
         if (cRes.ok && cRes.data && !cRes.data.flowLocked) {
-          const freshCookies = Array.isArray(cRes.data.cookies) ? cRes.data.cookies : (Array.isArray(cRes.data.data) ? cRes.data.data : []);
+          const freshCookies = decryptEncryptedCookies(cRes.data, runtime.token, PAKFLOW_EXT_VER);
           if (freshCookies.length > 0 && flowView && !flowView.webContents.isDestroyed()) {
             await injectCookiesIntoSession(flowView.webContents.session, freshCookies);
             runtime.cookiesBySlot[runtime.activeSlot] = { cookies: freshCookies, ts: Date.now(), accountHash: runtime.currentAccountHash };

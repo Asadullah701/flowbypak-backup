@@ -2,9 +2,120 @@
 (() => {
   'use strict';
   const $ = id => document.getElementById(id);
-  let root, drawer, backdrop, savedCount, previousFocus, scheduled = false;
+  let root, drawer, backdrop, savedCount, sessionTabsBar, previousFocus, scheduled = false;
   let currentSlot = 'slot_1', currentOwnerEmail = '', currentAccountHash = '', isUserLoggedIn = true, refreshProjects;
+  let cachedAllStoredProjects = [];
+  let lastSessionTabMeta = { activeSlot: 'slot_1', tabs: [], activeCount: 0 };
   const normalizeSlot = slot => typeof slot === 'string' && slot.trim() && slot !== 'active' ? slot.trim() : 'slot_1';
+  const slotNumOf = slot => parseInt(String(slot || '').replace(/\D+/g, ''), 10) || 1;
+  function extractAllStoredProjects(state) {
+    const out = [];
+    const seen = new Map();
+    const ingest = (arr) => {
+      if (!Array.isArray(arr)) return;
+      for (const p of arr) {
+        if (!p || typeof p !== 'object' || !p.id) continue;
+        const id = String(p.id).toLowerCase();
+        const prev = seen.get(id);
+        const ts = Number(p.updatedAt || p.createdAt || 0);
+        if (!prev || ts >= Number(prev.updatedAt || prev.createdAt || 0)) {
+          seen.set(id, p);
+        }
+      }
+    };
+    if (state && state.myProjectsByIp && typeof state.myProjectsByIp === 'object') {
+      for (const bucket of Object.values(state.myProjectsByIp)) ingest(bucket);
+    }
+    if (state && Array.isArray(state.myProjectsUnified)) {
+      ingest(state.myProjectsUnified);
+    }
+    for (const v of seen.values()) out.push(v);
+    return out;
+  }
+  function computeSessionBadges(activeSlot, activeCountOverride) {
+    const bySlotRaw = new Map();
+    for (const p of cachedAllStoredProjects) {
+      if (!p || !p.id) continue;
+      const pOwner = String(p.ownerEmail || '').trim().toLowerCase();
+      if (currentOwnerEmail && pOwner && pOwner !== currentOwnerEmail) continue;
+      const pSlot = normalizeSlot(p.slot);
+      if (!bySlotRaw.has(pSlot)) bySlotRaw.set(pSlot, []);
+      bySlotRaw.get(pSlot).push(p);
+    }
+    const tabs = [];
+    const includedSlots = new Set();
+    for (const [slotKey, list] of bySlotRaw.entries()) {
+      let targetHash = '';
+      if (slotKey === activeSlot && currentAccountHash) {
+        targetHash = currentAccountHash;
+      } else {
+        let bestTs = -1;
+        for (const item of list) {
+          const h = String(item.accountHash || '').trim();
+          if (!h) continue;
+          const ts = Number(item.updatedAt || item.createdAt || 0) || (Date.parse(item.updatedAt || item.createdAt || '') || 0);
+          if (ts >= bestTs) { bestTs = ts; targetHash = h; }
+        }
+      }
+      const seen = new Set();
+      let cnt = 0;
+      for (const item of list) {
+        const itemHash = String(item.accountHash || '').trim();
+        if (targetHash && itemHash && itemHash !== targetHash) continue;
+        const id = String(item.id).toLowerCase();
+        if (seen.has(id)) continue;
+        seen.add(id);
+        cnt++;
+      }
+      if (slotKey === activeSlot && typeof activeCountOverride === 'number') {
+        cnt = activeCountOverride;
+      }
+      if (cnt > 0 || slotKey === activeSlot) {
+        tabs.push({ slot: slotKey, num: slotNumOf(slotKey), count: cnt });
+        includedSlots.add(slotKey);
+      }
+    }
+    if (!includedSlots.has(activeSlot)) {
+      tabs.push({ slot: activeSlot, num: slotNumOf(activeSlot), count: typeof activeCountOverride === 'number' ? activeCountOverride : 0 });
+    }
+    tabs.sort((a, b) => a.num - b.num);
+    return tabs;
+  }
+  function renderSessionTabs() {
+    if (!sessionTabsBar) return;
+    const meta = lastSessionTabMeta;
+    const tabs = Array.isArray(meta.tabs) ? meta.tabs : [];
+    const activeSlot = normalizeSlot(meta.activeSlot || currentSlot || 'slot_1');
+    if (!tabs.length) {
+      sessionTabsBar.hidden = true;
+      sessionTabsBar.replaceChildren();
+      return;
+    }
+    sessionTabsBar.hidden = false;
+    const frag = document.createDocumentFragment();
+    for (const t of tabs) {
+      // Read-only info pill (NOT clickable) showing how many projects are saved in each Session
+      const pill = document.createElement('span');
+      const isActive = t.slot === activeSlot;
+      pill.className = 'pakflow-session-tab' + (isActive ? ' is-selected is-current' : '');
+      pill.title = isActive
+        ? ('Active Session ' + t.num + ' · ' + t.count + ' saved project(s)')
+        : ('Session ' + t.num + ' has ' + t.count + ' saved project(s) — switch to Session ' + t.num + ' from PakFlow to view');
+      if (isActive) {
+        const dot = document.createElement('span');
+        dot.className = 'pakflow-session-dot';
+        pill.appendChild(dot);
+      }
+      const lbl = document.createElement('span');
+      lbl.textContent = 'Session ' + t.num;
+      const cnt = document.createElement('span');
+      cnt.className = 'pakflow-session-tab-count';
+      cnt.textContent = String(t.count);
+      pill.append(lbl, cnt);
+      frag.appendChild(pill);
+    }
+    sessionTabsBar.replaceChildren(frag);
+  }
   function updateServer(state) {
     void chrome.runtime?.lastError;
     if (!state) return;
@@ -22,9 +133,16 @@
     if (nextAccHash !== currentAccountHash) { currentAccountHash = nextAccHash; changed = true; }
     const nextLogged = !(state.isLoggedIn === false || state.isLoggedIn === 'false' || state.flowSessionDetached === true);
     if (nextLogged !== isUserLoggedIn) { isUserLoggedIn = nextLogged; changed = true; }
+    cachedAllStoredProjects = extractAllStoredProjects(state);
+    lastSessionTabMeta = {
+      activeSlot: normalizeSlot(currentSlot || 'slot_1'),
+      tabs: computeSessionBadges(normalizeSlot(currentSlot || 'slot_1'), lastSessionTabMeta.activeSlot === normalizeSlot(currentSlot || 'slot_1') ? undefined : 0),
+      activeCount: lastSessionTabMeta.activeCount || 0
+    };
+    renderSessionTabs();
     if (changed) { refreshProjects?.(); schedule(); }
   }
-  const serverStorageKeys = ['activeSlot', 'lastInjectedSlot', 'pf_active_account_hash', 'sessionLoopIndex', 'userEmail', 'user', 'pakflow_user', 'pf_projects_owner_email', 'isLoggedIn', 'flowSessionDetached'];
+  const serverStorageKeys = ['activeSlot', 'lastInjectedSlot', 'pf_active_account_hash', 'sessionLoopIndex', 'userEmail', 'user', 'pakflow_user', 'pf_projects_owner_email', 'isLoggedIn', 'flowSessionDetached', 'myProjectsUnified', 'myProjectsByIp'];
   try {
     if (chrome?.runtime?.id && chrome?.storage?.local) {
       chrome.storage.local.get(serverStorageKeys, updateServer);
@@ -41,10 +159,18 @@
   const setText = (node, value) => { if (node.textContent !== value) node.textContent = value; };
   globalThis.PakFlowUI = {
     filterProjects(projects) {
-      if (!isUserLoggedIn || !Array.isArray(projects) || projects.length === 0) return [];
-      const slot = normalizeSlot(currentSlot || 'slot_1');
-      // Identical deterministic 3-key filter as PakFlowProjects.list() so badge count ALWAYS equals drawer count
-      // (never shows a count on refresh that disappears when opened!).
+      const activeSlot = normalizeSlot(currentSlot || 'slot_1');
+      if (!isUserLoggedIn || !Array.isArray(projects) || projects.length === 0) {
+        const tabs = isUserLoggedIn ? computeSessionBadges(activeSlot, 0) : [];
+        lastSessionTabMeta = { activeSlot, tabs, activeCount: 0 };
+        renderSessionTabs();
+        if (savedCount) setText(savedCount, 'Session ' + slotNumOf(activeSlot) + ' · 0 Saved');
+        const badgeEl = $('pakflow-fp-count');
+        if (badgeEl) setText(badgeEl, '0');
+        return [];
+      }
+
+      // Clean per-session cards: show ONLY active session's live projects
       const seen = new Set();
       const activeOnly = [];
       for (const p of projects) {
@@ -53,7 +179,7 @@
         if (currentOwnerEmail && pOwner && pOwner !== currentOwnerEmail) continue;
         if (currentAccountHash && p.accountHash) {
           if (p.accountHash !== currentAccountHash) continue;
-        } else if (normalizeSlot(p.slot) !== slot) {
+        } else if (normalizeSlot(p.slot) !== activeSlot) {
           continue;
         }
         const id = String(p.id).toLowerCase();
@@ -61,8 +187,13 @@
         seen.add(id);
         activeOnly.push(p);
       }
+
+      const tabs = computeSessionBadges(activeSlot, activeOnly.length);
+      lastSessionTabMeta = { activeSlot, tabs, activeCount: activeOnly.length };
+      renderSessionTabs();
+
       if (savedCount) {
-        setText(savedCount, 'Session ' + slot.replace('slot_', '') + ' · ' + activeOnly.length + ' Saved');
+        setText(savedCount, 'Session ' + slotNumOf(activeSlot) + ' · ' + activeOnly.length + ' Saved');
       }
       const badgeEl = $('pakflow-fp-count');
       if (badgeEl) setText(badgeEl, String(activeOnly.length));
@@ -244,6 +375,15 @@
       savedCount = document.createElement('span'); savedCount.className = 'pakflow-saved-count';
       heading.append(title, savedCount); close.textContent = '× Close'; close.setAttribute('aria-label', 'Close saved projects');
       header.replaceChildren(heading, close); header.className = 'pakflow-history-header';
+      sessionTabsBar = $('pakflow-session-tabs');
+      if (!sessionTabsBar) {
+        sessionTabsBar = document.createElement('div');
+        sessionTabsBar.id = 'pakflow-session-tabs';
+        sessionTabsBar.className = 'pakflow-session-tabs';
+        sessionTabsBar.setAttribute('aria-label', 'Saved projects count per session');
+        header.insertAdjacentElement('afterend', sessionTabsBar);
+      }
+      renderSessionTabs();
       backdrop = document.createElement('div'); backdrop.className = 'pakflow-history-backdrop'; backdrop.hidden = true;
       backdrop.addEventListener('click', () => { close.click(); sync(); }); root.prepend(backdrop);
       new MutationObserver(schedule).observe(root, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['style'] });
@@ -251,13 +391,25 @@
     }
     if (root) {
       updateMobileOffset();
+      const activeSlot = normalizeSlot(currentSlot || 'slot_1');
       const count = $('pakflow-fp-count')?.textContent.trim() || '0';
-      setText(savedCount, 'Session ' + (currentSlot?.replace('slot_', '') || '1') + ' · ' + count + ' Saved');
-      $('pakflow-fp-toggle-btn').title = 'My Saved Projects (Active: Session ' + (currentSlot?.replace('slot_', '') || '1') + ')';
+      setText(savedCount, 'Session ' + slotNumOf(activeSlot) + ' · ' + count + ' Saved');
+      $('pakflow-fp-toggle-btn').title = 'My Saved Projects (Active: Session ' + slotNumOf(activeSlot) + ')';
       const open = isOpen(), wasOpen = root.classList.contains('pakflow-history-open');
       root.classList.toggle('pakflow-history-open', open); backdrop.hidden = !open;
+      const ultraRootEl = $('pakflow-home-ultra-root');
+      if (ultraRootEl) ultraRootEl.style.display = open ? 'none' : '';
       $('pakflow-fp-toggle-btn').setAttribute('aria-expanded', String(open));
-      if (open && !wasOpen) { previousFocus = document.activeElement; $('pakflow-fp-close').focus(); }
+      if (open && !wasOpen) {
+        previousFocus = document.activeElement;
+        $('pakflow-fp-close').focus();
+        try {
+          if (chrome?.runtime?.id && chrome?.storage?.local) {
+            chrome.storage.local.get(serverStorageKeys, updateServer);
+          }
+        } catch {}
+        renderSessionTabs();
+      }
       if (!open && wasOpen) { previousFocus?.focus(); previousFocus = null; }
     }
   }
@@ -774,14 +926,14 @@
       const st = document.createElement('style');
       st.id = 'pakflow-home-ultra-style';
       st.textContent = `
-        #pakflow-home-ultra-root { position: fixed; top: 14px; right: 18px; z-index: 2147483640; font-family: 'Google Sans', Roboto, Inter, system-ui, -apple-system, sans-serif; user-select: none; }
+        #pakflow-home-ultra-root { position: fixed; top: 14px; right: 18px; z-index: 2147483200; font-family: 'Google Sans', Roboto, Inter, system-ui, -apple-system, sans-serif; user-select: none; }
         #pakflow-home-ultra-pill { display: inline-flex; align-items: center; gap: 10px; height: 48px; padding: 4px 5px 4px 10px; border-radius: 999px; background: #131314; border: 1px solid rgba(255,255,255,0.10); cursor: pointer; box-shadow: 0 4px 18px rgba(0,0,0,0.5); transition: background .15s ease, border-color .15s ease; }
         #pakflow-home-ultra-pill:hover { background: #1b1b1d; border-color: rgba(255,255,255,0.20); }
         #pakflow-home-ultra-badge { display: inline-flex; align-items: center; justify-content: center; padding: 6px 12px; border-radius: 999px; background: #282a2c; color: #ffffff; font-size: 11.5px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; line-height: 1; }
         .pf-home-avatar-ring { width: 38px; height: 38px; border-radius: 50%; padding: 2.5px; background: linear-gradient(180deg, #c2d0ff 0%, #4c8df6 52%, #1b72e8 100%); display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; }
         .pf-home-avatar-inner { width: 100%; height: 100%; border-radius: 50%; background: #8e24aa; color: #ffffff !important; font-size: 14px !important; font-weight: 500 !important; line-height: 1 !important; display: flex !important; align-items: center; justify-content: center; overflow: hidden; border: 2px solid #131314; text-indent: 0 !important; letter-spacing: 0 !important; position: relative; }
         .pf-home-avatar-inner img { width: 100%; height: 100%; object-fit: cover; border-radius: 50%; display: block; }
-        #pakflow-home-ultra-popover { position: fixed; top: 66px; right: 18px; width: 356px; max-width: calc(100vw - 28px); border-radius: 26px; background: #1e1f20; border: 1px solid rgba(255,255,255,0.10); box-shadow: 0 24px 60px rgba(0,0,0,0.82); padding: 18px 18px 16px; color: #e3e3e3; z-index: 2147483641; }
+        #pakflow-home-ultra-popover { position: fixed; top: 66px; right: 18px; width: 356px; max-width: calc(100vw - 28px); border-radius: 26px; background: #1e1f20; border: 1px solid rgba(255,255,255,0.10); box-shadow: 0 24px 60px rgba(0,0,0,0.82); padding: 18px 18px 16px; color: #e3e3e3; z-index: 2147483201; }
         #pakflow-home-ultra-popover[hidden] { display: none !important; }
         .pf-hp-top { position: relative; display: flex; align-items: center; justify-content: center; min-height: 36px; margin-bottom: 10px; }
         .pf-hp-google { font-size: 19px; font-weight: 600; color: #ffffff; letter-spacing: -0.01em; }
@@ -1168,6 +1320,57 @@
       };
     }
     window.addEventListener('popstate', () => setTimeout(syncFlowHomePrivacyOverlay, 0));
+  } catch {}
+
+  // Soft Update Banner on Google Flow (only shown when Admin enables "Show Update Banner")
+  function syncFlowSoftUpdateBanner(banner) {
+    if (window.top !== window) return;
+    let bar = $('pakflow-soft-update-banner');
+    let myVer = '';
+    try {
+      const mf = chrome?.runtime?.getManifest ? chrome.runtime.getManifest() : null;
+      if (mf && mf.version) myVer = String(mf.version).replace(/^v/i, '').trim();
+    } catch {}
+    const bVer = banner && banner.version ? String(banner.version).replace(/^v/i, '').trim() : '';
+    const dismissed = (() => { try { return sessionStorage.getItem('pf_dismissed_banner_ver') === bVer; } catch { return false; } })();
+    const show = Boolean(banner && banner.enabled && bVer && bVer !== myVer && !dismissed);
+    if (!show) {
+      if (bar) bar.remove();
+      return;
+    }
+    const dlUrl = (banner && banner.downloadUrl && /^https?:\/\//i.test(banner.downloadUrl))
+      ? banner.downloadUrl
+      : 'https://flowbypak.com/downloads/latest';
+    if (!bar) {
+      bar = document.createElement('div');
+      bar.id = 'pakflow-soft-update-banner';
+      bar.style.cssText = 'position:fixed;top:12px;left:50%;transform:translateX(-50%);z-index:2147483635;display:flex;align-items:center;gap:10px;padding:8px 14px;border-radius:999px;background:linear-gradient(90deg,#4f46e5,#10b981);color:#fff;font-family:Inter,system-ui,sans-serif;font-size:12.5px;font-weight:800;box-shadow:0 8px 28px rgba(0,0,0,0.45);';
+      document.documentElement.appendChild(bar);
+    }
+    bar.innerHTML =
+      '<span>&#128640; PakFlow v' + bVer.replace(/</g, '') + ' Released!</span>' +
+      '<a href="' + dlUrl.replace(/"/g, '&quot;') + '" target="_blank" rel="noopener noreferrer" style="background:rgba(0,0,0,0.3);color:#fff;padding:3px 10px;border-radius:999px;text-decoration:none;font-size:11.5px;">Click to Download &rarr;</a>' +
+      '<button type="button" id="pfSoftBannerCloseBtn" style="background:none;border:none;color:rgba(255,255,255,0.85);cursor:pointer;font-size:15px;line-height:1;padding:0 2px;">&times;</button>';
+    const closeBtn = $('pfSoftBannerCloseBtn');
+    if (closeBtn) {
+      closeBtn.onclick = () => {
+        try { sessionStorage.setItem('pf_dismissed_banner_ver', bVer); } catch {}
+        bar.remove();
+      };
+    }
+  }
+  try {
+    if (chrome?.runtime?.id && chrome?.storage?.local) {
+      chrome.storage.local.get(['pf_soft_update_banner'], (st) => {
+        void chrome.runtime?.lastError;
+        syncFlowSoftUpdateBanner(st && st.pf_soft_update_banner ? st.pf_soft_update_banner : null);
+      });
+      chrome.storage.onChanged?.addListener((changes, area) => {
+        if (area === 'local' && changes.pf_soft_update_banner) {
+          syncFlowSoftUpdateBanner(changes.pf_soft_update_banner.newValue || null);
+        }
+      });
+    }
   } catch {}
 
   new MutationObserver(() => { schedule(); checkProjectNotFoundRecovery(); scheduleFlowHomeOverlaySync(); }).observe(document, { childList: true, characterData: true, subtree: true });
