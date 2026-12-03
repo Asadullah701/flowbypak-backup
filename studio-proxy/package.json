@@ -1,0 +1,15 @@
+{
+  "name": "pakflow-web-studio",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Isolated No-Extension Web Studio + Real Chrome Flow Ultra Worker Engine for PakFlow",
+  "main": "server.js",
+  "scripts": {
+    "start:server": "node server.js",
+    "start:worker": "node worker.js",
+    "start:worker:visible": "set HEADLESS=false && node worker.js"
+  },
+  "dependencies": {
+    "playwright-core": "^1.50.1"
+  }
+}
