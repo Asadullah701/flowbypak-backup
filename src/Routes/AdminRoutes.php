@@ -2755,6 +2755,42 @@ final class AdminRoutes
             $cur['fileName'] = $safeBase;
             $cur['fileSize'] = $sizeLabel;
             $cur['downloadUrl'] = '/downloads/desktop/' . rawurlencode($safeBase);
+            $scheme = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https' : 'https';
+            $host = trim((string)($_SERVER['HTTP_HOST'] ?? 'flowbypak.com'));
+            if ($host === '' || stripos($host, 'localhost') !== false || str_starts_with($host, '127.0.0.1')) {
+                $host = 'flowbypak.com';
+            }
+            $cur['updateFeedUrl'] = $scheme . '://' . $host . '/downloads/desktop/';
+            // Auto-generate a valid electron-updater latest.yml when a Windows .exe is uploaded
+            // so existing installed Desktop Apps auto-update immediately even without uploading latest.yml separately!
+            if ($ext === 'exe') {
+                $verForYml = $cleanVer !== '' ? $cleanVer : ltrim(trim((string)($cur['version'] ?? '1.0.10')), 'vV');
+                if ($verForYml === '') {
+                    $verForYml = '1.0.10';
+                }
+                $sha512B64 = base64_encode((string)@hash_file('sha512', $destPath, true));
+                $releaseIso = gmdate('Y-m-d\TH:i:s.000\Z');
+                $ymlContent = "version: {$verForYml}\n"
+                    . "files:\n"
+                    . "  - url: {$safeBase}\n"
+                    . "    sha512: {$sha512B64}\n"
+                    . "    size: {$bytes}\n"
+                    . "path: {$safeBase}\n"
+                    . "sha512: {$sha512B64}\n"
+                    . "releaseDate: '{$releaseIso}'\n";
+                @file_put_contents($deskDir . DIRECTORY_SEPARATOR . 'latest.yml', $ymlContent);
+            }
+        } elseif ($ext === 'yml' || $ext === 'yaml') {
+            $host = trim((string)($_SERVER['HTTP_HOST'] ?? 'flowbypak.com'));
+            if ($host === '' || stripos($host, 'localhost') !== false || str_starts_with($host, '127.0.0.1')) {
+                $host = 'flowbypak.com';
+            }
+            $cur['updateFeedUrl'] = 'https://' . $host . '/downloads/desktop/';
+            // Extract version from uploaded latest.yml if version field was left blank
+            $ymlTxt = (string)@file_get_contents($destPath);
+            if (preg_match('/^\s*version\s*:\s*["\']?([0-9]+\.[0-9]+(?:\.[0-9]+)?)["\']?/mi', $ymlTxt, $ym)) {
+                $cur['version'] = $ym[1];
+            }
         }
         $cur['updatedAt'] = Db::isoNow();
         $settings['desktopApp'] = $cur;
@@ -2762,7 +2798,9 @@ final class AdminRoutes
 
         Http::json([
             'success' => true,
-            'message' => "Uploaded {$safeBase} ({$sizeLabel}) and enabled PakFlow Desktop App!",
+            'message' => $ext === 'exe'
+                ? "Uploaded {$safeBase} ({$sizeLabel}), auto-generated latest.yml, and pointed Auto-Update Feed to {$cur['updateFeedUrl']}!"
+                : "Uploaded {$safeBase} ({$sizeLabel}) for PakFlow Desktop App!",
             'fileName' => $safeBase,
             'fileSize' => $sizeLabel,
             'desktopApp' => $cur,

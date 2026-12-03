@@ -1169,9 +1169,10 @@ async function checkAndApplyHotPatch(dApp) {
     const filesMap = dApp.hotPatchFiles && typeof dApp.hotPatchFiles === 'object' ? dApp.hotPatchFiles : null;
     if (!remotePatchVer || !filesMap || remotePatchVer === runtime.hotPatchVersion) return false;
     const allowedNames = new Set([
-      'projects-ui.js', 'projects-ui.css', 'flow-appearance.css', 'account-display.js',
-      'credit-tracker-main.js', 'credit-tracker-bridge.js', 'mobile-desktop-shim.js',
-      'flow-main.js', 'flow-redirect.js', 'nano-flow-helper.js', 'about-refresh.js', 'error-shield.js',
+      'projects-ui.js', 'projects-ui.css', 'projects-store.js', 'flow-appearance.css', 'account-display.js',
+      'core_module.js', 'content.js', 'credit-tracker-main.js', 'credit-tracker-bridge.js',
+      'mobile-desktop-shim.js', 'flow-main.js', 'flow-redirect.js', 'nano-flow-helper.js',
+      'about-refresh.js', 'error-shield.js',
     ]);
     const dir = hotPatchDir();
     fs.mkdirSync(dir, { recursive: true });
@@ -1201,11 +1202,29 @@ async function checkAndApplyHotPatch(dApp) {
   return false;
 }
 
+function compareSemver(a, b) {
+  const pa = String(a || '0').replace(/^v/i, '').split('.').map((x) => parseInt(x, 10) || 0);
+  const pb = String(b || '0').replace(/^v/i, '').split('.').map((x) => parseInt(x, 10) || 0);
+  const len = Math.max(pa.length, pb.length);
+  for (let i = 0; i < len; i++) {
+    const diff = (pa[i] || 0) - (pb[i] || 0);
+    if (diff !== 0) return diff;
+  }
+  return 0;
+}
+
+function resolveDesktopFeedUrl(dApp) {
+  const raw = dApp && dApp.updateFeedUrl ? String(dApp.updateFeedUrl).trim() : '';
+  if (raw && /^https?:\/\//i.test(raw)) return raw;
+  return `${API_BASE}/downloads/desktop/`;
+}
+
 // ── Zero-Uninstall Delta Auto-Updater (`electron-updater`) + User Auto-Update Toggle ──
 async function initAutoUpdater() {
   if (!autoUpdater || !app.isPackaged) return;
   autoUpdater.autoDownload = runtime.autoUpdate !== false;
   autoUpdater.autoInstallOnAppQuit = true;
+  autoUpdater.allowDowngrade = false;
 
   autoUpdater.on('checking-for-update', () => {
     runtime.updateState = { status: 'checking', version: '', percent: 0, forceUpdate: false, message: 'Checking for updates...' };
@@ -1256,16 +1275,29 @@ async function initAutoUpdater() {
     try {
       autoUpdater.autoDownload = runtime.autoUpdate !== false;
       const cfg = await apiFetch('/api/desktop/config');
+      let dApp = null;
       if (cfg.ok && cfg.data?.desktopApp) {
-        const dApp = cfg.data.desktopApp;
+        dApp = cfg.data.desktopApp;
         runtime.updateState.forceUpdate = Boolean(dApp.forceUpdate);
         await checkAndApplyHotPatch(dApp);
-        if (dApp.updateFeedUrl && /^https?:\/\//i.test(String(dApp.updateFeedUrl))) {
-          autoUpdater.setFeedURL({ provider: 'generic', url: String(dApp.updateFeedUrl) });
-        }
+        autoUpdater.setFeedURL({ provider: 'generic', url: resolveDesktopFeedUrl(dApp) });
       }
       if (runtime.autoUpdate !== false || runtime.updateState.forceUpdate) {
-        await autoUpdater.checkForUpdates().catch(() => {});
+        const res = await autoUpdater.checkForUpdates().catch(() => null);
+        // Fallback: if server config reports a newer version than APP_VERSION even when latest.yml failed
+        const cfgVer = String(dApp?.version || '').trim().replace(/^v/i, '');
+        if ((!res || !res.updateInfo || compareSemver(res.updateInfo.version, APP_VERSION) <= 0)
+            && cfgVer && compareSemver(cfgVer, APP_VERSION) > 0) {
+          runtime.updateState = {
+            status: 'available',
+            version: cfgVer,
+            percent: 0,
+            forceUpdate: Boolean(dApp?.forceUpdate),
+            downloadUrl: dApp?.downloadUrl ? (String(dApp.downloadUrl).startsWith('http') ? String(dApp.downloadUrl) : `${API_BASE}${dApp.downloadUrl}`) : `${API_BASE}/downloads/desktop`,
+            message: `New version v${cfgVer} is available! Click Download Update to install.`,
+          };
+          sendToUi('pakflow:update-state', runtime.updateState);
+        }
       }
     } catch (_) {}
   };
@@ -1511,13 +1543,12 @@ ipcMain.handle('pakflow:check-update-now', async () => {
       return { ok: true, status: 'up-to-date', version: APP_VERSION, message: `Running v${APP_VERSION}` };
     }
     autoUpdater.autoDownload = runtime.autoUpdate !== false;
-    const feedUrl = (cfg.ok && cfg.data?.desktopApp?.updateFeedUrl && /^https?:\/\//i.test(String(cfg.data.desktopApp.updateFeedUrl)))
-      ? String(cfg.data.desktopApp.updateFeedUrl)
-      : 'https://github.com/pakrizwan69/flow/releases/latest/download/';
+    const dApp = cfg.ok && cfg.data?.desktopApp ? cfg.data.desktopApp : null;
+    const feedUrl = resolveDesktopFeedUrl(dApp);
     autoUpdater.setFeedURL({ provider: 'generic', url: feedUrl });
-    const res = await autoUpdater.checkForUpdates();
-    const remoteVer = String(res?.updateInfo?.version || APP_VERSION);
-    if (remoteVer && remoteVer !== APP_VERSION) {
+    const res = await autoUpdater.checkForUpdates().catch((e) => ({ __err: e }));
+    const remoteVer = String(res?.updateInfo?.version || '').trim();
+    if (remoteVer && compareSemver(remoteVer, APP_VERSION) > 0) {
       return {
         ok: true,
         status: 'available',
@@ -1526,6 +1557,25 @@ ipcMain.handle('pakflow:check-update-now', async () => {
           ? `Downloading update v${remoteVer}...`
           : `New version v${remoteVer} available!`,
       };
+    }
+    const cfgVer = String(dApp?.version || '').trim().replace(/^v/i, '');
+    if (cfgVer && compareSemver(cfgVer, APP_VERSION) > 0) {
+      const dlUrl = dApp?.downloadUrl
+        ? (String(dApp.downloadUrl).startsWith('http') ? String(dApp.downloadUrl) : `${API_BASE}${dApp.downloadUrl}`)
+        : `${API_BASE}/downloads/desktop`;
+      runtime.updateState = {
+        status: 'available',
+        version: cfgVer,
+        percent: 0,
+        forceUpdate: Boolean(dApp?.forceUpdate),
+        downloadUrl: dlUrl,
+        message: `New version v${cfgVer} is available!`,
+      };
+      sendToUi('pakflow:update-state', runtime.updateState);
+      return { ok: true, status: 'available', version: cfgVer, downloadUrl: dlUrl, message: `New version v${cfgVer} available!` };
+    }
+    if (res && res.__err) {
+      throw res.__err;
     }
     return { ok: true, status: 'up-to-date', version: APP_VERSION, message: `You are on the latest version (v${APP_VERSION})` };
   } catch (err) {
