@@ -1,6 +1,6 @@
 {
   "name": "pakflow-desktop",
-  "version": "1.0.13",
+  "version": "1.0.14",
   "description": "PakFlow — Official High-Speed Desktop Studio for Google Flow AI",
   "author": "Flow by Pak",
   "main": "main.js",
@@ -50,14 +50,14 @@
       "artifactName": "PakFlow-Setup-${version}.${ext}"
     },
     "nsis": {
-      "oneClick": false,
+      "oneClick": true,
       "perMachine": false,
-      "allowToChangeInstallationDirectory": true,
       "deleteAppDataOnUninstall": false,
       "differentialPackage": true,
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
-      "shortcutName": "PakFlow"
+      "shortcutName": "PakFlow",
+      "runAfterFinish": true
     },
     "mac": {
       "target": ["dmg", "zip"],

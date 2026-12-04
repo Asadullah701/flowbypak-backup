@@ -1,6 +1,6 @@
 <?php
 declare(strict_types=1);
-$__pfUpdated = 'November 25, 2026';
+$__pfUpdated = 'December 4, 2026';
 ?><!DOCTYPE html>
 <html lang="en">
 <head>
@@ -258,52 +258,75 @@ $__pfUpdated = 'November 25, 2026';
 
     <div class="policy-card">
       <section>
-        <h2>1. Overview &amp; Single Purpose</h2>
+        <h2>1. Scope, Operator &amp; Single Purpose</h2>
         <p>
-          PakFlow ("we", "our", or "us") provides a subscription web portal (<code>flowbypak.com</code>) and companion Chrome Extension ("PakFlow") with a single purpose: synchronizing authorized studio workspace sessions, credit balances, and user-created video project links between the PakFlow Portal and Google Flow Studio (<code>flow.google.com</code> / <code>labs.google</code>).
+          This Privacy Policy explains how <strong>PakFlow</strong> ("we", "our", or "us"), operated by <strong>Flow by Pak</strong> at <code>https://flowbypak.com</code>, collects, uses, handles, stores, and shares user data across the <strong>PakFlow Chrome Extension</strong>, the <strong>PakFlow Desktop &amp; Android Apps</strong>, and the <strong>PakFlow Web Portal</strong>. The Chrome Extension has a single purpose: synchronizing authorized AI creative studio workspace sessions, account credit balances, and user-saved project links between the PakFlow Portal (<code>flowbypak.com</code>) and Google Flow Studio (<code>flow.google.com</code> / <code>labs.google</code>).
         </p>
       </section>
 
       <section>
-        <h2>2. Information We Collect &amp; Process</h2>
+        <h2>2. User Data We Collect</h2>
+        <p>We collect only the minimum data strictly required to provide your PakFlow subscription and workspace synchronization:</p>
         <ul>
-          <li><strong>Account &amp; Subscription Identifiers:</strong> When you sign in on the PakFlow web portal, we process your registered email address, account plan tier, credit balance, and a pseudonymous device session identifier solely to authenticate your active subscription and enforce plan device limits.</li>
-          <li><strong>Studio Workspace Session State:</strong> The Chrome Extension synchronizes temporary, in-memory session rules required to access your assigned AI video studio workspace on supported studio domains.</li>
-          <li><strong>Saved Video Project Metadata:</strong> When you generate a video inside the studio, PakFlow stores the project URL, title, and thumbnail reference in your personal Project Vault so you can reopen your projects across sessions.</li>
+          <li><strong>Account &amp; Authentication Information:</strong> Your registered email address, display name, subscription plan tier, account status, and bearer authentication token (JWT) created when you sign in to <code>flowbypak.com</code> or the PakFlow Extension.</li>
+          <li><strong>Device &amp; License Identifiers:</strong> A pseudonymous, randomly generated device identifier (<code>deviceId</code>) and your connection IP address, used solely to enforce single-device/plan concurrency limits and detect unauthorized account sharing.</li>
+          <li><strong>Workspace Session &amp; Cookie State:</strong> Authorized workspace session tokens and cookies fetched from PakFlow servers and applied strictly to <code>flow.google.com</code>, <code>labs.google</code>, and <code>aisandbox-pa.googleapis.com</code> so you can open and switch between assigned Google Flow and Nano Banana Pro servers.</li>
+          <li><strong>User-Created Project Metadata:</strong> When you generate media inside Google Flow Studio, the extension captures the project URL, project title, media type, and thumbnail link of your creations so you can view and reopen them from your personal <em>My Projects</em> drawer across sessions.</li>
+          <li><strong>Usage &amp; AI Credit Telemetry:</strong> Credit deduction counters (per video/image generation), active slot selection, and extension/app version strings used to keep your remaining credit balance accurate and deliver compatibility updates.</li>
         </ul>
       </section>
 
       <section>
-        <h2>3. How Chrome Extension Permissions Are Used</h2>
+        <h2>3. How We Use &amp; Handle User Data</h2>
+        <p>Every category of collected user data is processed strictly for core product functionality:</p>
         <ul>
-          <li><code>cookies</code> &amp; <code>declarativeNetRequestWithHostAccess</code>: Used strictly on PakFlow and Google Flow studio domains to attach authorized workspace session headers in memory without persisting raw credentials on disk.</li>
-          <li><code>storage</code> &amp; <code>alarms</code>: Used locally in your browser to cache extension UI state, active plan status, project vault entries, and periodic session health checks.</li>
-          <li><code>tabs</code>, <code>scripting</code>, &amp; <code>browsingData</code>: Used only on supported PakFlow and Google Flow studio tabs to launch the studio, render the workspace project drawer/credits badge, and clear stale studio cache when switching slots.</li>
-          <li><code>management</code>: Used solely upon installation/startup to detect and disable duplicate legacy unpacked developer-mode copies of PakFlow so two copies do not conflict.</li>
+          <li><strong>Authentication &amp; Access Control:</strong> Verifying your active subscription, enforcing plan device limits, and automatically signing out older sessions when you log in on a new device.</li>
+          <li><strong>Studio Session Synchronization:</strong> Injecting and refreshing authorized Google Flow / Nano Banana Pro workspace cookies and network headers so your studio tabs stay connected without manual configuration.</li>
+          <li><strong>Project Vault &amp; Credit Tracking:</strong> Saving your personal project links in your PakFlow account and updating your live AI credit balance after each generation.</li>
+          <li><strong>Abuse Prevention &amp; Reliability:</strong> Detecting automated credential scraping, expired sessions, or broken slots so we can maintain service uptime for all subscribers.</li>
         </ul>
       </section>
 
       <section>
-        <h2>4. What We Never Collect or Share</h2>
+        <h2>4. Data Storage, Security &amp; Retention</h2>
         <ul>
-          <li>We <strong>do not</strong> read, log, or transmit your browsing activity on any third-party websites outside PakFlow and supported Google Flow studio endpoints.</li>
-          <li>We <strong>do not</strong> sell, rent, or trade personal information to third parties, data brokers, or advertisers.</li>
-          <li>We <strong>do not</strong> use your data for personalized advertisements, creditworthiness checks, or unrelated analytics.</li>
+          <li><strong>Local Browser Storage:</strong> Authentication tokens, active slot preferences, cached UI status, and local project drawer entries are stored locally inside Chrome's sandboxed <code>chrome.storage.local</code> (and OS-encrypted local vault in the Desktop App). Workspace session cookies are applied strictly to supported studio domains and cleared immediately upon sign-out.</li>
+          <li><strong>Server-Side Storage:</strong> Your PakFlow account profile, subscription dates, credit balance, active device session ID, and synced Project Vault metadata are stored in our secured MySQL database hosted for <code>flowbypak.com</code>.</li>
+          <li><strong>Encryption in Transit:</strong> All network communication between the PakFlow Chrome Extension, apps, and our servers is encrypted using HTTPS (TLS 1.2/1.3). Sensitive session payloads are additionally encrypted end-to-end using AES-256-GCM.</li>
+          <li><strong>Retention Period:</strong> Account and Project Vault data are retained only while your PakFlow account remains active. Ephemeral session telemetry and IP activity logs are automatically purged on a rolling 48-hour to 14-day schedule. When you sign out or uninstall the extension, all local browser storage and injected studio cookies are removed.</li>
         </ul>
       </section>
 
       <section>
-        <h2>5. Data Security, Retention &amp; Deletion</h2>
-        <p>
-          All communication between the PakFlow Chrome Extension and our servers is encrypted over HTTPS (TLS). Account and Project Vault records are retained only while your account remains active. You may delete individual saved projects directly inside the extension UI at any time, or request complete account deletion by contacting support.
+        <h2>5. Data Sharing &amp; All Parties User Data Is Shared With</h2>
+        <p>We strictly limit data transfers to the following specific parties required to deliver the service:</p>
+        <ul>
+          <li><strong>PakFlow Servers (<code>flowbypak.com</code> — First-Party Service Provider):</strong> Receives your authentication token, pseudonymous device ID, extension version, credit deduction events, and saved Project Vault metadata to operate your subscription and sync your projects.</li>
+          <li><strong>Google LLC (<code>flow.google.com</code>, <code>labs.google</code>, <code>aisandbox-pa.googleapis.com</code>):</strong> Receives workspace session cookies and standard HTTPS requests directly from your browser when you open and generate media inside Google Flow Studio.</li>
+          <li><strong>Infrastructure &amp; Hosting Providers:</strong> Our first-party web and database servers are hosted on managed cloud infrastructure (Hostinger VPS / Cloudflare DNS) under strict data-processing and confidentiality controls solely to serve <code>flowbypak.com</code>.</li>
+        </ul>
+        <p style="margin-top:10px;">
+          <strong>No Other Parties:</strong> We <strong>do not</strong> sell, rent, lease, or share your personal data, browsing history, or authentication data with any advertisers, data brokers, marketing networks, credit agencies, or unrelated third parties. We <strong>never</strong> monitor or collect browsing history on websites outside <code>flowbypak.com</code> and supported Google Flow studio domains.
         </p>
       </section>
 
       <section>
-        <h2>6. Contact Us</h2>
+        <h2>6. Chrome Extension Permissions Explained</h2>
+        <ul>
+          <li><code>cookies</code> &amp; <code>declarativeNetRequestWithHostAccess</code>: Used strictly on <code>flowbypak.com</code> and Google Flow studio domains (<code>flow.google.com</code>, <code>labs.google</code>, <code>aisandbox-pa.googleapis.com</code>) to attach and refresh authorized workspace session headers.</li>
+          <li><code>storage</code> &amp; <code>alarms</code>: Used locally in Chrome to store your PakFlow login state, active server selection, Project Vault cache, and periodic background session health checks.</li>
+          <li><code>tabs</code>, <code>scripting</code>, &amp; <code>browsingData</code>: Used only on PakFlow and Google Flow studio tabs to launch the studio, render your <em>My Projects</em> drawer and credit counter, and clear stale studio cache when switching workspace servers.</li>
+        </ul>
+      </section>
+
+      <section>
+        <h2>7. Your Privacy Rights, Opt-Out &amp; Contact Us</h2>
         <p>
-          If you have any questions about this Privacy Policy, data access, or account deletion requests, please contact us at:
-          <a href="mailto:support@flowbypak.com">support@flowbypak.com</a>.
+          You have full control over your data at any time: you may sign out inside the extension popup to immediately revoke your local session and clear studio cookies, delete any saved project from the <em>My Projects</em> drawer, uninstall the Chrome Extension at any time via <code>chrome://extensions</code>, or request complete access, export, or permanent deletion of your PakFlow account and server-side data (completed within 7 business days).
+        </p>
+        <p style="margin-top:8px;">
+          For privacy questions, data access, or account deletion requests, contact us at:
+          <a href="mailto:support@flowbypak.com">support@flowbypak.com</a> or <a href="mailto:flowbypak.site@gmail.com">flowbypak.site@gmail.com</a>.
         </p>
       </section>
     </div>

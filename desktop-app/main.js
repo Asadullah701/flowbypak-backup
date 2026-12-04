@@ -29,7 +29,7 @@ const APP_VERSION = app.getVersion() || '1.0.0';
 const IS_DEV = process.argv.includes('--pakflow-dev') || !app.isPackaged;
 const TOPBAR_HEIGHT = 56;
 const FLOW_HOME_URL = 'https://flow.google.com/';
-const NANO_HOME_URL = 'https://labs.google/fx/tools/flow';
+const NANO_HOME_URL = 'https://flow.google.com/';
 
 // Block remote debugging flags in production builds
 if (!IS_DEV) {
@@ -152,6 +152,7 @@ function saveVaultState() {
     const payload = JSON.stringify({
       token: runtime.token || null,
       email: runtime.user?.email || null,
+      user: runtime.user || null,
       proxy: runtime.proxy,
       activeSlot: runtime.activeSlot,
       activeMode: runtime.activeMode,
@@ -189,10 +190,15 @@ function loadVaultState() {
       if (typeof parsed.token === 'string' && parsed.token.trim()) {
         runtime.token = parsed.token.trim();
       }
+      if (parsed.user && typeof parsed.user === 'object' && parsed.user.email) {
+        runtime.user = parsed.user;
+      } else if (typeof parsed.email === 'string' && parsed.email.trim()) {
+        runtime.user = { email: parsed.email.trim(), plan: 'pro', credits: 0, daysRemaining: 1 };
+      }
       if (parsed.proxy && typeof parsed.proxy === 'object') {
         runtime.proxy = Object.assign({}, runtime.proxy, parsed.proxy);
       }
-      if (Number(parsed.activeSlot) >= 1 && Number(parsed.activeSlot) <= 15) {
+      if (Number(parsed.activeSlot) >= 1 && Number(parsed.activeSlot) <= 250) {
         runtime.activeSlot = Number(parsed.activeSlot);
       }
       if (parsed.activeMode === 'nano_banana' || parsed.activeMode === 'google_flow') {
@@ -1106,15 +1112,20 @@ function startBackgroundLoops() {
     if (!runtime.token) return;
     try {
       const res = await apiFetch('/api/auth/me');
-      if (res.status === 401 || res.data?.forceLogout) {
+      if (res.status === 401 || res.data?.forceLogout || res.data?.loggedOutOtherDevice) {
         await handleForcedLogout(formatLogoutReason(res.data, 'Session ended. Please sign in again.'));
         return;
       }
       if (res.ok && res.data?.user) {
         runtime.user = res.data.user;
+        if (typeof res.data.token === 'string' && res.data.token.trim() && res.data.token.trim() !== runtime.token) {
+          runtime.token = res.data.token.trim();
+          saveVaultState();
+        }
         sendUserMaskToFlow();
         sendToUi('pakflow:state-sync', getPublicUiState());
-        if (String(runtime.user.status || '').toLowerCase() === 'suspended' || Number(runtime.user.daysRemaining ?? 1) <= 0) {
+        const stLower = String(runtime.user.status || '').toLowerCase();
+        if (stLower === 'suspended' || stLower === 'expired' || runtime.user.planActive === false) {
           await handleForcedLogout('Your plan has expired or been suspended. Please contact support.');
         }
       }
@@ -1459,22 +1470,35 @@ ipcMain.handle('pakflow:bootstrap', async () => {
       const me = await apiFetch('/api/auth/me');
       if (me.ok && me.data?.user) {
         runtime.user = me.data.user;
+        if (typeof me.data.token === 'string' && me.data.token.trim()) {
+          runtime.token = me.data.token.trim();
+        }
+        saveVaultState();
+        const bootMode = runtime.activeMode === 'nano_banana' ? 'nano_banana' : 'google_flow';
         await Promise.all([
-          fetchSlotsList('google_flow').catch(() => {}),
+          fetchSlotsList(bootMode).catch(() => {}),
           fetchAdminProxies(),
           pullCloudProjectsFromServer(),
         ]);
-        const defaultSlot = Number(runtime.assignedServer?.defaultSlot || runtime.activeSlot || 1);
+        const firstActiveBoot = runtime.slots.find((s) => s && s.isActive && s.hasCookies);
+        const defaultSlot = bootMode === 'nano_banana'
+          ? Number(firstActiveBoot?.slotNumber || runtime.activeSlot || 11)
+          : Number(runtime.assignedServer?.defaultSlot || runtime.activeSlot || firstActiveBoot?.slotNumber || 1);
         startBackgroundLoops();
         launchSlot(defaultSlot).catch((err) => {
           sendToUi('pakflow:toast', { text: err.message || 'Could not launch Flow slot', type: 'error' });
         });
-      } else if (me.status === 401) {
+      } else if (me.status === 401 || me.data?.forceLogout || me.data?.loggedOutOtherDevice) {
         runtime.token = null;
         runtime.user = null;
         saveVaultState();
+      } else if (runtime.user) {
+        // Transient network / 5xx error: keep user signed in persistently and retry in background!
+        startBackgroundLoops();
       }
-    } catch (_) {}
+    } catch (_) {
+      if (runtime.user) startBackgroundLoops();
+    }
   }
   return getPublicUiState();
 });
@@ -1532,10 +1556,14 @@ ipcMain.handle('pakflow:logout', async () => {
 ipcMain.handle('pakflow:switch-slot', async (_e, { slotNumber, mode }) => {
   try {
     const nextMode = mode || resolveSlotMode(Number(slotNumber));
-    if (nextMode !== runtime.activeMode) {
+    if (nextMode !== runtime.activeMode || !runtime.slots.length) {
       await fetchSlotsList(nextMode);
     }
-    const targetNum = Number(slotNumber) || (nextMode === 'nano_banana' ? 11 : Number(runtime.assignedServer?.defaultSlot || 1));
+    const firstActiveInMode = runtime.slots.find((s) => s && s.isActive && s.hasCookies);
+    const targetNum = Number(slotNumber)
+      || (nextMode === 'nano_banana'
+        ? Number(firstActiveInMode?.slotNumber || runtime.slots[0]?.slotNumber || 11)
+        : Number(runtime.assignedServer?.defaultSlot || firstActiveInMode?.slotNumber || 1));
     await launchSlot(targetNum, { forceRefetch: true });
     return { ok: true, state: getPublicUiState() };
   } catch (err) {
