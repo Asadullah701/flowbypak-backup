@@ -22,7 +22,7 @@ function showToast(text, type = 'info') {
 function renderState(st) {
   if (!st) return;
   appState = st;
-  if ($('appVerTag') && st.appVersion) $('appVerTag').textContent = 'v' + st.appVersion;
+  if ($('appVerTag') && st.appVersion) $('appVerTag').textContent = 'v' + formatVerDisplay(st.appVersion);
   renderVerBadge(st.updateState, st.appVersion);
 
   if (!st.authenticated) {
@@ -163,26 +163,32 @@ function renderUpdateModalContent(upd) {
   }
 }
 
+function formatVerDisplay(v) {
+  const raw = String(v || '').trim().replace(/^v/i, '');
+  return raw.replace(/^(\d+\.\d+)\.0$/, '$1');
+}
+
 function renderVerBadge(upd, appVer) {
   const verBtn = $('verCheckBtn');
   const loginTag = $('appVerTag');
-  const curVer = appVer || appState?.appVersion || '1.0.0';
+  const curVer = formatVerDisplay(appVer || appState?.appVersion || '2.0');
   const st = upd || { status: 'idle' };
+  const updVer = formatVerDisplay(st.version || '');
 
   if (verBtn) {
     verBtn.classList.remove('ver-update-launched', 'ver-update-downloading', 'ver-update-ready');
-    if (st.status === 'downloaded' && st.version) {
-      verBtn.textContent = `🚀 v${st.version} Ready · Restart`;
-      verBtn.title = `Update v${st.version} is downloaded — click to restart & apply now`;
+    if (st.status === 'downloaded' && updVer) {
+      verBtn.textContent = `🚀 v${updVer} Ready · Restart`;
+      verBtn.title = `Update v${updVer} is downloaded — click to restart & apply now`;
       verBtn.classList.add('ver-update-ready');
-    } else if (st.status === 'downloading' && st.version) {
+    } else if (st.status === 'downloading' && updVer) {
       const pct = Math.max(0, Math.min(100, Number(st.percent || 0)));
-      verBtn.textContent = `⬇ Updating v${st.version} · ${pct}%`;
-      verBtn.title = `Silently auto-downloading v${st.version} (${pct}%) — click for details`;
+      verBtn.textContent = `⬇ Updating v${updVer} · ${pct}%`;
+      verBtn.title = `Silently auto-downloading v${updVer} (${pct}%) — click for details`;
       verBtn.classList.add('ver-update-downloading');
-    } else if (st.status === 'available' && st.version) {
-      verBtn.textContent = `✨ v${st.version} · Update`;
-      verBtn.title = `New version v${st.version} launched! Click to update now`;
+    } else if (st.status === 'available' && updVer) {
+      verBtn.textContent = `✨ v${updVer} · Update`;
+      verBtn.title = `New version v${updVer} launched! Click to update now`;
       verBtn.classList.add('ver-update-launched');
     } else if (st.status === 'checking') {
       verBtn.textContent = `⟳ v${curVer} · Checking...`;
@@ -194,14 +200,14 @@ function renderVerBadge(upd, appVer) {
   }
 
   if (loginTag) {
-    if ((st.status === 'available' || st.status === 'downloaded') && st.version) {
-      loginTag.textContent = `v${curVer} · ✨ v${st.version} Launched!`;
+    if ((st.status === 'available' || st.status === 'downloaded') && updVer) {
+      loginTag.textContent = `v${curVer} · ✨ v${updVer} Launched!`;
       loginTag.style.color = '#fbbf24';
       loginTag.style.fontWeight = '800';
       loginTag.style.cursor = 'pointer';
       loginTag.onclick = () => openUpdateModal();
-    } else if (st.status === 'downloading' && st.version) {
-      loginTag.textContent = `v${curVer} · Updating v${st.version} (${st.percent || 0}%)`;
+    } else if (st.status === 'downloading' && updVer) {
+      loginTag.textContent = `v${curVer} · Updating v${updVer} (${st.percent || 0}%)`;
       loginTag.style.color = '#a78bfa';
       loginTag.style.fontWeight = '700';
       loginTag.style.cursor = 'pointer';

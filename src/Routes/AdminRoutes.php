@@ -1771,8 +1771,9 @@ final class AdminRoutes
                 $topDeskVer = $pkgVer;
             }
         }
-        if ($topDeskVer !== '' && ($curDeskVer === '' || version_compare($topDeskVer, $curDeskVer, '>'))) {
-            $deskResolved['version'] = $topDeskVer;
+        $displayTopDeskVer = preg_replace('/^(\d+\.\d+)\.0$/', '$1', $topDeskVer);
+        if ($topDeskVer !== '' && ($curDeskVer === '' || version_compare($topDeskVer, $curDeskVer, '>') || $curDeskVer === $topDeskVer)) {
+            $deskResolved['version'] = $displayTopDeskVer;
             $deskResolved['fileName'] = 'PakFlow-Setup-' . $topDeskVer . '.exe';
             if (!empty($defDesk['downloadUrl'])) {
                 $deskResolved['downloadUrl'] = preg_replace('/PakFlow-Setup-[0-9.]+\\.exe/i', 'PakFlow-Setup-' . $topDeskVer . '.exe', (string)$defDesk['downloadUrl']);
