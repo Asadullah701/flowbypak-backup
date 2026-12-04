@@ -432,10 +432,20 @@ final class AdminRoutes
             header('Cache-Control: no-store, no-cache, must-revalidate');
             $settings = Db::readSettings();
             $defaults = Db::defaultSettings();
+            $defDesk = is_array($defaults['desktopApp'] ?? null) ? $defaults['desktopApp'] : [];
             $dApp = array_merge(
-                $defaults['desktopApp'] ?? [],
+                $defDesk,
                 is_array($settings['desktopApp'] ?? null) ? $settings['desktopApp'] : []
             );
+            $curDeskVer = ltrim(trim((string)($dApp['version'] ?? '')), 'vV');
+            $defDeskVer = ltrim(trim((string)($defDesk['version'] ?? '')), 'vV');
+            if ($defDeskVer !== '' && ($curDeskVer === '' || version_compare($defDeskVer, $curDeskVer, '>'))) {
+                $dApp['version'] = $defDeskVer;
+                if (!empty($defDesk['downloadUrl'])) $dApp['downloadUrl'] = $defDesk['downloadUrl'];
+                if (!empty($defDesk['updateFeedUrl'])) $dApp['updateFeedUrl'] = $defDesk['updateFeedUrl'];
+                if (!empty($defDesk['fileName'])) $dApp['fileName'] = $defDesk['fileName'];
+                if (!empty($defDesk['releaseNotes'])) $dApp['releaseNotes'] = $defDesk['releaseNotes'];
+            }
             // Never expose raw proxy credentials on public unauthenticated config
             unset($dApp['proxies']);
             Http::json([
@@ -1700,23 +1710,55 @@ final class AdminRoutes
         $settings = Db::readSettings();
         $defaults = Db::defaultSettings();
         $rev = Db::getDbRevision();
+        $defMob = is_array($defaults['mobileApp'] ?? null) ? $defaults['mobileApp'] : ['enabled' => true, 'version' => '3.0', 'forceUpdate' => false, 'releaseNotes' => '', 'downloadUrl' => '/downloads/mobile-app'];
         $mobResolved = array_merge(
-            $defaults['mobileApp'] ?? ['enabled' => false, 'version' => '2.7', 'forceUpdate' => false, 'releaseNotes' => '', 'downloadUrl' => ''],
+            $defMob,
             is_array($settings['mobileApp'] ?? null) ? $settings['mobileApp'] : []
         );
-        if (!empty($mobResolved['enabled']) && trim((string)($mobResolved['downloadUrl'] ?? '')) === '') {
-            $rootDirMob = dirname(__DIR__, 2);
-            $hasApkAny = (is_dir(Db::dataDir() . DIRECTORY_SEPARATOR . 'mobile_app') && !empty(glob(Db::dataDir() . DIRECTORY_SEPARATOR . 'mobile_app' . DIRECTORY_SEPARATOR . '*.apk')))
-                || !empty(glob($rootDirMob . DIRECTORY_SEPARATOR . 'public' . DIRECTORY_SEPARATOR . 'downloads' . DIRECTORY_SEPARATOR . '*.apk'))
-                || !empty(glob($rootDirMob . DIRECTORY_SEPARATOR . 'dist' . DIRECTORY_SEPARATOR . 'downloads' . DIRECTORY_SEPARATOR . '*.apk'));
-            if ($hasApkAny) {
-                $mobResolved['downloadUrl'] = '/downloads/mobile-app';
+        $rootDirMob = dirname(__DIR__, 2);
+        $apkCandidates = array_merge(
+            is_dir(Db::dataDir() . DIRECTORY_SEPARATOR . 'mobile_app') ? (glob(Db::dataDir() . DIRECTORY_SEPARATOR . 'mobile_app' . DIRECTORY_SEPARATOR . '*.apk') ?: []) : [],
+            glob($rootDirMob . DIRECTORY_SEPARATOR . 'public' . DIRECTORY_SEPARATOR . 'downloads' . DIRECTORY_SEPARATOR . '*.apk') ?: [],
+            glob($rootDirMob . DIRECTORY_SEPARATOR . 'dist' . DIRECTORY_SEPARATOR . 'downloads' . DIRECTORY_SEPARATOR . '*.apk') ?: []
+        );
+        $bestDiskApkVer = '';
+        $bestDiskApkName = '';
+        foreach ($apkCandidates as $apkPath) {
+            if (preg_match('/_v(\d+(?:\.\d+)*)\.apk$/i', basename($apkPath), $mm)) {
+                if ($bestDiskApkVer === '' || version_compare($mm[1], $bestDiskApkVer, '>')) {
+                    $bestDiskApkVer = $mm[1];
+                    $bestDiskApkName = basename($apkPath);
+                }
             }
         }
+        $curMobVer = ltrim(trim((string)($mobResolved['version'] ?? '')), 'vV');
+        $defMobVer = ltrim(trim((string)($defMob['version'] ?? '')), 'vV');
+        $topMobVer = ($bestDiskApkVer !== '' && ($defMobVer === '' || version_compare($bestDiskApkVer, $defMobVer, '>='))) ? $bestDiskApkVer : $defMobVer;
+        if ($topMobVer !== '' && ($curMobVer === '' || version_compare($topMobVer, $curMobVer, '>'))) {
+            $mobResolved['version'] = $topMobVer;
+            if ($bestDiskApkName !== '') $mobResolved['fileName'] = $bestDiskApkName;
+            if (!empty($defMob['releaseNotes'])) $mobResolved['releaseNotes'] = $defMob['releaseNotes'];
+            $mobResolved['downloadUrl'] = '/downloads/mobile-app';
+            $mobResolved['enabled'] = true;
+        } elseif (!empty($mobResolved['enabled']) && trim((string)($mobResolved['downloadUrl'] ?? '')) === '' && !empty($apkCandidates)) {
+            $mobResolved['downloadUrl'] = '/downloads/mobile-app';
+        }
+
+        $defDesk = is_array($defaults['desktopApp'] ?? null) ? $defaults['desktopApp'] : ['enabled' => true, 'version' => '1.0.15', 'downloadUrl' => '/downloads/desktop'];
         $deskResolved = array_merge(
-            $defaults['desktopApp'] ?? ['enabled' => false, 'version' => '1.0.0', 'downloadUrl' => '/downloads/desktop'],
+            $defDesk,
             is_array($settings['desktopApp'] ?? null) ? $settings['desktopApp'] : []
         );
+        $curDeskVer = ltrim(trim((string)($deskResolved['version'] ?? '')), 'vV');
+        $defDeskVer = ltrim(trim((string)($defDesk['version'] ?? '')), 'vV');
+        if ($defDeskVer !== '' && ($curDeskVer === '' || version_compare($defDeskVer, $curDeskVer, '>'))) {
+            $deskResolved['version'] = $defDeskVer;
+            if (!empty($defDesk['downloadUrl'])) $deskResolved['downloadUrl'] = $defDesk['downloadUrl'];
+            if (!empty($defDesk['updateFeedUrl'])) $deskResolved['updateFeedUrl'] = $defDesk['updateFeedUrl'];
+            if (!empty($defDesk['fileName'])) $deskResolved['fileName'] = $defDesk['fileName'];
+            if (!empty($defDesk['releaseNotes'])) $deskResolved['releaseNotes'] = $defDesk['releaseNotes'];
+            $deskResolved['enabled'] = true;
+        }
         unset($deskResolved['proxies']);
         if (!empty($deskResolved['enabled']) && trim((string)($deskResolved['downloadUrl'] ?? '')) === '') {
             $deskResolved['downloadUrl'] = '/downloads/desktop';

@@ -165,10 +165,14 @@ if (($method === 'GET' || $method === 'HEAD') && str_starts_with($reqPath, '/dow
         // Fallback: redirect /downloads/desktop (or latest.yml/.blockmap) to configured GitHub Releases URL so it never 404s
         try {
             $dSettings = \App\Db::readSettings();
+            $dDef = \App\Db::defaultSettings()['desktopApp'] ?? [];
             $dCfg = is_array($dSettings['desktopApp'] ?? null) ? $dSettings['desktopApp'] : [];
-            $dVer = ltrim(trim((string)($dCfg['version'] ?? '1.0.10')), 'vV') ?: '1.0.10';
-            $feedBase = rtrim(trim((string)($dCfg['updateFeedUrl'] ?? 'https://github.com/pakrizwan69/flow/releases/latest/download')), '/');
-            $cfgDlUrl = trim((string)($dCfg['downloadUrl'] ?? ''));
+            $cfgVer = ltrim(trim((string)($dCfg['version'] ?? '')), 'vV');
+            $defVer = ltrim(trim((string)($dDef['version'] ?? '1.0.15')), 'vV') ?: '1.0.15';
+            $useDef = ($cfgVer === '' || version_compare($defVer, $cfgVer, '>'));
+            $dVer = $useDef ? $defVer : $cfgVer;
+            $feedBase = rtrim(trim((string)(($useDef ? ($dDef['updateFeedUrl'] ?? '') : ($dCfg['updateFeedUrl'] ?? '')) ?: 'https://github.com/pakrizwan69/flow/releases/latest/download')), '/');
+            $cfgDlUrl = trim((string)($useDef ? ($dDef['downloadUrl'] ?? '') : ($dCfg['downloadUrl'] ?? '')));
             if ($subRel === '') {
                 $redirUrl = (preg_match('#^https?://#i', $cfgDlUrl))
                     ? $cfgDlUrl
@@ -203,14 +207,28 @@ if (($method === 'GET' || $method === 'HEAD') && str_starts_with($reqPath, '/dow
             }
         }
         if ($targetApk === null) {
+            $allApks = [];
             foreach ($mobDirs as $mDir) {
                 if (!is_dir($mDir)) continue;
-                $apks = glob($mDir . DIRECTORY_SEPARATOR . '*.apk') ?: [];
-                if (!empty($apks)) {
-                    usort($apks, static fn($a, $b) => ((@filemtime($b) ?: 0) <=> (@filemtime($a) ?: 0)));
-                    $targetApk = $apks[0];
-                    break;
+                foreach (glob($mDir . DIRECTORY_SEPARATOR . '*.apk') ?: [] as $apkPath) {
+                    if (is_file($apkPath) && is_readable($apkPath)) {
+                        $allApks[] = $apkPath;
+                    }
                 }
+            }
+            if (!empty($allApks)) {
+                $extractApkVer = static function (string $p): string {
+                    if (preg_match('/_v(\d+(?:\.\d+)*)\.apk$/i', basename($p), $m)) {
+                        return $m[1];
+                    }
+                    return '0.0';
+                };
+                usort($allApks, static function (string $a, string $b) use ($extractApkVer): int {
+                    $vc = version_compare($extractApkVer($b), $extractApkVer($a));
+                    if ($vc !== 0) return $vc;
+                    return ((@filemtime($b) ?: 0) <=> (@filemtime($a) ?: 0));
+                });
+                $targetApk = $allApks[0];
             }
         }
         if ($targetApk !== null && is_file($targetApk) && is_readable($targetApk)) {

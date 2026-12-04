@@ -14,38 +14,65 @@ try {
     if ($__pfClean !== '' && preg_match('/^\d+(?:\.\d+){0,3}$/', $__pfClean)) {
         $__pfExtVer = $__pfClean;
     }
-    if (is_array($__pfSettings['desktopApp'] ?? null)) {
-        $__d = $__pfSettings['desktopApp'];
-        $__dUrl = trim((string)($__d['downloadUrl'] ?? ''));
-        if (!empty($__d['enabled']) && $__dUrl === '') {
-            $__dUrl = '/downloads/desktop';
-        }
-        $__pfDeskApp = [
-            'enabled' => !empty($__d['enabled']) && $__dUrl !== '',
-            'version' => ltrim(trim((string)($__d['version'] ?? '')), 'vV'),
-            'downloadUrl' => $__dUrl,
-            'fileName' => trim((string)($__d['fileName'] ?? 'PakFlow-Setup.exe')) ?: 'PakFlow-Setup.exe',
-        ];
+    $__pfDefaults = \App\Db::defaultSettings();
+    $__dDef = is_array($__pfDefaults['desktopApp'] ?? null) ? $__pfDefaults['desktopApp'] : [];
+    $__d = array_merge($__dDef, is_array($__pfSettings['desktopApp'] ?? null) ? $__pfSettings['desktopApp'] : []);
+    $__dCurVer = ltrim(trim((string)($__d['version'] ?? '')), 'vV');
+    $__dDefVer = ltrim(trim((string)($__dDef['version'] ?? '')), 'vV');
+    if ($__dDefVer !== '' && ($__dCurVer === '' || version_compare($__dDefVer, $__dCurVer, '>'))) {
+        $__d['version'] = $__dDefVer;
+        if (!empty($__dDef['downloadUrl'])) $__d['downloadUrl'] = $__dDef['downloadUrl'];
+        if (!empty($__dDef['fileName'])) $__d['fileName'] = $__dDef['fileName'];
+        $__d['enabled'] = true;
     }
-    if (is_array($__pfSettings['mobileApp'] ?? null)) {
-        $__m = $__pfSettings['mobileApp'];
-        $__mUrl = trim((string)($__m['downloadUrl'] ?? ''));
-        if (!empty($__m['enabled']) && $__mUrl === '') {
-            $__mDir = \App\Db::dataDir() . DIRECTORY_SEPARATOR . 'mobile_app';
-            $__hasMobApk = (is_dir($__mDir) && !empty(glob($__mDir . DIRECTORY_SEPARATOR . '*.apk')))
-                || !empty(glob($__pfRoot . DIRECTORY_SEPARATOR . 'public' . DIRECTORY_SEPARATOR . 'downloads' . DIRECTORY_SEPARATOR . '*.apk'))
-                || !empty(glob($__pfRoot . DIRECTORY_SEPARATOR . 'dist' . DIRECTORY_SEPARATOR . 'downloads' . DIRECTORY_SEPARATOR . '*.apk'));
-            if ($__hasMobApk) {
-                $__mUrl = '/downloads/mobile-app';
+    $__dUrl = trim((string)($__d['downloadUrl'] ?? ''));
+    if (!empty($__d['enabled']) && $__dUrl === '') {
+        $__dUrl = '/downloads/desktop';
+    }
+    $__pfDeskApp = [
+        'enabled' => !empty($__d['enabled']) && $__dUrl !== '',
+        'version' => ltrim(trim((string)($__d['version'] ?? '')), 'vV'),
+        'downloadUrl' => $__dUrl,
+        'fileName' => trim((string)($__d['fileName'] ?? 'PakFlow-Setup.exe')) ?: 'PakFlow-Setup.exe',
+    ];
+
+    $__mDef = is_array($__pfDefaults['mobileApp'] ?? null) ? $__pfDefaults['mobileApp'] : [];
+    $__m = array_merge($__mDef, is_array($__pfSettings['mobileApp'] ?? null) ? $__pfSettings['mobileApp'] : []);
+    $__mDir = \App\Db::dataDir() . DIRECTORY_SEPARATOR . 'mobile_app';
+    $__mobApks = array_merge(
+        is_dir($__mDir) ? (glob($__mDir . DIRECTORY_SEPARATOR . '*.apk') ?: []) : [],
+        glob($__pfRoot . DIRECTORY_SEPARATOR . 'public' . DIRECTORY_SEPARATOR . 'downloads' . DIRECTORY_SEPARATOR . '*.apk') ?: [],
+        glob($__pfRoot . DIRECTORY_SEPARATOR . 'dist' . DIRECTORY_SEPARATOR . 'downloads' . DIRECTORY_SEPARATOR . '*.apk') ?: []
+    );
+    $__bestApkVer = '';
+    $__bestApkName = '';
+    foreach ($__mobApks as $__ap) {
+        if (preg_match('/_v(\d+(?:\.\d+)*)\.apk$/i', basename($__ap), $__mm)) {
+            if ($__bestApkVer === '' || version_compare($__mm[1], $__bestApkVer, '>')) {
+                $__bestApkVer = $__mm[1];
+                $__bestApkName = basename($__ap);
             }
         }
-        $__pfMobApp = [
-            'enabled' => !empty($__m['enabled']) && $__mUrl !== '',
-            'version' => ltrim(trim((string)($__m['version'] ?? '')), 'vV'),
-            'downloadUrl' => $__mUrl,
-            'fileName' => trim((string)($__m['fileName'] ?? 'PakFlow_Android.apk')) ?: 'PakFlow_Android.apk',
-        ];
     }
+    $__mCurVer = ltrim(trim((string)($__m['version'] ?? '')), 'vV');
+    $__mDefVer = ltrim(trim((string)($__mDef['version'] ?? '')), 'vV');
+    $__mTopVer = ($__bestApkVer !== '' && ($__mDefVer === '' || version_compare($__bestApkVer, $__mDefVer, '>='))) ? $__bestApkVer : $__mDefVer;
+    if ($__mTopVer !== '' && ($__mCurVer === '' || version_compare($__mTopVer, $__mCurVer, '>'))) {
+        $__m['version'] = $__mTopVer;
+        if ($__bestApkName !== '') $__m['fileName'] = $__bestApkName;
+        $__m['downloadUrl'] = '/downloads/mobile-app';
+        $__m['enabled'] = true;
+    }
+    $__mUrl = trim((string)($__m['downloadUrl'] ?? ''));
+    if (!empty($__m['enabled']) && $__mUrl === '' && !empty($__mobApks)) {
+        $__mUrl = '/downloads/mobile-app';
+    }
+    $__pfMobApp = [
+        'enabled' => !empty($__m['enabled']) && $__mUrl !== '',
+        'version' => ltrim(trim((string)($__m['version'] ?? '')), 'vV'),
+        'downloadUrl' => $__mUrl,
+        'fileName' => trim((string)($__m['fileName'] ?? 'PakFlow_Android.apk')) ?: 'PakFlow_Android.apk',
+    ];
 } catch (\Throwable $_) {
     $__pfExtVer = '1.7';
 }
