@@ -1096,8 +1096,29 @@
     const planEl = homeUltraRoot.querySelector('#pakflow-home-pop-plan');
     const manageEl = homeUltraRoot.querySelector('#pakflow-home-manage-link');
 
+    const useGoogleAvatar = document.documentElement?.getAttribute('data-pakflow-avatar-mode') === 'google';
     const renderAvatarInto = (slotEl) => {
       if (!slotEl) return;
+      if (useGoogleAvatar) {
+        if (nativeAv.imgSrc) {
+          slotEl.style.backgroundColor = 'transparent';
+          const curImg = slotEl.querySelector('img');
+          if (!curImg || curImg.dataset.pfRawSrc !== nativeAv.imgSrc) {
+            slotEl.innerHTML = '';
+            const im = document.createElement('img');
+            im.dataset.pfRawSrc = nativeAv.imgSrc;
+            im.src = nativeAv.imgSrc;
+            im.alt = 'Google Account';
+            slotEl.appendChild(im);
+          }
+        } else {
+          slotEl.style.backgroundColor = nativeAv.bgColor || '#8e24aa';
+          if (slotEl.querySelector('img') || slotEl.textContent !== initials) {
+            slotEl.textContent = initials;
+          }
+        }
+        return;
+      }
       const logoUri = (typeof window !== 'undefined' && window.__PAKFLOW_LOGO_URI) ? window.__PAKFLOW_LOGO_URI : '';
       slotEl.style.backgroundColor = '#0b0d14';
       if (logoUri) {
@@ -1208,7 +1229,7 @@
   try {
     if (chrome?.storage?.onChanged) {
       chrome.storage.onChanged.addListener((changes, area) => {
-        if (area === 'local' && (changes.credits || changes.fakeBalance || changes.userEmail || changes.user || changes.userPlan)) {
+        if (area === 'local' && (changes.credits || changes.fakeBalance || changes.userEmail || changes.user || changes.userPlan || changes.pf_profile_avatar_mode || changes.pf_access_policy)) {
           refreshHomeUltraAccountData();
         }
       });

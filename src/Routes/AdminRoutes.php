@@ -1863,6 +1863,10 @@ final class AdminRoutes
         if (!in_array($rawGuard, ['off', 'alert', 'throttle'], true)) {
             $rawGuard = 'alert';
         }
+        $rawAvatarMode = strtolower(trim((string)($body['profileAvatarMode'] ?? ($cur['profileAvatarMode'] ?? 'pakflow'))));
+        if (!in_array($rawAvatarMode, ['pakflow', 'google'], true)) {
+            $rawAvatarMode = 'pakflow';
+        }
         $next = [
             'requirePortalOpen' => array_key_exists('requirePortalOpen', $body) ? (bool)$body['requirePortalOpen'] : (bool)$cur['requirePortalOpen'],
             'blockOnLogout' => array_key_exists('blockOnLogout', $body) ? (bool)$body['blockOnLogout'] : (bool)$cur['blockOnLogout'],
@@ -1890,6 +1894,7 @@ final class AdminRoutes
             'multiSlotScrapeGuard' => $rawGuard,
             'maxSlotsPerHour' => array_key_exists('maxSlotsPerHour', $body) ? max(2, min(Db::MAX_SLOT_NUMBER, (int)$body['maxSlotsPerHour'])) : (int)($cur['maxSlotsPerHour'] ?? 4),
             'maxCookieFetchesPerHour' => array_key_exists('maxCookieFetchesPerHour', $body) ? max(60, min(500, (int)$body['maxCookieFetchesPerHour'])) : (int)($cur['maxCookieFetchesPerHour'] ?? 180),
+            'profileAvatarMode' => $rawAvatarMode,
             'updatedAt' => Db::isoNow(),
         ];
         $settings['accessPolicy'] = $next;

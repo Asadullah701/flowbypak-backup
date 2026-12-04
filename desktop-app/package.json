@@ -1,6 +1,6 @@
 {
   "name": "pakflow-desktop",
-  "version": "1.0.15",
+  "version": "1.0.16",
   "description": "PakFlow — Official High-Speed Desktop Studio for Google Flow AI",
   "author": "Flow by Pak",
   "main": "main.js",
@@ -22,9 +22,6 @@
     "productName": "PakFlow",
     "copyright": "Copyright © 2026 Flow by Pak",
     "asar": true,
-    "asarUnpack": [
-      "flow-mod-ext/**"
-    ],
     "compression": "maximum",
     "directories": {
       "output": "dist",

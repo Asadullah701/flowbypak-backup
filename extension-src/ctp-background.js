@@ -352,6 +352,7 @@ if (chrome.downloads && chrome.downloads.onDeterminingFilename) {
           const rawDl = String(ap.softUpdateBannerUrl || "/downloads/latest").trim() || "/downloads/latest";
           const fullDl = /^https?:\/\//i.test(rawDl) ? rawDl : (baseOrigin + (rawDl.startsWith("/") ? rawDl : ("/" + rawDl)));
           bgStorageSet({
+            pf_profile_avatar_mode: ap.profileAvatarMode === "google" ? "google" : "pakflow",
             pf_soft_update_banner: {
               enabled: Boolean(ap.softUpdateBannerEnabled),
               version: String(ap.softUpdateBannerVersion || "").replace(/^v/i, "").trim(),
@@ -1852,7 +1853,10 @@ if (chrome.downloads && chrome.downloads.onDeterminingFilename) {
               if (!verOk) return;
             }
             if (vd?.accessPolicy && typeof vd.accessPolicy === "object") {
-              bgStorageSet({ pf_access_policy: vd.accessPolicy });
+              bgStorageSet({
+                pf_access_policy: vd.accessPolicy,
+                pf_profile_avatar_mode: vd.accessPolicy.profileAvatarMode === "google" ? "google" : "pakflow"
+              });
               schedulePolicyEval(150);
             }
             if (vd?.serverShuffle && typeof vd.serverShuffle === "object" && mode === "google_flow") {

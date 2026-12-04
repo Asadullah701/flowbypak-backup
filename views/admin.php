@@ -1,4 +1,4 @@
-<!DOCTYPE html>
+tinue<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
@@ -2065,10 +2065,20 @@
                 </div>
                 <input id="polExpired" type="checkbox" class="switch" checked />
               </div>
-              <div class="field" style="max-width:240px;margin-top:10px;">
-                <label for="polGraceSec">Portal Close Grace Period (Seconds)</label>
-                <input id="polGraceSec" class="input" type="number" min="5" max="120" value="15" />
+              <div style="display:flex;flex-wrap:wrap;gap:14px;align-items:flex-end;margin-top:10px;">
+                <div class="field" style="flex:1;min-width:200px;max-width:240px;margin-bottom:0;">
+                  <label for="polGraceSec">Portal Close Grace Period (Seconds)</label>
+                  <input id="polGraceSec" class="input" type="number" min="5" max="120" value="15" />
+                </div>
+                <div class="field" style="flex:1;min-width:240px;max-width:300px;margin-bottom:0;">
+                  <label for="polProfileAvatarMode">Flow Profile DP (Avatar Mode)</label>
+                  <select id="polProfileAvatarMode" class="input">
+                    <option value="pakflow">PakFlow Logo (Default)</option>
+                    <option value="google">Original Google Account DP</option>
+                  </select>
+                </div>
               </div>
+              <div class="muted" style="font-size:11.5px;margin:6px 0 12px;">Controls whether users see the PakFlow logo or the original Google account profile photo inside Google Flow (applies live across Extension, Desktop &amp; Mobile).</div>
               <button id="savePolicyBtn" type="button" class="btn btn-primary" style="margin-bottom:18px;">Save Access Policy</button>
 
               <div style="border-top:1px solid var(--border);padding-top:14px;">
@@ -3882,6 +3892,9 @@
       $('polLogout').checked = ap.blockOnLogout !== false;
       $('polExpired').checked = ap.blockOnExpired !== false;
       $('polGraceSec').value = ap.portalGraceSeconds || 15;
+      if ($('polProfileAvatarMode')) {
+        $('polProfileAvatarMode').value = ap.profileAvatarMode === 'google' ? 'google' : 'pakflow';
+      }
 
       const tpl = cfg.messageTemplate || DEFAULT_TEMPLATE;
       $('tplTextarea').value = tpl;
@@ -4329,6 +4342,7 @@
             blockOnLogout: $('polLogout').checked,
             blockOnExpired: $('polExpired').checked,
             portalGraceSeconds: parseInt($('polGraceSec').value, 10) || 15,
+            profileAvatarMode: ($('polProfileAvatarMode') && $('polProfileAvatarMode').value === 'google') ? 'google' : 'pakflow',
           }),
         });
         showToast(res.message || 'Access lock policy saved');

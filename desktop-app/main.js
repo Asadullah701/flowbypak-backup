@@ -26,18 +26,29 @@ try {
 
 const API_BASE = process.env.PAKFLOW_API_BASE || 'https://flowbypak.com';
 const APP_VERSION = app.getVersion() || '1.0.0';
-const IS_DEV = process.argv.includes('--pakflow-dev') || !app.isPackaged;
+const IS_DEV = !app.isPackaged;
 const TOPBAR_HEIGHT = 56;
 const FLOW_HOME_URL = 'https://flow.google.com/';
 const NANO_HOME_URL = 'https://flow.google.com/';
 
-// Block remote debugging flags in production builds
+// Hardened production guard: block debugger/inspection flags & Node run-as-node tampering
 if (!IS_DEV) {
-  const badFlags = ['--remote-debugging-port', '--inspect', '--inspect-brk', '--remote-debugging-pipe'];
-  if (process.argv.some((arg) => badFlags.some((bf) => String(arg).toLowerCase().startsWith(bf)))) {
+  const badFlags = ['--remote-debugging-port', '--inspect', '--inspect-brk', '--remote-debugging-pipe', '--js-flags'];
+  if (
+    process.env.ELECTRON_RUN_AS_NODE ||
+    process.argv.some((arg) => badFlags.some((bf) => String(arg).toLowerCase().startsWith(bf)))
+  ) {
     app.quit();
   }
 }
+
+// Crash immunity: never terminate abruptly on transient IPC/network/updater exceptions
+process.on('uncaughtException', (err) => {
+  try { console.error('[PakFlow] Uncaught exception:', err && err.message ? err.message : err); } catch (_) {}
+});
+process.on('unhandledRejection', (reason) => {
+  try { console.error('[PakFlow] Unhandled rejection:', reason && reason.message ? reason.message : reason); } catch (_) {}
+});
 
 // Single-instance lock
 const gotLock = app.requestSingleInstanceLock();
@@ -147,7 +158,15 @@ function hotPatchDir() {
   return path.join(app.getPath('userData'), 'hot-patch');
 }
 
-function saveVaultState() {
+let vaultSaveTimer = null;
+let vaultDirty = false;
+
+function writeVaultStateSyncNow() {
+  vaultDirty = false;
+  if (vaultSaveTimer) {
+    clearTimeout(vaultSaveTimer);
+    vaultSaveTimer = null;
+  }
   try {
     const payload = JSON.stringify({
       token: runtime.token || null,
@@ -161,59 +180,134 @@ function saveVaultState() {
       myProjectsByEmail: runtime.myProjectsByEmail || {},
     });
     const f = stateFilePath();
-    if (safeStorage.isEncryptionAvailable()) {
-      const enc = safeStorage.encryptString(payload);
-      fs.writeFileSync(f, Buffer.concat([Buffer.from('PFV1'), enc]));
-    } else {
-      fs.writeFileSync(f, Buffer.from('PFV0' + payload, 'utf8'));
+    const tmp = f + '.tmp';
+    const bak = f + '.bak';
+    const buf = safeStorage.isEncryptionAvailable()
+      ? Buffer.concat([Buffer.from('PFV1'), safeStorage.encryptString(payload)])
+      : Buffer.from('PFV0' + payload, 'utf8');
+    // Atomic write with .bak backup so sudden power loss NEVER corrupts the vault!
+    fs.writeFileSync(tmp, buf);
+    try {
+      if (fs.existsSync(f)) fs.copyFileSync(f, bak);
+    } catch (_) {}
+    fs.renameSync(tmp, f);
+  } catch (_) {}
+}
+
+function saveVaultState(immediate = false) {
+  vaultDirty = true;
+  if (immediate) {
+    writeVaultStateSyncNow();
+    return;
+  }
+  if (vaultSaveTimer) return;
+  vaultSaveTimer = setTimeout(() => {
+    vaultSaveTimer = null;
+    if (vaultDirty) writeVaultStateSyncNow();
+  }, 650);
+}
+
+function parseVaultBuffer(raw) {
+  if (!raw || raw.length < 5) return null;
+  const magic = raw.subarray(0, 4).toString('utf8');
+  let jsonStr = '';
+  if (magic === 'PFV1' && safeStorage.isEncryptionAvailable()) {
+    jsonStr = safeStorage.decryptString(raw.subarray(4));
+  } else if (magic === 'PFV0') {
+    jsonStr = raw.subarray(4).toString('utf8');
+  } else {
+    return null;
+  }
+  const parsed = JSON.parse(jsonStr);
+  return parsed && typeof parsed === 'object' ? parsed : null;
+}
+
+function loadVaultState() {
+  const f = stateFilePath();
+  const bak = f + '.bak';
+  let parsed = null;
+  for (const candidate of [f, bak]) {
+    try {
+      if (!fs.existsSync(candidate)) continue;
+      const raw = fs.readFileSync(candidate);
+      parsed = parseVaultBuffer(raw);
+      if (parsed) {
+        if (candidate === bak) {
+          // Auto-heal primary vault from clean backup after power-cut corruption
+          try { fs.copyFileSync(bak, f); } catch (_) {}
+        }
+        break;
+      }
+    } catch (_) {}
+  }
+  if (!parsed) return;
+  try {
+    if (typeof parsed.token === 'string' && parsed.token.trim()) {
+      runtime.token = parsed.token.trim();
+    }
+    if (parsed.user && typeof parsed.user === 'object' && parsed.user.email) {
+      runtime.user = parsed.user;
+    } else if (typeof parsed.email === 'string' && parsed.email.trim()) {
+      runtime.user = { email: parsed.email.trim(), plan: 'pro', credits: 0, daysRemaining: 1 };
+    }
+    if (parsed.proxy && typeof parsed.proxy === 'object') {
+      runtime.proxy = Object.assign({}, runtime.proxy, parsed.proxy);
+    }
+    if (Number(parsed.activeSlot) >= 1 && Number(parsed.activeSlot) <= 250) {
+      runtime.activeSlot = Number(parsed.activeSlot);
+    }
+    if (parsed.activeMode === 'nano_banana' || parsed.activeMode === 'google_flow') {
+      runtime.activeMode = parsed.activeMode;
+    }
+    if (typeof parsed.autoUpdate === 'boolean') {
+      runtime.autoUpdate = parsed.autoUpdate;
+    }
+    if (typeof parsed.hotPatchVersion === 'string') {
+      runtime.hotPatchVersion = parsed.hotPatchVersion;
+    }
+    if (parsed.myProjectsByEmail && typeof parsed.myProjectsByEmail === 'object') {
+      runtime.myProjectsByEmail = parsed.myProjectsByEmail;
     }
   } catch (_) {}
 }
 
-function loadVaultState() {
+// Clean partial/corrupted updater & hot-patch files left behind after a power cut during update
+function cleanCorruptedPendingUpdates() {
   try {
-    const f = stateFilePath();
-    if (!fs.existsSync(f)) return;
-    const raw = fs.readFileSync(f);
-    if (raw.length < 5) return;
-    const magic = raw.subarray(0, 4).toString('utf8');
-    let jsonStr = '';
-    if (magic === 'PFV1' && safeStorage.isEncryptionAvailable()) {
-      jsonStr = safeStorage.decryptString(raw.subarray(4));
-    } else if (magic === 'PFV0') {
-      jsonStr = raw.subarray(4).toString('utf8');
-    } else {
-      return;
-    }
-    const parsed = JSON.parse(jsonStr);
-    if (parsed && typeof parsed === 'object') {
-      if (typeof parsed.token === 'string' && parsed.token.trim()) {
-        runtime.token = parsed.token.trim();
-      }
-      if (parsed.user && typeof parsed.user === 'object' && parsed.user.email) {
-        runtime.user = parsed.user;
-      } else if (typeof parsed.email === 'string' && parsed.email.trim()) {
-        runtime.user = { email: parsed.email.trim(), plan: 'pro', credits: 0, daysRemaining: 1 };
-      }
-      if (parsed.proxy && typeof parsed.proxy === 'object') {
-        runtime.proxy = Object.assign({}, runtime.proxy, parsed.proxy);
-      }
-      if (Number(parsed.activeSlot) >= 1 && Number(parsed.activeSlot) <= 250) {
-        runtime.activeSlot = Number(parsed.activeSlot);
-      }
-      if (parsed.activeMode === 'nano_banana' || parsed.activeMode === 'google_flow') {
-        runtime.activeMode = parsed.activeMode;
-      }
-      if (typeof parsed.autoUpdate === 'boolean') {
-        runtime.autoUpdate = parsed.autoUpdate;
-      }
-      if (typeof parsed.hotPatchVersion === 'string') {
-        runtime.hotPatchVersion = parsed.hotPatchVersion;
-      }
-      if (parsed.myProjectsByEmail && typeof parsed.myProjectsByEmail === 'object') {
-        runtime.myProjectsByEmail = parsed.myProjectsByEmail;
+    const localAppData = process.env.LOCALAPPDATA || '';
+    if (localAppData) {
+      const pendingDir = path.join(localAppData, 'pakflow-desktop-updater', 'pending');
+      if (fs.existsSync(pendingDir)) {
+        for (const entry of fs.readdirSync(pendingDir)) {
+          const full = path.join(pendingDir, entry);
+          try {
+            const st = fs.statSync(full);
+            const low = entry.toLowerCase();
+            if (st.isFile() && (st.size === 0 || low.endsWith('.tmp') || low.endsWith('.part') || low.endsWith('.download') || (low.endsWith('.exe') && st.size < 1024 * 1024))) {
+              fs.unlinkSync(full);
+            }
+          } catch (_) {}
+        }
       }
     }
+  } catch (_) {}
+  try {
+    const hpDir = hotPatchDir();
+    if (fs.existsSync(hpDir)) {
+      for (const entry of fs.readdirSync(hpDir)) {
+        const full = path.join(hpDir, entry);
+        try {
+          const st = fs.statSync(full);
+          if (st.isFile() && (st.size === 0 || entry.endsWith('.tmp'))) {
+            fs.unlinkSync(full);
+          }
+        } catch (_) {}
+      }
+    }
+  } catch (_) {}
+  try {
+    const tmpVault = stateFilePath() + '.tmp';
+    if (fs.existsSync(tmpVault)) fs.unlinkSync(tmpVault);
   } catch (_) {}
 }
 
@@ -380,17 +474,76 @@ function buildExtStorageSnapshot() {
     pf_slot_account_hashes: runtime.slotAccountHashes || {},
     pf_flow_sapisid_str: runtime.currentSapisid || '',
     pf_hot_patch_dir: hotPatchDir(),
+    pf_access_policy: runtime.accessPolicy || {},
+    pf_profile_avatar_mode: runtime.accessPolicy?.profileAvatarMode === 'google' ? 'google' : 'pakflow',
     flowSessionDetached: false,
     pf_flow_lock_state: { locked: false },
   });
 }
 
-function sendUserMaskToFlow() {
-  try {
-    if (flowView && flowView.webContents && !flowView.webContents.isDestroyed()) {
-      flowView.webContents.send('pakflow:ext-storage-push', buildExtStorageSnapshot());
-    }
-  } catch (_) {}
+let userMaskPushTimer = null;
+let userMaskPendingFull = false;
+
+function buildLightUserMaskPatch() {
+  const u = runtime.user || {};
+  const email = String(u.email || '').trim();
+  const name = String(u.name || (email ? email.split('@')[0] : 'PakFlow')).trim();
+  const plan = String(u.plan || 'pro').toLowerCase();
+  const credits = Number(u.credits ?? 0);
+  const creditsTotal = Number(u.creditsTotal ?? credits);
+  const slotNum = Number(runtime.activeSlot || 1);
+  const slotStr = 'slot_' + slotNum;
+  const tok = String(runtime.token || '').trim();
+  const userObj = {
+    id: u.id || null,
+    email,
+    name,
+    plan,
+    credits,
+    creditsTotal,
+    daysRemaining: Number(u.daysRemaining ?? 30),
+    status: 'active',
+  };
+  return {
+    isLoggedIn: Boolean(email && tok),
+    userEmail: email,
+    userName: name,
+    userPlan: plan,
+    plan,
+    credits,
+    fakeBalance: credits,
+    creditsTotal,
+    user: userObj,
+    pakflow_user: userObj,
+    activeSlot: slotStr,
+    lastInjectedSlot: slotStr,
+    sessionLoopIndex: Math.max(0, slotNum - 1),
+    launchMode: resolveSlotMode(slotNum),
+    pf_projects_owner_email: email,
+    pf_active_account_hash: runtime.currentAccountHash || '',
+    pf_slot_account_hashes: runtime.slotAccountHashes || {},
+    pf_flow_sapisid_str: runtime.currentSapisid || '',
+    pf_access_policy: runtime.accessPolicy || {},
+    pf_profile_avatar_mode: runtime.accessPolicy?.profileAvatarMode === 'google' ? 'google' : 'pakflow',
+    flowSessionDetached: false,
+    pf_flow_lock_state: { locked: false },
+  };
+}
+
+function sendUserMaskToFlow(includeProjects = false) {
+  if (includeProjects) userMaskPendingFull = true;
+  if (userMaskPushTimer) return;
+  userMaskPushTimer = setTimeout(() => {
+    const sendFull = userMaskPendingFull;
+    userMaskPendingFull = false;
+    userMaskPushTimer = null;
+    try {
+      if (flowView && flowView.webContents && !flowView.webContents.isDestroyed()) {
+        const payload = sendFull ? buildExtStorageSnapshot() : buildLightUserMaskPatch();
+        flowView.webContents.send('pakflow:ext-storage-push', payload);
+      }
+    } catch (_) {}
+  }, 90);
 }
 
 async function fetchAdminProxies() {
@@ -689,18 +842,24 @@ function mapSameSite(raw) {
   return 'unspecified';
 }
 
-async function clearGoogleJarCookies(ses) {
+let googleJarClearedOnce = false;
+
+async function clearGoogleJarCookies(ses, force = false) {
   if (!ses) return;
+  if (googleJarClearedOnce && !force) return;
   try {
     const existing = await ses.cookies.get({});
+    const removals = [];
     for (const c of existing) {
       const dom = String(c.domain || '').replace(/^\./, '').toLowerCase();
       if (/(?:^|\.)(?:flow\.google\.com|labs\.google|aisandbox-pa\.googleapis\.com|ogs\.google\.com|clients6\.google\.com|accounts\.google\.com)$/i.test(dom) || dom === 'google.com') {
         const scheme = c.secure ? 'https' : 'http';
         const hostForUrl = dom === 'google.com' ? 'www.google.com' : dom;
-        await ses.cookies.remove(`${scheme}://${hostForUrl}${c.path || '/'}`, c.name).catch(() => {});
+        removals.push(ses.cookies.remove(`${scheme}://${hostForUrl}${c.path || '/'}`, c.name).catch(() => {}));
       }
     }
+    if (removals.length > 0) await Promise.all(removals);
+    googleJarClearedOnce = true;
   } catch (_) {}
 }
 
@@ -936,7 +1095,12 @@ async function ensureFlowView(_slotNum) {
     try { sendUserMaskToFlow(); } catch (_) {}
   });
 
-  // Hard security: block DevTools shortcuts and Google Admin account/billing pages
+  // Hard security: block DevTools shortcuts, force-close DevTools & protect Google Admin account/billing pages
+  if (!IS_DEV) {
+    wc.on('devtools-opened', () => {
+      try { wc.closeDevTools(); } catch (_) {}
+    });
+  }
   wc.on('before-input-event', (event, input) => {
     if (!IS_DEV) {
       const k = String(input.key || '').toLowerCase();
@@ -948,6 +1112,47 @@ async function ensureFlowView(_slotNum) {
         event.preventDefault();
       }
     }
+  });
+
+  // Auto-capture ANY Google Flow project navigation directly from webContents (100% guaranteed project save!)
+  const autoCaptureProjectFromUrl = (rawUrl) => {
+    try {
+      const u = String(rawUrl || '').trim();
+      const m = u.match(/^https:\/\/(?:flow\.google\.com|(?:[a-z0-9-]+\.)?labs\.google)\/(?:fx\/tools\/flow\/)?project\/([a-z0-9_-]{8,80})/i);
+      if (!m || !m[1]) return;
+      const rawId = m[1].trim();
+      if (!rawId) return;
+      const pageTitle = String(wc.getTitle() || '').replace(/\s*[-–|]\s*(?:Google\s+)?Flow.*$/i, '').trim();
+      saveProjectToExtStore({
+        id: rawId.toLowerCase(),
+        rawId,
+        url: u,
+        title: pageTitle && !/^(?:flow|google flow|untitled)$/i.test(pageTitle) ? pageTitle : '',
+        slot: 'slot_' + Number(runtime.activeSlot || 1),
+      });
+    } catch (_) {}
+  };
+  wc.on('did-navigate-in-page', (_e, navUrl, isMainFrame) => {
+    if (isMainFrame) autoCaptureProjectFromUrl(navUrl);
+  });
+  wc.on('did-navigate', (_e, navUrl) => {
+    autoCaptureProjectFromUrl(navUrl);
+  });
+
+  // Auto-recover smoothly if Chromium renderer process crashes (e.g. GPU reset or low RAM)
+  wc.on('render-process-gone', (_e, details) => {
+    try {
+      if (details && details.reason !== 'clean-exit') {
+        sendToUi('pakflow:toast', { text: 'Flow studio recovered from a glitch. Reloading...', type: 'warn' });
+        setTimeout(() => {
+          try {
+            if (flowView && flowView.webContents && !flowView.webContents.isDestroyed()) {
+              flowView.webContents.reload();
+            }
+          } catch (_) {}
+        }, 700);
+      }
+    } catch (_) {}
   });
 
   wc.on('will-navigate', (event, targetUrl) => {
@@ -1032,11 +1237,15 @@ async function launchSlot(slotNum, opts = {}) {
 
   sendToUi('pakflow:flow-status', { loading: true, message: `Syncing Server ${slotNum}...` });
 
-  // Use inline cookies from /api/slots if present for assigned slot, else fetch /api/cookies/{slotNum}
+  // Use fresh RAM-cached cookies (<5 min) or inline cookies from /api/slots for near-instant server switching!
   let cookies = null;
   let versionTs = 0;
+  const cachedMem = runtime.cookiesBySlot[slotNum];
   const cachedSlot = runtime.slots.find((s) => Number(s.slotNumber) === Number(slotNum));
-  if (!opts.forceRefetch && cachedSlot && Array.isArray(cachedSlot.cookies) && cachedSlot.cookies.length > 0) {
+  if (!opts.forceRefetch && cachedMem && Array.isArray(cachedMem.cookies) && cachedMem.cookies.length > 0 && (Date.now() - Number(cachedMem.ts || 0)) < 300000) {
+    cookies = cachedMem.cookies;
+    versionTs = Number(cachedSlot?.versionTs || 0);
+  } else if (!opts.forceRefetch && cachedSlot && Array.isArray(cachedSlot.cookies) && cachedSlot.cookies.length > 0) {
     cookies = cachedSlot.cookies;
     versionTs = Number(cachedSlot.versionTs || 0);
   } else {
@@ -1072,9 +1281,6 @@ async function launchSlot(slotNum, opts = {}) {
 
   const view = await ensureFlowView(slotNum);
   const slotChanged = prevSlot !== Number(slotNum);
-  if (slotChanged && !view.webContents.isDestroyed()) {
-    try { await view.webContents.loadURL('about:blank'); } catch (_) {}
-  }
   const injected = await injectCookiesIntoSession(view.webContents.session, cookies, {
     clearFlowOriginStorage: slotChanged,
   });
@@ -1118,6 +1324,9 @@ function startBackgroundLoops() {
       }
       if (res.ok && res.data?.user) {
         runtime.user = res.data.user;
+        if (res.data.accessPolicy && typeof res.data.accessPolicy === 'object') {
+          runtime.accessPolicy = res.data.accessPolicy;
+        }
         if (typeof res.data.token === 'string' && res.data.token.trim() && res.data.token.trim() !== runtime.token) {
           runtime.token = res.data.token.trim();
           saveVaultState();
@@ -1132,12 +1341,19 @@ function startBackgroundLoops() {
     } catch (_) {}
   }, 60000);
 
-  // 2) Lightweight /api/slots/version check every 45s — silently updates RAM cookies ONLY, NEVER navigates away from active project!
+  // 2) Lightweight /api/slots/version check every 45s — silently updates RAM cookies & live accessPolicy!
   runtime.timers.cookieSync = setInterval(async () => {
     if (!runtime.token || !flowView || flowView.webContents.isDestroyed()) return;
     try {
       const vr = await apiFetch(`/api/slots/version?slot=${runtime.activeSlot}`);
       if (!vr.ok || !vr.data) return;
+      if (vr.data.accessPolicy && typeof vr.data.accessPolicy === 'object') {
+        const prevMode = runtime.accessPolicy?.profileAvatarMode;
+        runtime.accessPolicy = vr.data.accessPolicy;
+        if (prevMode !== runtime.accessPolicy.profileAvatarMode) {
+          sendUserMaskToFlow();
+        }
+      }
       const remoteVer = String(vr.data.version || '');
       if (!runtime.lastSlotsVersion) {
         runtime.lastSlotsVersion = remoteVer;
@@ -1190,14 +1406,14 @@ async function handleForcedLogout(reason) {
   runtime.labsCookieHeader = '';
   runtime.cookiesBySlot = {};
   cloudProjectsLastSig = '';
-  saveVaultState();
+  saveVaultState(true);
   setFlowViewVisible(false);
   if (flowView && mainWindow && !mainWindow.isDestroyed()) {
     try {
       mainWindow.contentView.removeChildView(flowView);
       const oldSes = flowView.webContents.session;
       flowView.webContents.close({ waitForBeforeUnload: false });
-      await clearGoogleJarCookies(oldSes);
+      await clearGoogleJarCookies(oldSes, true);
       await oldSes.clearStorageData({ origin: 'https://flow.google.com', storages: ['localstorage', 'indexdb', 'cookies'] }).catch(() => {});
       await oldSes.clearStorageData({ origin: 'https://labs.google', storages: ['localstorage', 'indexdb', 'cookies'] }).catch(() => {});
     } catch (_) {}
@@ -1451,6 +1667,9 @@ function createMainWindow() {
   mainWindow.on('show', () => { layoutFlowView(); setTimeout(layoutFlowView, 80); });
 
   if (!IS_DEV) {
+    mainWindow.webContents.on('devtools-opened', () => {
+      try { mainWindow.webContents.closeDevTools(); } catch (_) {}
+    });
     mainWindow.webContents.on('before-input-event', (event, input) => {
       const k = String(input.key || '').toLowerCase();
       if (k === 'f12' || ((input.control || input.meta) && input.shift && ['i', 'j', 'c'].includes(k))) {
@@ -1470,6 +1689,9 @@ ipcMain.handle('pakflow:bootstrap', async () => {
       const me = await apiFetch('/api/auth/me');
       if (me.ok && me.data?.user) {
         runtime.user = me.data.user;
+        if (me.data.accessPolicy && typeof me.data.accessPolicy === 'object') {
+          runtime.accessPolicy = me.data.accessPolicy;
+        }
         if (typeof me.data.token === 'string' && me.data.token.trim()) {
           runtime.token = me.data.token.trim();
         }
@@ -1527,7 +1749,10 @@ ipcMain.handle('pakflow:login', async (_e, { email, password }) => {
     }
     runtime.token = res.data.token;
     runtime.user = res.data.user || { email: cleanEmail };
-    saveVaultState();
+    if (res.data.accessPolicy && typeof res.data.accessPolicy === 'object') {
+      runtime.accessPolicy = res.data.accessPolicy;
+    }
+    saveVaultState(true);
 
     await Promise.all([
       fetchSlotsList('google_flow'),
@@ -1564,7 +1789,7 @@ ipcMain.handle('pakflow:switch-slot', async (_e, { slotNumber, mode }) => {
       || (nextMode === 'nano_banana'
         ? Number(firstActiveInMode?.slotNumber || runtime.slots[0]?.slotNumber || 11)
         : Number(runtime.assignedServer?.defaultSlot || firstActiveInMode?.slotNumber || 1));
-    await launchSlot(targetNum, { forceRefetch: true });
+    await launchSlot(targetNum, { forceRefetch: false });
     return { ok: true, state: getPublicUiState() };
   } catch (err) {
     return { ok: false, error: err && err.message ? err.message : 'Could not switch server.' };
@@ -1942,7 +2167,7 @@ function saveProjectToExtStore(item) {
   bucket.myProjectsUnified = list.slice(0, 120);
   bucket.myProjectsByIp = { default: bucket.myProjectsUnified };
   saveVaultState();
-  sendUserMaskToFlow();
+  sendUserMaskToFlow(true);
   scheduleCloudProjectsPush(false);
   return bucket.myProjectsUnified.length;
 }
@@ -2033,12 +2258,15 @@ ipcMain.handle('pakflow:ext-runtime-message', async (_e, msg) => {
   if (!msg || typeof msg !== 'object') return { success: false, ok: false };
   const t = String(msg.type || '');
 
-  // ── Chrome Extension content.js My Saved Projects Protocol (100% Parity!) ──
+  // ── Chrome Extension content.js My Saved Projects Protocol (100% Parity & Non-Blocking!) ──
   if (t === 'GET_MY_PROJECTS') {
     const now = Date.now();
-    if (runtime.token && (now - lastCloudPullTs > 15000)) {
+    if (runtime.token && (now - lastCloudPullTs > 20000)) {
       lastCloudPullTs = now;
-      await pullCloudProjectsFromServer();
+      // Non-blocking background cloud pull so UI drawer opens instantaneously (0ms)!
+      pullCloudProjectsFromServer()
+        .then(() => { sendUserMaskToFlow(true); })
+        .catch(() => {});
     }
     return buildProjectsListResponse();
   }
@@ -2049,34 +2277,17 @@ ipcMain.handle('pakflow:ext-runtime-message', async (_e, msg) => {
     const rawId = String(msg.rawId || m?.[1] || msg.id || '').trim();
     const id = rawId.toLowerCase();
     if (id) {
-      const bucket = getUserExtStoreBucket();
-      const existing = bucket && Array.isArray(bucket.myProjectsUnified)
-        ? bucket.myProjectsUnified.find((p) => p && String(p.id).toLowerCase() === id)
-        : null;
-      const isConfirmed = Boolean(existing || msg.confirmed === true || msg.customTitle === true);
-      if (isConfirmed) {
-        pendingProjectDrafts.delete(id);
-        saveProjectToExtStore({
-          id,
-          rawId: rawId || id,
-          url: rawUrl,
-          title: msg.title || '',
-          customTitle: Boolean(msg.customTitle),
-          prompt: msg.prompt || '',
-          thumbnail: msg.thumbnail || '',
-          slot: msg.slot || '',
-        });
-      } else {
-        pendingProjectDrafts.set(id, {
-          id,
-          rawId,
-          url: rawUrl,
-          title: msg.title || '',
-          slot: 'slot_' + Number(runtime.activeSlot || 1),
-          accountHash: runtime.currentAccountHash || '',
-          createdAt: Date.now(),
-        });
-      }
+      pendingProjectDrafts.delete(id);
+      saveProjectToExtStore({
+        id,
+        rawId: rawId || id,
+        url: rawUrl || (`https://flow.google.com/project/${rawId}`),
+        title: msg.title || '',
+        customTitle: Boolean(msg.customTitle),
+        prompt: msg.prompt || '',
+        thumbnail: msg.thumbnail || '',
+        slot: msg.slot || ('slot_' + Number(runtime.activeSlot || 1)),
+      });
     }
     return buildProjectsListResponse();
   }
@@ -2093,7 +2304,7 @@ ipcMain.handle('pakflow:ext-runtime-message', async (_e, msg) => {
         item.updatedAt = Date.now();
         bucket.myProjectsByIp = { default: bucket.myProjectsUnified };
         saveVaultState();
-        sendUserMaskToFlow();
+        sendUserMaskToFlow(true);
         scheduleCloudProjectsPush(false);
       }
     }
@@ -2104,10 +2315,10 @@ ipcMain.handle('pakflow:ext-runtime-message', async (_e, msg) => {
     const bucket = getUserExtStoreBucket();
     if (bucket && Array.isArray(bucket.myProjectsUnified)) {
       const targetId = String(msg.id).toLowerCase();
-      bucket.myProjectsUnified = bucket.myProjectsUnified.filter((p) => p && String(p.id).toLowerCase() !== targetId);
+      bucket.myProjectsUnified = bucket.myProjectsUnified.filter((x) => x && String(x.id).toLowerCase() !== targetId);
       bucket.myProjectsByIp = { default: bucket.myProjectsUnified };
       saveVaultState();
-      sendUserMaskToFlow();
+      sendUserMaskToFlow(true);
       scheduleCloudProjectsPush(true);
     }
     return buildProjectsListResponse();
@@ -2119,27 +2330,14 @@ ipcMain.handle('pakflow:ext-runtime-message', async (_e, msg) => {
     if (m && m[1]) {
       const rawId = m[1].trim();
       const id = rawId.toLowerCase();
-      const bucket = getUserExtStoreBucket();
-      const existing = bucket && Array.isArray(bucket.myProjectsUnified)
-        ? bucket.myProjectsUnified.find((p) => p && String(p.id).toLowerCase() === id)
-        : null;
-      if (existing) {
-        existing.url = rawUrl;
-        if (msg.title && !existing.customTitle) existing.title = String(msg.title);
-        existing.updatedAt = Date.now();
-        bucket.myProjectsByIp = { default: bucket.myProjectsUnified };
-        saveVaultState();
-      } else {
-        pendingProjectDrafts.set(id, {
-          id,
-          rawId,
-          url: rawUrl,
-          title: msg.title || '',
-          slot: 'slot_' + Number(runtime.activeSlot || 1),
-          accountHash: runtime.currentAccountHash || '',
-          createdAt: Date.now(),
-        });
-      }
+      pendingProjectDrafts.delete(id);
+      saveProjectToExtStore({
+        id,
+        rawId,
+        url: rawUrl,
+        title: msg.title || '',
+        slot: 'slot_' + Number(runtime.activeSlot || 1),
+      });
     }
     return { success: true, ok: true };
   }
@@ -2245,7 +2443,7 @@ ipcMain.handle('pakflow:ext-runtime-message', async (_e, msg) => {
       for (const [sk, entry] of Object.entries(runtime.cookiesBySlot || {})) {
         if (entry && entry.accountHash === reqHash) {
           const parsed = parseInt(sk, 10);
-          if (parsed >= 1 && parsed <= 15) {
+          if (parsed >= 1 && parsed <= 250) {
             targetSlot = parsed;
             break;
           }
@@ -2359,12 +2557,26 @@ app.on('second-instance', () => {
 });
 
 app.whenReady().then(() => {
+  cleanCorruptedPendingUpdates();
   createMainWindow();
   initAutoUpdater();
 });
 
+app.on('child-process-gone', (_e, details) => {
+  try {
+    if (details && details.type === 'GPU' && details.reason !== 'clean-exit') {
+      console.error('[PakFlow] GPU child process recovered:', details.reason);
+    }
+  } catch (_) {}
+});
+
+app.on('before-quit', () => {
+  try { writeVaultStateSyncNow(); } catch (_) {}
+});
+
 app.on('window-all-closed', () => {
   stopBackgroundLoops();
+  try { writeVaultStateSyncNow(); } catch (_) {}
   if (process.platform !== 'darwin') {
     app.quit();
   }

@@ -72,7 +72,20 @@ if (IS_FLOW_HOST) {
     }
   }
 
-  // 1b) Stamp SAPISID bridge attribute & sessionStorage cache immediately (before Google Flow boots!)
+  // 1b) Stamp SAPISID bridge attribute, avatar mode & sessionStorage cache immediately (before Google Flow boots!)
+  function syncAvatarModeEarly() {
+    try {
+      const mode = String(storeCache.pf_profile_avatar_mode || storeCache.pf_access_policy?.profileAvatarMode || 'pakflow').toLowerCase();
+      if (document.documentElement) {
+        if (mode === 'google') {
+          document.documentElement.setAttribute('data-pakflow-avatar-mode', 'google');
+        } else {
+          document.documentElement.removeAttribute('data-pakflow-avatar-mode');
+        }
+      }
+    } catch (_) {}
+  }
+
   function syncSapisidEarly() {
     try {
       const raw = typeof storeCache.pf_flow_sapisid_str === 'string' ? storeCache.pf_flow_sapisid_str.trim() : '';
@@ -85,6 +98,7 @@ if (IS_FLOW_HOST) {
     } catch (_) {}
   }
   syncSapisidEarly();
+  syncAvatarModeEarly();
 
   // Receive live updates from main process (credits change, slot switch, user refresh)
   ipcRenderer.on('pakflow:ext-storage-push', (_e, patch) => {
@@ -97,6 +111,9 @@ if (IS_FLOW_HOST) {
     }
     if (Object.prototype.hasOwnProperty.call(patch, 'pf_flow_sapisid_str')) {
       syncSapisidEarly();
+    }
+    if (Object.prototype.hasOwnProperty.call(patch, 'pf_profile_avatar_mode') || Object.prototype.hasOwnProperty.call(patch, 'pf_access_policy')) {
+      syncAvatarModeEarly();
     }
     emitStorageChanges(changes);
   });
@@ -275,14 +292,19 @@ if (IS_FLOW_HOST) {
       .catch((err) => { errors.push(`MAIN_BUNDLE:${err?.message || err}`); });
   }
 
-  // 5) Execute ISOLATED-world scripts in exact manifest.json order
-  const isolatedFiles = ['error-shield.js'];
-  if (HOST === 'flow.google.com' || HOST === 'labs.google' || HOST.endsWith('.labs.google')) {
-    isolatedFiles.push('about-refresh.js');
-  }
-  isolatedFiles.push('account-display.js', 'flow-create-switch.js', 'projects-ui.js', 'content.js');
-  if (HOST === 'flow.google.com') {
-    isolatedFiles.push('flow-redirect.js', 'nano-flow-helper.js', 'core_module.js');
+  // 5) Execute ISOLATED-world scripts — run heavy UI scripts ONLY in top frame (never in hidden Google iframes!)
+  const IS_TOP_FRAME = (() => {
+    try { return window === window.top; } catch (_) { return false; }
+  })();
+  const isolatedFiles = ['error-shield.js', 'account-display.js'];
+  if (IS_TOP_FRAME) {
+    if (HOST === 'flow.google.com' || HOST === 'labs.google' || HOST.endsWith('.labs.google')) {
+      isolatedFiles.push('about-refresh.js');
+    }
+    isolatedFiles.push('flow-create-switch.js', 'projects-ui.js', 'content.js');
+    if (HOST === 'flow.google.com') {
+      isolatedFiles.push('flow-redirect.js', 'nano-flow-helper.js', 'core_module.js');
+    }
   }
   if (HOST === 'flow.google.com' || HOST === 'labs.google' || HOST.endsWith('.labs.google')) {
     isolatedFiles.push('credit-tracker-bridge.js');
@@ -337,6 +359,7 @@ if (IS_FLOW_HOST) {
   function applyPrePaintShield() {
     if (!document.documentElement) return false;
     syncSapisidEarly();
+    syncAvatarModeEarly();
     injectCssSafe();
     try {
       const p = String(location.pathname || '/');
