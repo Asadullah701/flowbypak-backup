@@ -19,11 +19,18 @@ try {
     $__d = array_merge($__dDef, is_array($__pfSettings['desktopApp'] ?? null) ? $__pfSettings['desktopApp'] : []);
     $__dCurVer = ltrim(trim((string)($__d['version'] ?? '')), 'vV');
     $__dDefVer = ltrim(trim((string)($__dDef['version'] ?? '')), 'vV');
+    $__dPkgPath = $__pfRoot . '/desktop-app/package.json';
+    if (is_file($__dPkgPath)) {
+        $__dPkg = json_decode((string)@file_get_contents($__dPkgPath), true);
+        $__dPkgVer = is_array($__dPkg) ? ltrim(trim((string)($__dPkg['version'] ?? '')), 'vV') : '';
+        if ($__dPkgVer !== '' && ($__dDefVer === '' || version_compare($__dPkgVer, $__dDefVer, '>'))) {
+            $__dDefVer = $__dPkgVer;
+        }
+    }
     if ($__dDefVer !== '' && ($__dCurVer === '' || version_compare($__dDefVer, $__dCurVer, '>'))) {
         $__d['version'] = $__dDefVer;
         if (!empty($__dDef['downloadUrl'])) $__d['downloadUrl'] = $__dDef['downloadUrl'];
         if (!empty($__dDef['fileName'])) $__d['fileName'] = $__dDef['fileName'];
-        $__d['enabled'] = true;
     }
     $__dUrl = trim((string)($__d['downloadUrl'] ?? ''));
     if (!empty($__d['enabled']) && $__dUrl === '') {
@@ -61,7 +68,6 @@ try {
         $__m['version'] = $__mTopVer;
         if ($__bestApkName !== '') $__m['fileName'] = $__bestApkName;
         $__m['downloadUrl'] = '/downloads/mobile-app';
-        $__m['enabled'] = true;
     }
     $__mUrl = trim((string)($__m['downloadUrl'] ?? ''));
     if (!empty($__m['enabled']) && $__mUrl === '' && !empty($__mobApks)) {

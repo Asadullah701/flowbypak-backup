@@ -244,7 +244,11 @@ final class AdminRoutes
         }
         if ($method === 'GET' && $path === '/admin/settings') {
             Helpers::requireAdmin();
-            Http::json(['success' => true, 'settings' => Db::readSettings()]);
+            $s = Db::readSettings();
+            $eff = self::resolveEffectiveAppConfigs($s);
+            $s['desktopApp'] = $eff['desktopApp'];
+            $s['mobileApp'] = $eff['mobileApp'];
+            Http::json(['success' => true, 'settings' => $s]);
         }
         if ($method === 'GET' && $path === '/admin/settings/tools-visibility') {
             Helpers::requireAdmin();
@@ -431,21 +435,8 @@ final class AdminRoutes
         if ($method === 'GET' && $path === '/desktop/config') {
             header('Cache-Control: no-store, no-cache, must-revalidate');
             $settings = Db::readSettings();
-            $defaults = Db::defaultSettings();
-            $defDesk = is_array($defaults['desktopApp'] ?? null) ? $defaults['desktopApp'] : [];
-            $dApp = array_merge(
-                $defDesk,
-                is_array($settings['desktopApp'] ?? null) ? $settings['desktopApp'] : []
-            );
-            $curDeskVer = ltrim(trim((string)($dApp['version'] ?? '')), 'vV');
-            $defDeskVer = ltrim(trim((string)($defDesk['version'] ?? '')), 'vV');
-            if ($defDeskVer !== '' && ($curDeskVer === '' || version_compare($defDeskVer, $curDeskVer, '>'))) {
-                $dApp['version'] = $defDeskVer;
-                if (!empty($defDesk['downloadUrl'])) $dApp['downloadUrl'] = $defDesk['downloadUrl'];
-                if (!empty($defDesk['updateFeedUrl'])) $dApp['updateFeedUrl'] = $defDesk['updateFeedUrl'];
-                if (!empty($defDesk['fileName'])) $dApp['fileName'] = $defDesk['fileName'];
-                if (!empty($defDesk['releaseNotes'])) $dApp['releaseNotes'] = $defDesk['releaseNotes'];
-            }
+            $eff = self::resolveEffectiveAppConfigs($settings);
+            $dApp = $eff['desktopApp'];
             // Never expose raw proxy credentials on public unauthenticated config
             unset($dApp['proxies']);
             Http::json([
@@ -1705,29 +1696,36 @@ final class AdminRoutes
         ]);
     }
 
-    private static function publicSettings(): void
+    private static function resolveEffectiveAppConfigs(array $settings): array
     {
-        $settings = Db::readSettings();
         $defaults = Db::defaultSettings();
-        $rev = Db::getDbRevision();
-        $defMob = is_array($defaults['mobileApp'] ?? null) ? $defaults['mobileApp'] : ['enabled' => true, 'version' => '3.0', 'forceUpdate' => false, 'releaseNotes' => '', 'downloadUrl' => '/downloads/mobile-app'];
+        $rootDir = dirname(__DIR__, 2);
+
+        // 1) Mobile App: auto-reflect highest pushed APK version WITHOUT overriding Admin's enabled toggle!
+        $defMob = is_array($defaults['mobileApp'] ?? null) ? $defaults['mobileApp'] : ['enabled' => true, 'version' => '3.5', 'forceUpdate' => false, 'releaseNotes' => '', 'downloadUrl' => '/downloads/mobile-app'];
         $mobResolved = array_merge(
             $defMob,
             is_array($settings['mobileApp'] ?? null) ? $settings['mobileApp'] : []
         );
-        $rootDirMob = dirname(__DIR__, 2);
         $apkCandidates = array_merge(
             is_dir(Db::dataDir() . DIRECTORY_SEPARATOR . 'mobile_app') ? (glob(Db::dataDir() . DIRECTORY_SEPARATOR . 'mobile_app' . DIRECTORY_SEPARATOR . '*.apk') ?: []) : [],
-            glob($rootDirMob . DIRECTORY_SEPARATOR . 'public' . DIRECTORY_SEPARATOR . 'downloads' . DIRECTORY_SEPARATOR . '*.apk') ?: [],
-            glob($rootDirMob . DIRECTORY_SEPARATOR . 'dist' . DIRECTORY_SEPARATOR . 'downloads' . DIRECTORY_SEPARATOR . '*.apk') ?: []
+            glob($rootDir . DIRECTORY_SEPARATOR . 'public' . DIRECTORY_SEPARATOR . 'downloads' . DIRECTORY_SEPARATOR . '*.apk') ?: [],
+            glob($rootDir . DIRECTORY_SEPARATOR . 'dist' . DIRECTORY_SEPARATOR . 'downloads' . DIRECTORY_SEPARATOR . '*.apk') ?: []
         );
         $bestDiskApkVer = '';
         $bestDiskApkName = '';
+        $bestDiskApkSize = '';
         foreach ($apkCandidates as $apkPath) {
             if (preg_match('/_v(\d+(?:\.\d+)*)\.apk$/i', basename($apkPath), $mm)) {
                 if ($bestDiskApkVer === '' || version_compare($mm[1], $bestDiskApkVer, '>')) {
                     $bestDiskApkVer = $mm[1];
                     $bestDiskApkName = basename($apkPath);
+                    $bytes = @filesize($apkPath) ?: 0;
+                    if ($bytes > 0) {
+                        $bestDiskApkSize = $bytes >= 1048576
+                            ? (round($bytes / 1048576, 1) . ' MB')
+                            : (max(1, (int)round($bytes / 1024)) . ' KB');
+                    }
                 }
             }
         }
@@ -1737,32 +1735,57 @@ final class AdminRoutes
         if ($topMobVer !== '' && ($curMobVer === '' || version_compare($topMobVer, $curMobVer, '>'))) {
             $mobResolved['version'] = $topMobVer;
             if ($bestDiskApkName !== '') $mobResolved['fileName'] = $bestDiskApkName;
+            if ($bestDiskApkSize !== '') $mobResolved['fileSize'] = $bestDiskApkSize;
             if (!empty($defMob['releaseNotes'])) $mobResolved['releaseNotes'] = $defMob['releaseNotes'];
             $mobResolved['downloadUrl'] = '/downloads/mobile-app';
-            $mobResolved['enabled'] = true;
         } elseif (!empty($mobResolved['enabled']) && trim((string)($mobResolved['downloadUrl'] ?? '')) === '' && !empty($apkCandidates)) {
             $mobResolved['downloadUrl'] = '/downloads/mobile-app';
         }
 
-        $defDesk = is_array($defaults['desktopApp'] ?? null) ? $defaults['desktopApp'] : ['enabled' => true, 'version' => '1.0.15', 'downloadUrl' => '/downloads/desktop'];
+        // 2) Desktop App: auto-reflect highest pushed version (Db default or desktop-app/package.json) WITHOUT overriding Admin's enabled toggle!
+        $defDesk = is_array($defaults['desktopApp'] ?? null) ? $defaults['desktopApp'] : ['enabled' => true, 'version' => '1.0.17', 'downloadUrl' => '/downloads/desktop'];
         $deskResolved = array_merge(
             $defDesk,
             is_array($settings['desktopApp'] ?? null) ? $settings['desktopApp'] : []
         );
         $curDeskVer = ltrim(trim((string)($deskResolved['version'] ?? '')), 'vV');
-        $defDeskVer = ltrim(trim((string)($defDesk['version'] ?? '')), 'vV');
-        if ($defDeskVer !== '' && ($curDeskVer === '' || version_compare($defDeskVer, $curDeskVer, '>'))) {
-            $deskResolved['version'] = $defDeskVer;
-            if (!empty($defDesk['downloadUrl'])) $deskResolved['downloadUrl'] = $defDesk['downloadUrl'];
-            if (!empty($defDesk['updateFeedUrl'])) $deskResolved['updateFeedUrl'] = $defDesk['updateFeedUrl'];
-            if (!empty($defDesk['fileName'])) $deskResolved['fileName'] = $defDesk['fileName'];
-            if (!empty($defDesk['releaseNotes'])) $deskResolved['releaseNotes'] = $defDesk['releaseNotes'];
-            $deskResolved['enabled'] = true;
+        $topDeskVer = ltrim(trim((string)($defDesk['version'] ?? '')), 'vV');
+        $pkgPath = $rootDir . DIRECTORY_SEPARATOR . 'desktop-app' . DIRECTORY_SEPARATOR . 'package.json';
+        if (is_file($pkgPath)) {
+            $pkg = json_decode((string)@file_get_contents($pkgPath), true);
+            $pkgVer = is_array($pkg) ? ltrim(trim((string)($pkg['version'] ?? '')), 'vV') : '';
+            if ($pkgVer !== '' && ($topDeskVer === '' || version_compare($pkgVer, $topDeskVer, '>'))) {
+                $topDeskVer = $pkgVer;
+            }
         }
-        unset($deskResolved['proxies']);
+        if ($topDeskVer !== '' && ($curDeskVer === '' || version_compare($topDeskVer, $curDeskVer, '>'))) {
+            $deskResolved['version'] = $topDeskVer;
+            $deskResolved['fileName'] = 'PakFlow-Setup-' . $topDeskVer . '.exe';
+            if (!empty($defDesk['downloadUrl'])) {
+                $deskResolved['downloadUrl'] = preg_replace('/PakFlow-Setup-[0-9.]+\\.exe/i', 'PakFlow-Setup-' . $topDeskVer . '.exe', (string)$defDesk['downloadUrl']);
+            }
+            if (!empty($defDesk['updateFeedUrl'])) $deskResolved['updateFeedUrl'] = $defDesk['updateFeedUrl'];
+            if (!empty($defDesk['releaseNotes'])) $deskResolved['releaseNotes'] = $defDesk['releaseNotes'];
+        }
         if (!empty($deskResolved['enabled']) && trim((string)($deskResolved['downloadUrl'] ?? '')) === '') {
             $deskResolved['downloadUrl'] = '/downloads/desktop';
         }
+
+        return [
+            'mobileApp' => $mobResolved,
+            'desktopApp' => $deskResolved,
+        ];
+    }
+
+    private static function publicSettings(): void
+    {
+        $settings = Db::readSettings();
+        $defaults = Db::defaultSettings();
+        $rev = Db::getDbRevision();
+        $eff = self::resolveEffectiveAppConfigs($settings);
+        $mobResolved = $eff['mobileApp'];
+        $deskResolved = $eff['desktopApp'];
+        unset($deskResolved['proxies']);
         $flowExt = $settings['extensions']['flow'] ?? ($defaults['extensions']['flow'] ?? []);
         $sigHash = substr(md5(json_encode([$rev, $mobResolved, $deskResolved, $flowExt, $settings['minExtVersion'] ?? ''])), 0, 12);
         $etag = "W/\"pubset-{$rev}-{$sigHash}\"";
