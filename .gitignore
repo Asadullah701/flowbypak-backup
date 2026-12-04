@@ -27,6 +27,7 @@ dist-webstore/
 
 # Local Mobile App workspace (contains keystore, local APKs, and proxy .env secrets — never push publicly)
 Mobile-app/
+AdminRawFlowExtension/
 extension-next/
 test-radar-extension/
 webstore-assets/

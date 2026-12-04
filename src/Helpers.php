@@ -610,8 +610,15 @@ public const ADMIN_PASSWORD = 'admin@123';
 
         $byUser = [];
         $heatmap = [];
-        for ($s = 1; $s <= 15; $s++) {
-            $heatmap[$s] = ['slot' => $s, 'pulls1h' => 0, 'users1h' => []];
+        $nanoSlotMap = [];
+        foreach (Db::readSlots() as $slotRow) {
+            $sn = (int)($slotRow['slotNumber'] ?? 0);
+            if ($sn >= 1 && $sn <= Db::MAX_SLOT_NUMBER) {
+                $heatmap[$sn] = ['slot' => $sn, 'pulls1h' => 0, 'users1h' => []];
+                if (Db::isNanoSlot($slotRow)) {
+                    $nanoSlotMap[$sn] = true;
+                }
+            }
         }
 
         foreach ($events as $ev) {
@@ -621,7 +628,10 @@ public const ADMIN_PASSWORD = 'admin@123';
             $ts = (int)($ev['created_at'] ?? 0);
             if ($uid <= 0) continue;
 
-            if (($type === 'COOKIE_PULL' || $type === 'SHADOW_REGRAB') && $slot >= 1 && $slot <= 15 && $ts >= $since1h) {
+            if (($type === 'COOKIE_PULL' || $type === 'SHADOW_REGRAB') && $slot >= 1 && $slot <= Db::MAX_SLOT_NUMBER && $ts >= $since1h) {
+                if (!isset($heatmap[$slot])) {
+                    $heatmap[$slot] = ['slot' => $slot, 'pulls1h' => 0, 'users1h' => []];
+                }
                 $heatmap[$slot]['pulls1h']++;
                 $heatmap[$slot]['users1h'][$uid] = true;
             }
@@ -641,7 +651,7 @@ public const ADMIN_PASSWORD = 'admin@123';
                 $byUser[$uid]['curDistinct'] = [];
                 $byUser[$uid]['prevSlot'] = 0;
                 $byUser[$uid]['seqSteps'] = 0;
-            } elseif (($type === 'COOKIE_PULL' || $type === 'SHADOW_REGRAB') && $slot >= 1 && $slot <= 10) {
+            } elseif (($type === 'COOKIE_PULL' || $type === 'SHADOW_REGRAB') && $slot >= 1 && $slot <= Db::MAX_SLOT_NUMBER && empty($nanoSlotMap[$slot])) {
                 $byUser[$uid]['curDistinct'][$slot] = true;
                 $cntD = count($byUser[$uid]['curDistinct']);
                 if ($cntD > $byUser[$uid]['maxZeroCreditServers']) {
@@ -870,7 +880,7 @@ public const ADMIN_PASSWORD = 'admin@123';
                         $cookieDays[] = $todayPkt;
                         $cookieDays = array_slice($cookieDays, -14);
                     }
-                    if ($slotNum >= 1 && $slotNum <= 15) {
+                    if ($slotNum >= 1 && $slotNum <= Db::MAX_SLOT_NUMBER) {
                         if (!in_array($slotNum, $slotsHit, true)) {
                             $slotsHit[] = $slotNum;
                             sort($slotsHit);
@@ -885,7 +895,7 @@ public const ADMIN_PASSWORD = 'admin@123';
                         }
                     }
                     $fetchGap = $prevLastFetchAt > 0 ? ($now - $prevLastFetchAt) : 9999;
-                    if ($slotNum >= 1 && $slotNum <= 10 && $prevLastSlot >= 1 && $prevLastSlot <= 10 && $slotNum !== $prevLastSlot && $fetchGap <= 8) {
+                    if ($slotNum >= 1 && $slotNum <= Db::MAX_SLOT_NUMBER && $prevLastSlot >= 1 && $prevLastSlot <= Db::MAX_SLOT_NUMBER && $slotNum !== $prevLastSlot && $fetchGap <= 8) {
                         $rapidBurst++;
                     } elseif ($fetchGap <= 2 && $cookie5m >= 6) {
                         $rapidBurst++;
@@ -1028,7 +1038,7 @@ public const ADMIN_PASSWORD = 'admin@123';
             $cookie1h++;
             $cookie24h++;
             $cookie5m++;
-            if ($slotNum >= 1 && $slotNum <= 15) {
+            if ($slotNum >= 1 && $slotNum <= Db::MAX_SLOT_NUMBER) {
                 if (!in_array($slotNum, $slotsHit, true)) {
                     $slotsHit[] = $slotNum;
                     sort($slotsHit);
@@ -1039,7 +1049,7 @@ public const ADMIN_PASSWORD = 'admin@123';
                 }
             }
             $fetchGap = $prevLastFetchAt > 0 ? ($now - $prevLastFetchAt) : 9999;
-            if ($slotNum >= 1 && $slotNum <= 10 && $prevLastSlot >= 1 && $prevLastSlot <= 10 && $slotNum !== $prevLastSlot && $fetchGap <= 8) {
+            if ($slotNum >= 1 && $slotNum <= Db::MAX_SLOT_NUMBER && $prevLastSlot >= 1 && $prevLastSlot <= Db::MAX_SLOT_NUMBER && $slotNum !== $prevLastSlot && $fetchGap <= 8) {
                 $rapidBurst++;
             } elseif ($fetchGap <= 2 && $cookie5m >= 6) {
                 $rapidBurst++;
@@ -1683,7 +1693,7 @@ public const ADMIN_PASSWORD = 'admin@123';
         $rawCr = $cfg['credits'] ?? ($demoPlan['credits'] ?? ($settings['resellerPlanCredits']['demo'] ?? 2000));
         $credits = is_numeric($rawCr) ? max(50, min(1000000, (int)$rawCr)) : 2000;
         $rawSlot = $cfg['assignedSlot'] ?? 0;
-        $assignedSlot = (is_numeric($rawSlot) && (int)$rawSlot >= 1 && (int)$rawSlot <= 10) ? (int)$rawSlot : 0;
+        $assignedSlot = (is_numeric($rawSlot) && (int)$rawSlot >= 1 && (int)$rawSlot <= Db::MAX_SLOT_NUMBER) ? (int)$rawSlot : 0;
 
         return [
             'enabled' => $enabled,
@@ -1720,7 +1730,7 @@ public const ADMIN_PASSWORD = 'admin@123';
         }
         $dc = self::getDemoConfig($settings);
         $slot = (int)($dc['assignedSlot'] ?? 0);
-        return ($slot >= 1 && $slot <= 10) ? $slot : 0;
+        return ($slot >= 1 && $slot <= Db::MAX_SLOT_NUMBER) ? $slot : 0;
     }
 
     public static function isUserPlanExpired(array $user): bool
@@ -2355,8 +2365,34 @@ public const ADMIN_PASSWORD = 'admin@123';
         return true;
     }
 
-    public static function getSlotTypeTag(int $slotNumber): string
+    public static function clientSupportsDynamicSlots(): bool
     {
+        $hdr = strtolower(trim(Http::header('x-pakflow-dynamic-slots')));
+        if ($hdr === '1' || $hdr === 'true' || $hdr === 'yes') {
+            return true;
+        }
+        $q = strtolower(trim((string)Http::query('dynSlots', '')));
+        if ($q === '1' || $q === 'true') {
+            return true;
+        }
+        $client = strtolower(trim(Http::header('x-pakflow-client')));
+        if ($client === 'android') {
+            return true;
+        }
+        if ($client === 'desktop') {
+            $dv = ltrim(trim(Http::header('x-pakflow-desktop-version')), 'vV');
+            if ($dv !== '' && version_compare($dv, '1.0.12', '>=')) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    public static function getSlotTypeTag(int $slotNumber, ?string $existingServerType = null): string
+    {
+        if ($existingServerType !== null && trim($existingServerType) !== '') {
+            return trim($existingServerType);
+        }
         if ($slotNumber === 1) {
             return 'Video';
         }
@@ -2721,9 +2757,9 @@ public const ADMIN_PASSWORD = 'admin@123';
         $enabled = !empty($cfg['enabled']);
         $intervalMin = max(5, min(43200, (int)($cfg['intervalMinutes'] ?? 180)));
         $epoch = max(1, (int)($cfg['shuffleEpoch'] ?? 1));
-        $fallbackDefault = max(1, min(10, (int)($cfg['defaultSlot'] ?? 1)));
+        $fallbackDefault = max(1, min(Db::MAX_SLOT_NUMBER, (int)($cfg['defaultSlot'] ?? 1)));
         $configuredPool = is_array($cfg['poolSlots'] ?? null)
-            ? array_values(array_unique(array_filter(array_map('intval', $cfg['poolSlots']), static fn(int $n): bool => $n >= 1 && $n <= 10)))
+            ? array_values(array_unique(array_filter(array_map('intval', $cfg['poolSlots']), static fn(int $n): bool => $n >= 1 && $n <= Db::MAX_SLOT_NUMBER)))
             : [];
 
         $activeNums = [];
@@ -2731,14 +2767,14 @@ public const ADMIN_PASSWORD = 'admin@123';
             $num = (int)($s['slotNumber'] ?? 0);
             $cnt = (int)($s['cookieCount'] ?? count($s['cookies'] ?? []));
             // Require >= 3 cookies so broken 1-cookie slots (e.g. partial paste) are never auto-assigned to users
-            if ($num >= 1 && $num <= 10 && ($s['status'] ?? '') === 'ACTIVE' && $cnt >= 3) {
+            if ($num >= 1 && $num <= Db::MAX_SLOT_NUMBER && !Db::isNanoSlot($s) && ($s['status'] ?? '') === 'ACTIVE' && $cnt >= 3) {
                 $activeNums[] = $num;
             }
         }
         if (empty($activeNums)) {
             foreach ($slots as $s) {
                 $num = (int)($s['slotNumber'] ?? 0);
-                if ($num >= 1 && $num <= 10 && ($s['status'] ?? '') === 'ACTIVE' && (int)($s['cookieCount'] ?? count($s['cookies'] ?? [])) > 0) {
+                if ($num >= 1 && $num <= Db::MAX_SLOT_NUMBER && !Db::isNanoSlot($s) && ($s['status'] ?? '') === 'ACTIVE' && (int)($s['cookieCount'] ?? count($s['cookies'] ?? [])) > 0) {
                     $activeNums[] = $num;
                 }
             }
@@ -2766,7 +2802,7 @@ public const ADMIN_PASSWORD = 'admin@123';
         $period = $enabled ? ($bucket + ($epoch * 100000)) : $epoch;
 
         $forcedTrialSlot = self::getSiteTrialAssignedSlot($user, $settings);
-        if ($forcedTrialSlot >= 1 && $forcedTrialSlot <= 10) {
+        if ($forcedTrialSlot >= 1 && $forcedTrialSlot <= Db::MAX_SLOT_NUMBER) {
             return [
                 'defaultSlot' => $forcedTrialSlot,
                 'defaultSlotId' => 'slot_' . $forcedTrialSlot,

@@ -81,7 +81,7 @@
     var slots = Array.isArray(st.pakflow_slots_cache)
       ? st.pakflow_slots_cache
           .map(function (s) { return Number(s && (s.slotNumber || parseSlotNumber(s.id))); })
-          .filter(function (n) { return n >= 1 && n <= 10; })
+          .filter(function (n) { return n >= 1 && n <= 250 && !(n >= 11 && n <= 15); })
       : [];
     return {
       loggedIn: true,

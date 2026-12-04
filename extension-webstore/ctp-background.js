@@ -405,21 +405,28 @@ if (chrome.downloads && chrome.downloads.onDeterminingFilename) {
           if (!u.searchParams.has("mode")) {
             u.searchParams.set("mode", isNano ? "nano" : "flow");
           }
+          u.searchParams.set("dynSlots", "1");
           const resp = await rawBgFetch(u.toString(), init);
           inspectBackendPolicyResponse(cleanPath, resp, reqOrigin);
           return resp;
         }
 
         // 2) Guard & Cache-Shield /api/cookies/slot_N and /api/cookies/N (always stamp live manifest version & avoid 20s spam)
+        const isSlotModeNano = (slotN) => {
+          const map = globalThis.__pakflowSlotModes || {};
+          if (map[slotN] === "nano_banana") return true;
+          if (map[slotN] === "google_flow") return false;
+          return slotN >= 11 && slotN <= 15;
+        };
         const slotMatch = cleanPath.match(/^(.*\/cookies\/)(?:slot_)?(\d+)$/i);
         if (slotMatch) {
           const prefix = slotMatch[1] + "slot_";
           let num = parseInt(slotMatch[2], 10);
-          if (isNano && (num < 11 || num > 15)) {
+          if (isNano && (!num || num > 250 || !isSlotModeNano(num))) {
             const apiPrefix = cleanPath.includes("/api/") ? "/api" : "";
             return rawBgFetch(`${u.protocol}//${u.host}${apiPrefix}/cookies/active?mode=nano&ext_v=${encodeURIComponent(getExtVersion())}`, init);
           }
-          if (!isNano && num >= 11) {
+          if (!isNano && isSlotModeNano(num)) {
             num = 1;
             u.pathname = prefix + "1";
           }
@@ -429,7 +436,7 @@ if (chrome.downloads && chrome.downloads.onDeterminingFilename) {
             return new Response(JSON.stringify({
               success: true,
               cached: true,
-              mode: num >= 11 ? "nano_banana" : "google_flow",
+              mode: isSlotModeNano(num) ? "nano_banana" : "google_flow",
               slotNumber: num,
               cookieCount: cachedSlot.cookies.length,
               cookies: cachedSlot.cookies,
@@ -1024,12 +1031,13 @@ if (chrome.downloads && chrome.downloads.onDeterminingFilename) {
       const base = String(st.pakflowWorkingOrigin || st.apiBase || st.connectedFromSite || "https://flowbypak.com").replace(/\/+$/, "");
       const fetchFn = rawBgFetch || globalThis.fetch;
       const extVer = getExtVersion();
-      const sr = await fetchFn(`${base}/api/slots?mode=flow&ext_v=${encodeURIComponent(extVer)}`, {
+      const sr = await fetchFn(`${base}/api/slots?mode=flow&dynSlots=1&ext_v=${encodeURIComponent(extVer)}`, {
         method: "GET",
         headers: {
           Accept: "application/json",
           Authorization: `Bearer ${tok}`,
-          "X-PakFlow-Extension-Version": extVer
+          "X-PakFlow-Extension-Version": extVer,
+          "X-PakFlow-Dynamic-Slots": "1"
         },
         cache: "no-store"
       });
@@ -1041,7 +1049,12 @@ if (chrome.downloads && chrome.downloads.onDeterminingFilename) {
         const slotList = Array.isArray(sd?.slots) ? sd.slots : (Array.isArray(sd?.files) ? sd.files : []);
         if (slotList.length > 0) {
           const hashMap = {};
+          globalThis.__pakflowSlotModes = globalThis.__pakflowSlotModes || {};
           for (const sl of slotList) {
+            const sNum = Number(sl && sl.slotNumber);
+            if (sNum >= 1 && sNum <= 250 && sl && sl.mode) {
+              globalThis.__pakflowSlotModes[sNum] = String(sl.mode).toLowerCase() === "nano_banana" ? "nano_banana" : "google_flow";
+            }
             const sKey = sl && sl.id ? String(sl.id) : (sl && sl.slotNumber ? ("slot_" + sl.slotNumber) : "");
             const sHash = sl && typeof sl.accountHash === "string" ? sl.accountHash.trim() : "";
             if (sKey && sHash) hashMap[sKey] = sHash;
@@ -1223,24 +1236,30 @@ if (chrome.downloads && chrome.downloads.onDeterminingFilename) {
           const cur = await bgStorageGet(["activeSlot", "userToken", "isLoggedIn"]);
           const curNum = parseInt(String(cur.activeSlot || "").replace(/\D/g, ""), 10);
 
+          const isModeNanoNum = (n) => {
+            const map = globalThis.__pakflowSlotModes || {};
+            if (map[n] === "nano_banana") return true;
+            if (map[n] === "google_flow") return false;
+            return n >= 11 && n <= 15;
+          };
           let requestedTargetSlot = "";
           let initialFallbackSlot = "slot_1";
           if (isNano) {
             const rawReq = String(msg.slotId || "").trim();
             const reqNum = rawReq && rawReq !== "auto" ? parseInt(rawReq.replace(/\D/g, ""), 10) : NaN;
-            if (!isNaN(reqNum) && reqNum >= 11 && reqNum <= 15) {
+            if (!isNaN(reqNum) && reqNum >= 1 && reqNum <= 250 && isModeNanoNum(reqNum)) {
               requestedTargetSlot = `slot_${reqNum}`;
               initialFallbackSlot = requestedTargetSlot;
             } else {
-              // Empty / auto -> server round-robins across active Nano Banana slots (11..15)
+              // Empty / auto -> server round-robins across active Nano Banana slots
               requestedTargetSlot = "";
-              initialFallbackSlot = (!isNaN(curNum) && curNum >= 11 && curNum <= 15) ? `slot_${curNum}` : "slot_11";
+              initialFallbackSlot = (!isNaN(curNum) && isModeNanoNum(curNum)) ? `slot_${curNum}` : "slot_11";
             }
           } else {
             const reqNum = parseInt(String(msg.slotId || "").replace(/\D/g, ""), 10);
-            if (!isNaN(reqNum) && reqNum >= 1 && reqNum <= 10) {
+            if (!isNaN(reqNum) && reqNum >= 1 && reqNum <= 250 && !isModeNanoNum(reqNum)) {
               requestedTargetSlot = `slot_${reqNum}`;
-            } else if (!isNaN(curNum) && curNum >= 1 && curNum <= 10) {
+            } else if (!isNaN(curNum) && curNum >= 1 && curNum <= 250 && !isModeNanoNum(curNum)) {
               requestedTargetSlot = `slot_${curNum}`;
             } else {
               requestedTargetSlot = "slot_1";
@@ -1798,10 +1817,14 @@ if (chrome.downloads && chrome.downloads.onDeterminingFilename) {
       const modeParam = mode === "nano_banana" ? "nano" : "flow";
       const rawSlot = String(st.activeSlot || "").trim();
       const slotNum = parseInt(rawSlot.replace(/\D/g, ""), 10);
+      const slotModeMap = globalThis.__pakflowSlotModes || {};
+      const slotIsNano = slotModeMap[slotNum] === "nano_banana" || (slotModeMap[slotNum] !== "google_flow" && slotNum >= 11 && slotNum <= 15);
       const validSlotNum =
         !isNaN(slotNum) &&
-        ((mode === "nano_banana" && slotNum >= 11 && slotNum <= 15) ||
-          (mode === "google_flow" && slotNum >= 1 && slotNum <= 10))
+        slotNum >= 1 &&
+        slotNum <= 250 &&
+        ((mode === "nano_banana" && slotIsNano) ||
+          (mode === "google_flow" && !slotIsNano))
           ? slotNum
           : 0;
       const validSlot = validSlotNum > 0 ? `slot_${validSlotNum}` : "";

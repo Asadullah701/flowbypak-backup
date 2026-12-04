@@ -191,7 +191,8 @@ importScripts("projects-store.js", "ctp-background.js");
       var num = Number(s.slotNumber || 0);
       var isActive = s.isActive === true || String(s.status || "").toUpperCase() === "ACTIVE";
       var hasCookies = s.hasCookies === true || Number(s.cookieCount || 0) > 0;
-      if (!num || num < 1 || num > 10 || !isActive || !hasCookies) return;
+      var isNanoSlot = String(s.mode || "").toLowerCase() === "nano_banana";
+      if (!num || num < 1 || num > 250 || isNanoSlot || !isActive || !hasCookies) return;
       var cached = globalThis.__pakflowCookiesBySlot[num];
       if (cached && (Date.now() - cached.ts) < 600000) return;
       var extVerPrefetch = getLiveExtVersion();
@@ -216,7 +217,8 @@ importScripts("projects-store.js", "ctp-background.js");
       if (!s) return;
       var num = Number(s.slotNumber || 0);
       var arr = Array.isArray(s.cookies) ? s.cookies : null;
-      if (num >= 1 && num <= 10 && arr && arr.length > 0) {
+      var isNanoSlot = String(s.mode || "").toLowerCase() === "nano_banana";
+      if (num >= 1 && num <= 250 && !isNanoSlot && arr && arr.length > 0) {
         var entry = { cookies: arr, ts: now, version: version || "" };
         globalThis.__pakflowCookiesBySlot[num] = entry;
         cacheMap[num] = entry;
@@ -235,7 +237,7 @@ importScripts("projects-store.js", "ctp-background.js");
       var d = data || {};
       var token = findToken(d);
       var liveVerSlots = getLiveExtVersion();
-      var headers = { "X-PakFlow-Extension-Version": liveVerSlots };
+      var headers = { "X-PakFlow-Extension-Version": liveVerSlots, "X-PakFlow-Dynamic-Slots": "1" };
       if (token) headers.Authorization = "Bearer " + token;
 
       findOrigins(d, async function (origins) {
@@ -448,7 +450,7 @@ importScripts("projects-store.js", "ctp-background.js");
               var arr = entry && Array.isArray(entry.cookies) ? entry.cookies : null;
               if (arr && arr.length > 0 && computeBgAccountHash(deduplicateBgCookies(arr)) === reqAccHash) {
                 var parsedSk = parseInt(String(sk).replace(/\D+/g, ""), 10);
-                if (parsedSk >= 1 && parsedSk <= 20) {
+                if (parsedSk >= 1 && parsedSk <= 250) {
                   bestSlot = parsedSk;
                   break;
                 }

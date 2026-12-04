@@ -38,10 +38,11 @@
           if (!u.searchParams.has('mode')) {
             u.searchParams.set('mode', isNano ? 'nano' : 'flow');
           }
+          u.searchParams.set('dynSlots', '1');
           const curNum = parseInt(String(st.activeSlot || '').replace(/\D/g, ''), 10);
-          if (isNano && (isNaN(curNum) || curNum < 11 || curNum > 15)) {
+          if (isNano && (isNaN(curNum) || curNum < 11 || curNum > 250)) {
             await new Promise(r => chrome.storage.local.set({ activeSlot: 'slot_11', sessionLoopIndex: 0 }, () => r()));
-          } else if (!isNano && !isNaN(curNum) && curNum >= 11) {
+          } else if (!isNano && !isNaN(curNum) && curNum >= 11 && curNum <= 15) {
             await new Promise(r => chrome.storage.local.set({ activeSlot: 'slot_1', sessionLoopIndex: 0 }, () => r()));
           }
           return origFetch(u.toString(), init);
@@ -150,12 +151,12 @@ globalThis.PakFlowLauncher = (() => {
           await chrome.storage.local.set({ isLoggedIn: 'true' });
         }
 
-        // Enforce proper slot range for current mode (and allocate round-robin Nano slot if out of range)
+        // Enforce proper slot range for current mode (slots 1..10 & 16..250 for Flow; 11..15+ for Nano)
         const slotNum = parseInt(String(state.activeSlot || '').replace(/\D/g, ''), 10);
-        if (isNano && (isNaN(slotNum) || slotNum < 11 || slotNum > 15)) {
+        if (isNano && (isNaN(slotNum) || slotNum < 11 || slotNum > 250)) {
           const rrRes = await sendMessagePromise({ type: 'PAKFLOW_SET_LAUNCH_MODE', mode: 'nano_banana', slotId: '', openFlow: false }).catch(() => null);
           state.activeSlot = rrRes?.slotId || 'slot_11';
-        } else if (!isNano && !isNaN(slotNum) && slotNum >= 11) {
+        } else if (!isNano && !isNaN(slotNum) && slotNum >= 11 && slotNum <= 15) {
           await chrome.storage.local.set({ activeSlot: 'slot_1', sessionLoopIndex: 0 });
           state.activeSlot = 'slot_1';
         }

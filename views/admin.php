@@ -875,17 +875,20 @@
           <div class="card">
             <div class="card-head">
               <div>
-                <h3 class="card-title">Cookie Sessions Manager (Slots 1 – 15)</h3>
-                <p class="card-desc">Paste JSON/Netscape cookies or upload .json/.txt files. Bulk enable/disable loaded servers in 1 click.</p>
+                <h3 class="card-title">Cookie Sessions Manager (Dynamic — Up to 250 Slots)</h3>
+                <p class="card-desc">Add as many Google Flow or Nano Banana slots as you need directly from here. Paste JSON/Netscape cookies or upload .json/.txt files.</p>
               </div>
-              <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+                <button id="addSlot1Btn" type="button" class="btn btn-primary btn-sm">+ Add 1 Slot</button>
+                <button id="addSlot5Btn" type="button" class="btn btn-ghost btn-sm">+5 Slots</button>
+                <button id="addSlot10Btn" type="button" class="btn btn-ghost btn-sm">+10 Slots</button>
                 <button id="bulkEnableSlotsBtn" type="button" class="btn btn-emerald btn-sm">Enable All Loaded</button>
                 <button id="bulkStandbySlotsBtn" type="button" class="btn btn-ghost btn-sm">Standby All</button>
               </div>
             </div>
             <div class="subtabs" id="slotGroupTabs">
-              <button type="button" class="subtab-btn active" data-slot-tab="flow">Google Flow Servers (1–10)</button>
-              <button type="button" class="subtab-btn" data-slot-tab="nano">Nano Banana Pro (11–15)</button>
+              <button type="button" class="subtab-btn active" data-slot-tab="flow" id="tabFlowSlotsBtn">Google Flow Servers (10)</button>
+              <button type="button" class="subtab-btn" data-slot-tab="nano" id="tabNanoSlotsBtn">Nano Banana Pro (5)</button>
             </div>
             <div id="sessionsGrid" class="grid-3">
               <div class="empty-state">Loading sessions...</div>
@@ -3596,31 +3599,69 @@
       setView('template');
     });
 
-    // ── Render: Sessions (Flow 1-10 & Nano Banana 11-15) ──
+    // ── Render: Sessions (Dynamic Unlimited Flow & Nano Banana Slots) ──
+    function isNanoSlotObj(s) {
+      if (!s) return false;
+      const m = String(s.mode || '').toLowerCase();
+      if (m === 'nano_banana' || m === 'nano') return true;
+      if (m === 'google_flow' || m === 'flow') return false;
+      const st = String(s.serverType || '').toLowerCase();
+      if (st) return st.includes('nano');
+      const n = Number(s.slotNumber || 0);
+      return n >= 11 && n <= 15;
+    }
+
+    function syncDynamicSlotDropdowns(flowSlots) {
+      const defSel = $('defaultSlotSelect');
+      if (defSel && Array.isArray(flowSlots) && flowSlots.length) {
+        const curVal = defSel.value || String((state.controls && state.controls.serverShuffle && state.controls.serverShuffle.defaultSlot) || 1);
+        defSel.innerHTML = flowSlots.map((s) => {
+          const n = Number(s.slotNumber);
+          return '<option value="' + n + '">Session ' + n + '</option>';
+        }).join('');
+        defSel.value = flowSlots.some((s) => String(s.slotNumber) === String(curVal)) ? String(curVal) : String(flowSlots[0].slotNumber);
+      }
+      const demoSel = $('demoAssignedSlot');
+      if (demoSel && Array.isArray(flowSlots) && flowSlots.length) {
+        const curDemo = demoSel.value || String((state.settings && state.settings.demoConfig && state.settings.demoConfig.assignedSlot) || 0);
+        demoSel.innerHTML = '<option value="0">Auto / Normal Server Pool (No Lock)</option>' + flowSlots.map((s) => {
+          const n = Number(s.slotNumber);
+          return '<option value="' + n + '">Lock Site Trial Users to Slot ' + n + ' ONLY</option>';
+        }).join('');
+        demoSel.value = (curDemo === '0' || flowSlots.some((s) => String(s.slotNumber) === String(curDemo))) ? String(curDemo) : '0';
+      }
+    }
+
     function renderSessions() {
       const grid = $('sessionsGrid');
-      const byNum = {};
-      state.slots.forEach((s) => { byNum[Number(s.slotNumber)] = s; });
+      const allSlots = (Array.isArray(state.slots) ? state.slots : [])
+        .slice()
+        .sort((a, b) => Number(a.slotNumber || 0) - Number(b.slotNumber || 0));
+
+      const flowSlots = allSlots.filter((s) => !isNanoSlotObj(s));
+      const nanoSlots = allSlots.filter((s) => isNanoSlotObj(s));
 
       let flowActiveCount = 0;
-      for (let n = 1; n <= 10; n++) {
-        const s = byNum[n];
-        if (s && String(s.status || '').toUpperCase() === 'ACTIVE' && Number(s.cookieCount || 0) > 0) flowActiveCount++;
-      }
-      $('navSessionsCount').textContent = flowActiveCount + '/10';
+      flowSlots.forEach((s) => {
+        if (String(s.status || '').toUpperCase() === 'ACTIVE' && Number(s.cookieCount || 0) > 0) flowActiveCount++;
+      });
+      $('navSessionsCount').textContent = flowActiveCount + '/' + Math.max(10, flowSlots.length);
+      if ($('tabFlowSlotsBtn')) $('tabFlowSlotsBtn').textContent = 'Google Flow Servers (' + flowSlots.length + ')';
+      if ($('tabNanoSlotsBtn')) $('tabNanoSlotsBtn').textContent = 'Nano Banana Pro (' + nanoSlots.length + ')';
+      syncDynamicSlotDropdowns(flowSlots);
 
-      const pool = (state.controls && state.controls.serverShuffle && Array.isArray(state.controls.serverShuffle.poolSlots))
+      const hasSavedPool = state.controls && state.controls.serverShuffle && Array.isArray(state.controls.serverShuffle.poolSlots) && state.controls.serverShuffle.poolSlots.length > 0;
+      const pool = hasSavedPool
         ? state.controls.serverShuffle.poolSlots.map(Number)
-        : [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
+        : flowSlots.map((s) => Number(s.slotNumber));
 
       const isNano = state.activeSlotGroup === 'nano';
-      const startSlot = isNano ? 11 : 1;
-      const endSlot = isNano ? 15 : 10;
+      const targetSlots = isNano ? nanoSlots : flowSlots;
       const cards = [];
 
-      for (let n = startSlot; n <= endSlot; n++) {
-        const defaultName = isNano ? ('Nano Banana ' + (n - 10)) : ('Session ' + n);
-        const s = byNum[n] || { slotNumber: n, name: defaultName, status: 'EMPTY', cookieCount: 0 };
+      targetSlots.forEach((s) => {
+        const n = Number(s.slotNumber);
+        const defaultName = isNano ? ('Nano Slot ' + n) : ('Session ' + n);
         const isActive = String(s.status || '').toUpperCase() === 'ACTIVE' && Number(s.cookieCount || 0) > 0;
         const displayName = String(s.name || defaultName).replace(/^Server\s*/i, isNano ? 'Nano Slot ' : 'Session ');
         const updated = s.updatedAt ? new Date(s.updatedAt).toLocaleString() : 'Not uploaded';
@@ -3630,6 +3671,9 @@
             '<span>Include in Auto-Shuffle Pool</span>' +
           '</label>'
         );
+        const removeBtnHtml = n >= 16
+          ? '<button type="button" class="btn btn-danger btn-sm" data-slot-act="remove" data-num="' + n + '" title="Delete this extra slot">Remove</button>'
+          : '';
         cards.push(
           '<div class="session-card ' + (isActive ? 'is-active' : '') + '">' +
             '<div class="session-card-head">' +
@@ -3637,7 +3681,7 @@
               (isActive ? '<span class="badge badge-emerald">ACTIVE</span>' : (Number(s.cookieCount || 0) > 0 ? '<span class="badge badge-amber">STANDBY</span>' : '<span class="badge badge-muted">EMPTY</span>')) +
             '</div>' +
             '<div class="session-meta">' +
-              '<span>' + Number(s.cookieCount || 0) + ' cookies</span>' +
+              '<span>' + Number(s.cookieCount || 0) + ' cookies &middot; #' + n + '</span>' +
               '<span style="font-family:var(--font-sans);font-size:11px;">' + esc(updated) + '</span>' +
             '</div>' +
             poolHtml +
@@ -3645,12 +3689,30 @@
               '<button type="button" class="btn btn-ghost btn-sm" data-slot-act="edit" data-num="' + n + '">Cookies</button>' +
               '<button type="button" class="btn btn-ghost btn-sm" data-slot-act="toggle" data-num="' + n + '">' + (isActive ? 'Standby' : 'Activate') + '</button>' +
               '<button type="button" class="btn btn-danger btn-sm" data-slot-act="clear" data-num="' + n + '">Clear</button>' +
+              removeBtnHtml +
             '</div>' +
           '</div>'
         );
-      }
-      grid.innerHTML = cards.join('');
+      });
+      grid.innerHTML = cards.length ? cards.join('') : '<div class="empty-state">No slots in this group yet. Click "+ Add 1 Slot" above.</div>';
     }
+
+    async function handleAddSlots(count, btnEl) {
+      const mode = state.activeSlotGroup === 'nano' ? 'nano_banana' : 'google_flow';
+      if (btnEl) btnEl.disabled = true;
+      try {
+        const res = await api('/api/admin/slots/create', {
+          method: 'POST',
+          body: JSON.stringify({ mode, count }),
+        });
+        showToast(res.message || ('Added ' + count + ' new slot(s)'));
+        await loadAll();
+      } catch (err) { showToast(err.message, true); }
+      finally { if (btnEl) btnEl.disabled = false; }
+    }
+    if ($('addSlot1Btn')) $('addSlot1Btn').addEventListener('click', () => handleAddSlots(1, $('addSlot1Btn')));
+    if ($('addSlot5Btn')) $('addSlot5Btn').addEventListener('click', () => handleAddSlots(5, $('addSlot5Btn')));
+    if ($('addSlot10Btn')) $('addSlot10Btn').addEventListener('click', () => handleAddSlots(10, $('addSlot10Btn')));
 
     $('bulkEnableSlotsBtn').addEventListener('click', async () => {
       const btn = $('bulkEnableSlotsBtn');
@@ -3704,6 +3766,15 @@
         try {
           await api('/api/admin/slots/' + num, { method: 'DELETE' });
           showToast('Slot ' + num + ' cleared');
+          await loadAll();
+        } catch (err) { showToast(err.message, true); }
+        finally { btn.disabled = false; }
+      } else if (act === 'remove') {
+        if (!confirm('Permanently delete extra Slot ' + num + ' and its cookies?')) return;
+        btn.disabled = true;
+        try {
+          const res = await api('/api/admin/slots/' + num + '/remove', { method: 'POST' });
+          showToast(res.message || ('Slot ' + num + ' removed'));
           await loadAll();
         } catch (err) { showToast(err.message, true); }
         finally { btn.disabled = false; }
@@ -5114,7 +5185,7 @@
           ? Math.max(1, Math.min(365, Math.round(Number.isFinite(rawVal) ? rawVal : 1)))
           : Math.max(0.5, Math.min(720, Math.round((Number.isFinite(rawVal) ? rawVal : 2) * 10) / 10));
         const credits = Math.max(50, parseInt($('demoCreditsVal')?.value || '2000', 10) || 2000);
-        const assignedSlot = Math.max(0, Math.min(10, parseInt($('demoAssignedSlot')?.value || '0', 10) || 0));
+        const assignedSlot = Math.max(0, Math.min(250, parseInt($('demoAssignedSlot')?.value || '0', 10) || 0));
         const demoConfig = {
           enabled: Boolean($('demoEnabledToggle')?.checked),
           durationValue: val,
@@ -5620,7 +5691,7 @@
       if (!bar) return;
       if (clr) clr.classList.toggle('hidden', repSlotFilterNum <= 0);
       const items = Array.isArray(list) ? list : [];
-      const shown = items.filter((s) => Number(s.slot) <= 10 || Number(s.pulls1h || 0) > 0);
+      const shown = items.filter((s) => Number(s.pulls1h || 0) > 0 || Number(s.slot) <= 10 || (Array.isArray(state.slots) && state.slots.some((sl) => Number(sl.slotNumber) === Number(s.slot) && !isNanoSlotObj(sl) && String(sl.status || '').toUpperCase() === 'ACTIVE')));
       if (!shown.length) {
         bar.innerHTML = '<span style="font-size:11px;color:var(--text-muted);">No cookie traffic in last 1h</span>';
         return;

@@ -266,6 +266,7 @@ async function apiFetch(endpoint, options = {}) {
       'X-Device-Id': getHardwareDeviceId(),
       'X-PakFlow-Client': 'desktop',
       'X-PakFlow-Desktop-Version': APP_VERSION,
+      'X-PakFlow-Dynamic-Slots': '1',
       'X-PakFlow-Extension-Version': PAKFLOW_EXT_VER,
       'X-PakFlow-Proto': '3',
       'X-PakFlow-Proto-Proof': computeProtoV3Proof(PAKFLOW_EXT_VER, authTok),
@@ -362,7 +363,7 @@ function buildExtStorageSnapshot() {
     activeSlot: slotStr,
     lastInjectedSlot: slotStr,
     sessionLoopIndex: Math.max(0, slotNum - 1),
-    launchMode: slotNum >= 11 ? 'nano_banana' : 'google_flow',
+    launchMode: resolveSlotMode(slotNum),
     apiBase: API_BASE,
     apiBaseUrl: API_BASE,
     connectedFromSite: API_BASE,
@@ -983,6 +984,15 @@ function setFlowViewVisible(visible) {
   layoutFlowView();
 }
 
+function resolveSlotMode(slotNum) {
+  const n = Number(slotNum || 0);
+  const found = Array.isArray(runtime.slots) ? runtime.slots.find((s) => Number(s.slotNumber) === n) : null;
+  if (found && found.mode) {
+    return String(found.mode).toLowerCase() === 'nano_banana' ? 'nano_banana' : 'google_flow';
+  }
+  return (n >= 11 && n <= 15) ? 'nano_banana' : 'google_flow';
+}
+
 // ── Slot Sync & Launch Flow ──
 async function fetchSlotsList(mode = 'google_flow') {
   const qMode = mode === 'nano_banana' ? 'nano' : 'flow';
@@ -1009,7 +1019,7 @@ async function fetchSlotsList(mode = 'google_flow') {
 
 async function launchSlot(slotNum, opts = {}) {
   const prevSlot = Number(runtime.activeSlot || 0);
-  const mode = slotNum >= 11 ? 'nano_banana' : 'google_flow';
+  const mode = resolveSlotMode(slotNum);
   runtime.activeMode = mode;
   runtime.activeSlot = slotNum;
   saveVaultState();
@@ -1497,7 +1507,7 @@ ipcMain.handle('pakflow:logout', async () => {
 
 ipcMain.handle('pakflow:switch-slot', async (_e, { slotNumber, mode }) => {
   try {
-    const nextMode = mode || (Number(slotNumber) >= 11 ? 'nano_banana' : 'google_flow');
+    const nextMode = mode || resolveSlotMode(Number(slotNumber));
     if (nextMode !== runtime.activeMode) {
       await fetchSlotsList(nextMode);
     }

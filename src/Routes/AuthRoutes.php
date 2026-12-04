@@ -680,7 +680,11 @@ final class AuthRoutes
             Db::defaultSettings()['accessPolicy'],
             is_array($settings['accessPolicy'] ?? null) ? $settings['accessPolicy'] : []
         );
-        $assignedServer = Helpers::computeUserAssignedSlot($user, Db::readSlotsByRange(1, 10), $settings);
+        $flowSlotsForUser = Db::readSlotsByMode('google_flow');
+        if (!Helpers::clientSupportsDynamicSlots()) {
+            $flowSlotsForUser = array_values(array_filter($flowSlotsForUser, static fn($s): bool => (int)($s['slotNumber'] ?? 0) <= 10));
+        }
+        $assignedServer = Helpers::computeUserAssignedSlot($user, $flowSlotsForUser, $settings);
 
         $token = Db::generateToken([
             'userId' => $user['id'],
@@ -730,7 +734,11 @@ final class AuthRoutes
             Db::defaultSettings()['accessPolicy'],
             is_array($settings['accessPolicy'] ?? null) ? $settings['accessPolicy'] : []
         );
-        $assignedServer = Helpers::computeUserAssignedSlot($user, Db::readSlotsByRange(1, 10), $settings);
+        $flowSlotsForUser = Db::readSlotsByMode('google_flow');
+        if (!Helpers::clientSupportsDynamicSlots()) {
+            $flowSlotsForUser = array_values(array_filter($flowSlotsForUser, static fn($s): bool => (int)($s['slotNumber'] ?? 0) <= 10));
+        }
+        $assignedServer = Helpers::computeUserAssignedSlot($user, $flowSlotsForUser, $settings);
 
         $inTok = Helpers::getBearerToken();
         $inPayload = $inTok ? (Db::verifyToken($inTok) ?: []) : [];

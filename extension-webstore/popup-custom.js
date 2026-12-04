@@ -342,15 +342,16 @@
       .filter(function (s) {
         if (!s) return false;
         var num = Number(s.slotNumber || parseSlotNum(s.id));
-        if (!num || num < 1 || num > 10) return false;
+        if (!num || num < 1 || num > 250) return false;
+        var mode = String(s.mode || "").toLowerCase();
+        if (mode === "nano_banana" || (mode === "" && num >= 11 && num <= 15)) return false;
         var isActive = s.isActive === true || String(s.status || "").toUpperCase() === "ACTIVE";
         var hasCookies = s.hasCookies === true || Number(s.cookieCount || 0) > 0;
         return isActive && hasCookies;
       })
       .sort(function (a, b) {
         return Number(a.slotNumber || 0) - Number(b.slotNumber || 0);
-      })
-      .slice(0, 10);
+      });
   }
 
   function attachSlotButtonClick(btn, num, grid) {
@@ -473,7 +474,7 @@
     for (var i = 0; i < sel.options.length; i++) {
       var opt = sel.options[i];
       var n = parseSlotNum(opt.value || opt.textContent);
-      if (n >= 1 && n <= 10) {
+      if (n >= 1 && n <= 250 && !(n >= 11 && n <= 15)) {
         out.push({ slotNumber: n, isActive: true, hasCookies: true, cookieCount: 1 });
       }
     }

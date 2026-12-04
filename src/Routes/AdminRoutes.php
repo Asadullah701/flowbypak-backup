@@ -1773,7 +1773,7 @@ final class AdminRoutes
     {
         $settings = Db::readSettings();
         $defaults = Db::defaultSettings();
-        $slots = Db::readSlotsByRange(1, 10);
+        $slots = Db::readSlotsByMode('google_flow');
         $slotSummary = array_map(static fn(array $s): array => [
             'slotNumber' => (int)$s['slotNumber'],
             'name' => (string)($s['name'] ?? ("Server " . $s['slotNumber'])),
@@ -1846,7 +1846,7 @@ final class AdminRoutes
                 : trim((string)($cur['softUpdateBannerUrl'] ?? '/downloads/latest')),
             'enforceNewExtProto' => array_key_exists('enforceNewExtProto', $body) ? (bool)$body['enforceNewExtProto'] : (bool)($cur['enforceNewExtProto'] ?? false),
             'multiSlotScrapeGuard' => $rawGuard,
-            'maxSlotsPerHour' => array_key_exists('maxSlotsPerHour', $body) ? max(2, min(15, (int)$body['maxSlotsPerHour'])) : (int)($cur['maxSlotsPerHour'] ?? 4),
+            'maxSlotsPerHour' => array_key_exists('maxSlotsPerHour', $body) ? max(2, min(Db::MAX_SLOT_NUMBER, (int)$body['maxSlotsPerHour'])) : (int)($cur['maxSlotsPerHour'] ?? 4),
             'maxCookieFetchesPerHour' => array_key_exists('maxCookieFetchesPerHour', $body) ? max(60, min(500, (int)$body['maxCookieFetchesPerHour'])) : (int)($cur['maxCookieFetchesPerHour'] ?? 180),
             'updatedAt' => Db::isoNow(),
         ];
@@ -1865,7 +1865,7 @@ final class AdminRoutes
         if (array_key_exists('poolSlots', $body) && is_array($body['poolSlots'])) {
             $pool = array_values(array_unique(array_filter(
                 array_map('intval', $body['poolSlots']),
-                static fn(int $n): bool => $n >= 1 && $n <= 10
+                static fn(int $n): bool => $n >= 1 && $n <= Db::MAX_SLOT_NUMBER
             )));
             sort($pool);
         }
@@ -1887,7 +1887,7 @@ final class AdminRoutes
             'intervalMinutes' => $nextInterval,
             'shuffleEpoch' => max(1, (int)($cur['shuffleEpoch'] ?? 1)),
             'shuffleAnchorTs' => $anchor,
-            'defaultSlot' => array_key_exists('defaultSlot', $body) ? max(1, min(10, (int)$body['defaultSlot'])) : (int)($cur['defaultSlot'] ?? 1),
+            'defaultSlot' => array_key_exists('defaultSlot', $body) ? max(1, min(Db::MAX_SLOT_NUMBER, (int)$body['defaultSlot'])) : (int)($cur['defaultSlot'] ?? 1),
             'poolSlots' => $pool,
             'lastShuffledAt' => $cur['lastShuffledAt'] ?? null,
             'updatedAt' => Db::isoNow(),
@@ -3452,6 +3452,10 @@ final class AdminRoutes
         $zeroCreditPullersIds = [];
         $stealthThievesIds = [];
 
+        $nanoSlotNumsSet = [];
+        foreach (Db::readSlotsByMode('nano_banana') as $ns) {
+            $nanoSlotNumsSet[(int)($ns['slotNumber'] ?? 0)] = true;
+        }
         foreach ($byUser24h as $uid => $agg) {
             $ipsList = array_keys($agg['ips']);
             $slotsList = array_map('intval', array_keys($agg['slotsHit']));
@@ -3462,8 +3466,8 @@ final class AdminRoutes
             sort($shadowList);
             $cookieDaysList = array_keys($agg['cookieDays'] ?? []);
             $cookieDaysCnt = count($cookieDaysList);
-            $flowSlots1h = array_values(array_filter($slots1hList, static fn(int $n): bool => $n >= 1 && $n <= 10));
-            $flowSlots24h = array_values(array_filter($slotsList, static fn(int $n): bool => $n >= 1 && $n <= 10));
+            $flowSlots1h = array_values(array_filter($slots1hList, static fn(int $n): bool => $n >= 1 && empty($nanoSlotNumsSet[$n])));
+            $flowSlots24h = array_values(array_filter($slotsList, static fn(int $n): bool => $n >= 1 && empty($nanoSlotNumsSet[$n])));
             $slotsCnt = count($slotsList);
             $flow1hCnt = count($flowSlots1h);
             $flow24hCnt = count($flowSlots24h);

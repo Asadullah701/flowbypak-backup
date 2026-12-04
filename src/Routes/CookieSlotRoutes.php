@@ -50,7 +50,12 @@ final class CookieSlotRoutes
 
         if ($method === 'GET' && $path === '/admin/slots') {
             Helpers::requireAdmin();
-            Http::json(['success' => true, 'slots' => Db::readSlots()]);
+            Http::json(['success' => true, 'slots' => Db::readSlots(), 'maxSlots' => Db::MAX_SLOT_NUMBER]);
+        }
+        if ($method === 'POST' && $path === '/admin/slots/create') {
+            Helpers::requireAdmin();
+            self::createSlots();
+            return true;
         }
         if ($method === 'POST' && $path === '/admin/slots/bulk') {
             Helpers::requireAdmin();
@@ -72,6 +77,11 @@ final class CookieSlotRoutes
             self::renameSlot((int)$m[1]);
             return true;
         }
+        if ($method === 'POST' && preg_match('#^/admin/slots/(\d+)/remove$#', $path, $m)) {
+            Helpers::requireAdmin();
+            self::removeExtraSlot((int)$m[1]);
+            return true;
+        }
         if ($method === 'POST' && preg_match('#^/admin/slots/([^/]+)$#', $path, $m)) {
             $admin = Helpers::requireAdmin();
             self::saveSlot($m[1], $admin);
@@ -79,6 +89,10 @@ final class CookieSlotRoutes
         }
         if ($method === 'DELETE' && preg_match('#^/admin/slots/(\d+)$#', $path, $m)) {
             Helpers::requireAdmin();
+            if (in_array(strtolower((string)Http::query('remove', '')), ['1', 'true', 'yes'], true)) {
+                self::removeExtraSlot((int)$m[1]);
+                return true;
+            }
             self::clearSlot((int)$m[1]);
             return true;
         }
@@ -195,11 +209,52 @@ final class CookieSlotRoutes
         ]);
     }
 
+    private static function createSlots(): void
+    {
+        $body = Http::body();
+        $rawMode = strtolower(trim((string)($body['mode'] ?? 'google_flow')));
+        $mode = in_array($rawMode, ['nano', 'nano_banana', 'nanobanana'], true) ? 'nano_banana' : 'google_flow';
+        $count = max(1, min(50, (int)($body['count'] ?? 1)));
+        $customName = trim((string)($body['name'] ?? ''));
+
+        $res = Db::createExtraSlots($mode, $count, $customName);
+        $createdCount = count($res['created']);
+        if ($createdCount === 0) {
+            Http::json(['success' => false, 'error' => 'Maximum slot capacity (' . Db::MAX_SLOT_NUMBER . ') reached.'], 400);
+        }
+        $label = $mode === 'nano_banana' ? 'Nano Banana' : 'Google Flow';
+        Http::json([
+            'success' => true,
+            'createdCount' => $createdCount,
+            'created' => $res['created'],
+            'slots' => $res['slots'],
+            'maxSlots' => Db::MAX_SLOT_NUMBER,
+            'message' => "Added {$createdCount} new {$label} slot" . ($createdCount === 1 ? '' : 's') . '!',
+        ]);
+    }
+
+    private static function removeExtraSlot(int $slotNum): void
+    {
+        if ($slotNum < 16 || $slotNum > Db::MAX_SLOT_NUMBER) {
+            Http::json(['success' => false, 'error' => 'Base slots 1–15 cannot be deleted (use Clear to empty cookies).'], 400);
+        }
+        $ok = Db::deleteExtraSlot($slotNum);
+        if (!$ok) {
+            Http::json(['success' => false, 'error' => "Slot $slotNum not found."], 404);
+        }
+        Http::json([
+            'success' => true,
+            'removedSlot' => $slotNum,
+            'slots' => Db::readSlots(),
+            'message' => "Extra Slot $slotNum permanently removed.",
+        ]);
+    }
+
     private static function saveSlot(string $rawSlotNum, array $admin): void
     {
         $slotNum = (int)$rawSlotNum;
-        if ($slotNum < 1 || $slotNum > 15) {
-            Http::json(['success' => false, 'error' => "Invalid slot number $rawSlotNum. Allowed: 1 to 15."], 400);
+        if ($slotNum < 1 || $slotNum > Db::MAX_SLOT_NUMBER) {
+            Http::json(['success' => false, 'error' => "Invalid slot number $rawSlotNum. Allowed: 1 to " . Db::MAX_SLOT_NUMBER . '.'], 400);
         }
 
         $body = Http::body();
@@ -209,8 +264,11 @@ final class CookieSlotRoutes
             Http::json(['success' => false, 'error' => 'Please paste a valid JSON cookie array or Netscape format.'], 400);
         }
 
-        $defaultType = Helpers::getSlotTypeTag($slotNum);
         $existing = Db::readSlotByNumber($slotNum);
+        $reqMode = strtolower(trim((string)($body['mode'] ?? '')));
+        $defaultType = ($reqMode === 'nano' || $reqMode === 'nano_banana')
+            ? 'Nano Banana Pro'
+            : Helpers::getSlotTypeTag($slotNum, is_array($existing) ? (string)($existing['serverType'] ?? '') : null);
         $slotName = (!empty($body['name']) && is_string($body['name']) && trim($body['name']) !== '')
             ? trim($body['name'])
             : (!empty($existing['name']) ? (string)$existing['name'] : "Server $slotNum ($defaultType)");
@@ -219,6 +277,7 @@ final class CookieSlotRoutes
             'slotNumber' => $slotNum,
             'name' => $slotName,
             'serverType' => $defaultType,
+            'mode' => str_contains(strtolower($defaultType), 'nano') ? 'nano_banana' : 'google_flow',
             'status' => 'ACTIVE',
             'cookieCount' => count($cookies),
             'updatedAt' => date('m/d/Y, H:i:s'),
@@ -376,7 +435,7 @@ final class CookieSlotRoutes
 
     private static function pickRoundRobinNanoSlot(array $slotsList): array
     {
-        $nanoPool = array_values(array_filter($slotsList, fn($s) => (int)($s['slotNumber'] ?? 0) >= 11 && (int)($s['slotNumber'] ?? 0) <= 15));
+        $nanoPool = array_values(array_filter($slotsList, static fn($s): bool => Db::isNanoSlot($s)));
         usort($nanoPool, fn($a, $b) => ((int)$a['slotNumber']) <=> ((int)$b['slotNumber']));
         $activeWithCookies = array_values(array_filter($nanoPool, fn($s) => ($s['status'] ?? '') === 'ACTIVE' && !empty($s['cookies'])));
         $candidates = !empty($activeWithCookies)
@@ -425,11 +484,16 @@ final class CookieSlotRoutes
 
         $scopedSlots = $isAllMode
             ? Db::readSlots()
-            : ($isNanoMode ? Db::readSlotsByRange(11, 15) : Db::readSlotsByRange(1, 10));
+            : ($isNanoMode ? Db::readSlotsByMode('nano_banana') : Db::readSlotsByMode('google_flow'));
+
+        // Keep legacy (pre-dynamic) extensions strictly within Slots 1..10 so old users never break when Admin adds Slot #16+
+        if (!$isNanoMode && !$isAllMode && !Helpers::clientSupportsDynamicSlots()) {
+            $scopedSlots = array_values(array_filter($scopedSlots, static fn($s): bool => (int)($s['slotNumber'] ?? 0) <= 10));
+        }
 
         // Lock Site Free Trial users to ONLY their assigned Cookie Slot (zero extension changes needed)
         $forcedTrialSlot = !$isNanoMode ? Helpers::getSiteTrialAssignedSlot($access['user'] ?? null) : 0;
-        if ($forcedTrialSlot >= 1 && $forcedTrialSlot <= 10) {
+        if ($forcedTrialSlot >= 1 && $forcedTrialSlot <= Db::MAX_SLOT_NUMBER) {
             $scopedSlots = array_values(array_filter($scopedSlots, fn($s) => (int)$s['slotNumber'] === $forcedTrialSlot));
         }
 
@@ -444,7 +508,7 @@ final class CookieSlotRoutes
         $singleSlotInlineOnly = !isset($accessPolicy['singleSlotInlineCookies']) || !empty($accessPolicy['singleSlotInlineCookies']);
         $allowedInlineSlotNum = 0;
         if ($includeCookies && $singleSlotInlineOnly) {
-            if ($forcedTrialSlot >= 1 && $forcedTrialSlot <= 10) {
+            if ($forcedTrialSlot >= 1 && $forcedTrialSlot <= Db::MAX_SLOT_NUMBER) {
                 $allowedInlineSlotNum = $forcedTrialSlot;
             } elseif (!empty($assignedServer['defaultSlot'])) {
                 $allowedInlineSlotNum = (int)$assignedServer['defaultSlot'];
@@ -467,7 +531,8 @@ final class CookieSlotRoutes
             if ($vts > $maxVer) {
                 $maxVer = $vts;
             }
-            $typeTag = Helpers::getSlotTypeTag($num);
+            $slotMode = Db::getSlotMode($s);
+            $typeTag = Helpers::getSlotTypeTag($num, (string)($s['serverType'] ?? ''));
             $fallbackName = "Server $num ($typeTag)";
             $displayName = (!empty($s['name']) && !str_starts_with((string)$s['name'], 'Account ')) ? $s['name'] : $fallbackName;
             $count = (int)($s['cookieCount'] ?? count($s['cookies'] ?? []));
@@ -478,7 +543,7 @@ final class CookieSlotRoutes
                 'filename' => "account_$num.json",
                 'name' => $displayName,
                 'serverType' => $typeTag,
-                'mode' => $num >= 11 ? 'nano_banana' : 'google_flow',
+                'mode' => $slotMode,
                 'cookieCount' => $count,
                 'status' => $s['status'] ?? 'EMPTY',
                 'isActive' => $isActive,
@@ -772,9 +837,16 @@ final class CookieSlotRoutes
         $forceRotate = ($rotate === '1' || $rotate === 'true' || strtolower((string)$requestedSlot) === 'auto');
         $digits = preg_replace('/\D/', '', (string)$requestedSlot);
         $requestedNum = (!$forceRotate && $digits !== '') ? (int)$digits : null;
-        $isNanoMode = in_array($rawMode, ['nano', 'nano_banana', 'nanobanana'], true) || ($requestedNum !== null && $requestedNum >= 11 && $requestedNum <= 15);
+        $reqSlotRow = ($requestedNum !== null && $requestedNum >= 1 && $requestedNum <= Db::MAX_SLOT_NUMBER)
+            ? Db::readSlotByNumber($requestedNum)
+            : null;
+        $isNanoMode = in_array($rawMode, ['nano', 'nano_banana', 'nanobanana'], true)
+            || ($rawMode === '' && is_array($reqSlotRow) && Db::isNanoSlot($reqSlotRow));
 
-        $poolSlots = $isNanoMode ? Db::readSlotsByRange(11, 15) : Db::readSlotsByRange(1, 10);
+        $poolSlots = $isNanoMode ? Db::readSlotsByMode('nano_banana') : Db::readSlotsByMode('google_flow');
+        if (!$isNanoMode && !Helpers::clientSupportsDynamicSlots()) {
+            $poolSlots = array_values(array_filter($poolSlots, static fn($s): bool => (int)($s['slotNumber'] ?? 0) <= 10));
+        }
         usort($poolSlots, fn($a, $b) => ((int)$a['slotNumber']) <=> ((int)$b['slotNumber']));
         $healthyActiveSlots = array_values(array_filter($poolSlots, fn($s) => ($s['status'] ?? '') === 'ACTIVE' && count($s['cookies'] ?? []) >= 3));
         $activeSlots = !empty($healthyActiveSlots)
@@ -784,7 +856,7 @@ final class CookieSlotRoutes
         $activeSlot = null;
         $assignedIndex = 0;
         $forcedTrialSlot = !$isNanoMode ? Helpers::getSiteTrialAssignedSlot($access['user'] ?? null) : 0;
-        if ($forcedTrialSlot >= 1 && $forcedTrialSlot <= 10) {
+        if ($forcedTrialSlot >= 1 && $forcedTrialSlot <= Db::MAX_SLOT_NUMBER) {
             $requestedNum = $forcedTrialSlot;
             $forceRotate = false;
             $activeSlots = array_values(array_filter($poolSlots, fn($s) => (int)$s['slotNumber'] === $forcedTrialSlot));
@@ -943,18 +1015,19 @@ final class CookieSlotRoutes
         }
 
         $num = str_starts_with($id, 'slot_') ? (int)substr($id, 5) : (ctype_digit($id) ? (int)$id : 0);
-        if ($num >= 1 && $num <= 10) {
+        $initialTarget = ($num >= 1 && $num <= Db::MAX_SLOT_NUMBER) ? Db::readSlotByNumber($num) : null;
+        if ($initialTarget && !Db::isNanoSlot($initialTarget)) {
             $forcedTrialSlot = Helpers::getSiteTrialAssignedSlot($access['user'] ?? null);
-            if ($forcedTrialSlot >= 1 && $forcedTrialSlot <= 10) {
+            if ($forcedTrialSlot >= 1 && $forcedTrialSlot <= Db::MAX_SLOT_NUMBER) {
                 $num = $forcedTrialSlot;
+                $initialTarget = Db::readSlotByNumber($num);
             }
         }
-        $targetSlot = ($num >= 1 && $num <= 15) ? Db::readSlotByNumber($num) : null;
+        $targetSlot = $initialTarget;
         if ($targetSlot) {
             $resolvedSlot = $targetSlot;
-            $slotNum = (int)$targetSlot['slotNumber'];
-            if ($slotNum >= 11 && $slotNum <= 15 && empty($targetSlot['cookies'])) {
-                $nanoPool = Db::readSlotsByRange(11, 15);
+            if (Db::isNanoSlot($targetSlot) && empty($targetSlot['cookies'])) {
+                $nanoPool = Db::readSlotsByMode('nano_banana');
                 $rr = self::pickRoundRobinNanoSlot($nanoPool);
                 if ($rr['slot']) {
                     $resolvedSlot = $rr['slot'];
@@ -979,9 +1052,10 @@ final class CookieSlotRoutes
             self::enforceCookieScrapeGuard($access['user'] ?? null, (int)($resolvedSlot['slotNumber'] ?? 0), '/cookies/' . $id, $vts);
             $cnt = (int)($resolvedSlot['cookieCount'] ?? count($resolvedSlot['cookies'] ?? []));
             $slotCookies = $resolvedSlot['cookies'] ?? [];
+            $resolvedMode = Db::getSlotMode($resolvedSlot);
             Http::json(self::applyOptInCookieEncryption([
                 'success' => true,
-                'mode' => ((int)$resolvedSlot['slotNumber']) >= 11 ? 'nano_banana' : 'google_flow',
+                'mode' => $resolvedMode,
                 'slotNumber' => $resolvedSlot['slotNumber'],
                 'versionTs' => $vts,
                 'data' => $slotCookies,
@@ -991,7 +1065,7 @@ final class CookieSlotRoutes
                     'filename' => 'account_' . $resolvedSlot['slotNumber'] . '.json',
                     'cookieCount' => $cnt,
                     'name' => $resolvedSlot['name'],
-                    'serverType' => Helpers::getSlotTypeTag((int)$resolvedSlot['slotNumber']),
+                    'serverType' => Helpers::getSlotTypeTag((int)$resolvedSlot['slotNumber'], (string)($resolvedSlot['serverType'] ?? '')),
                 ],
             ], $slotCookies));
         }

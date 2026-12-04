@@ -1241,10 +1241,10 @@ final class Db
             'mobileApp' => [
                 'enabled' => true,
                 'title' => 'PakFlow Android App',
-                'version' => '2.8',
+                'version' => '2.9',
                 'forceUpdate' => false,
-                'releaseNotes' => 'Strict account-isolated My Projects, live credits pill, Session bottom sheet & encrypted sessions.',
-                'fileName' => 'PakFlow_Android_v2.8.apk',
+                'releaseNotes' => 'Dynamic unlimited slots support (1-250), strict account-isolated My Projects, live credits pill & Protocol v3 AES-256-GCM.',
+                'fileName' => 'PakFlow_Android_v2.9.apk',
                 'fileSize' => '270 KB',
                 'downloadUrl' => '/downloads/mobile-app',
                 'updatedAt' => $now,
@@ -1284,13 +1284,13 @@ final class Db
             'desktopApp' => [
                 'enabled' => true,
                 'title' => 'PakFlow Desktop App',
-                'version' => '1.0.11',
+                'version' => '1.0.12',
                 'minVersion' => '1.0.0',
-                'downloadUrl' => 'https://github.com/pakrizwan69/flow/releases/latest/download/PakFlow-Setup-1.0.11.exe',
+                'downloadUrl' => 'https://github.com/pakrizwan69/flow/releases/latest/download/PakFlow-Setup-1.0.12.exe',
                 'updateFeedUrl' => 'https://github.com/pakrizwan69/flow/releases/latest/download/',
                 'forceUpdate' => false,
-                'releaseNotes' => 'Strict account-isolated My Projects, clean session-revoked notice, Profile Mask z-index fix & Protocol v3 AES-256-GCM.',
-                'fileName' => 'PakFlow-Setup-1.0.11.exe',
+                'releaseNotes' => 'Dynamic unlimited cookie slots (1-250), strict account-isolated My Projects, clean session-revoked notice & Protocol v3 AES-256-GCM.',
+                'fileName' => 'PakFlow-Setup-1.0.12.exe',
                 'fileSize' => '82.4 MB',
                 'allowCustomProxy' => false,
                 'proxies' => [],
@@ -1912,6 +1912,30 @@ final class Db
         return self::writeFileAtomic(self::dataDir() . DIRECTORY_SEPARATOR . 'tool_cookies.json', $toolCookies, true);
     }
 
+    public const MAX_SLOT_NUMBER = 250;
+
+    public static function getSlotMode(array $slot): string
+    {
+        $explicit = strtolower(trim((string)($slot['mode'] ?? '')));
+        if ($explicit === 'nano_banana' || $explicit === 'nano') {
+            return 'nano_banana';
+        }
+        if ($explicit === 'google_flow' || $explicit === 'flow') {
+            return 'google_flow';
+        }
+        $serverType = strtolower(trim((string)($slot['serverType'] ?? ($slot['server_type'] ?? ''))));
+        if ($serverType !== '') {
+            return str_contains($serverType, 'nano') ? 'nano_banana' : 'google_flow';
+        }
+        $slotNum = (int)($slot['slotNumber'] ?? ($slot['slot_number'] ?? 0));
+        return ($slotNum >= 11 && $slotNum <= 15) ? 'nano_banana' : 'google_flow';
+    }
+
+    public static function isNanoSlot(array $slot): bool
+    {
+        return self::getSlotMode($slot) === 'nano_banana';
+    }
+
     private static function buildDefaultSlots(): array
     {
         $slots = [];
@@ -1923,6 +1947,7 @@ final class Db
                 'slotNumber' => $slotNum,
                 'name' => "Server $slotNum ($serverType)",
                 'serverType' => $serverType,
+                'mode' => $isNano ? 'nano_banana' : 'google_flow',
                 'status' => $slotNum === 1 ? 'ACTIVE' : 'EMPTY',
                 'cookieCount' => 0,
                 'updatedAt' => null,
@@ -1937,31 +1962,45 @@ final class Db
     {
         $arr = is_array($list) ? $list : [];
         $defaults = self::buildDefaultSlots();
-        $out = [];
+        $byNum = [];
         foreach ($defaults as $def) {
-            $found = null;
-            foreach ($arr as $s) {
-                if (is_array($s) && (int)($s['slotNumber'] ?? 0) === $def['slotNumber']) {
-                    $found = $s;
-                    break;
-                }
+            $byNum[(int)$def['slotNumber']] = $def;
+        }
+        foreach ($arr as $s) {
+            if (!is_array($s)) {
+                continue;
             }
-            if ($found !== null) {
-                $merged = array_merge($def, $found);
-                $merged['slotNumber'] = $def['slotNumber'];
-                $out[] = $merged;
+            $num = (int)($s['slotNumber'] ?? 0);
+            if ($num < 1 || $num > self::MAX_SLOT_NUMBER) {
+                continue;
+            }
+            if (isset($byNum[$num])) {
+                $merged = array_merge($byNum[$num], $s);
+                $merged['slotNumber'] = $num;
+                $merged['mode'] = self::getSlotMode($merged);
+                $byNum[$num] = $merged;
             } else {
-                $out[] = $def;
+                $mode = self::getSlotMode($s);
+                $serverType = trim((string)($s['serverType'] ?? '')) ?: ($mode === 'nano_banana' ? 'Nano Banana Pro' : 'Images');
+                $s['slotNumber'] = $num;
+                $s['serverType'] = $serverType;
+                $s['mode'] = $mode;
+                $s['name'] = trim((string)($s['name'] ?? '')) ?: "Server $num ($serverType)";
+                $s['status'] = (string)($s['status'] ?? 'EMPTY');
+                $s['cookies'] = is_array($s['cookies'] ?? null) ? $s['cookies'] : [];
+                $s['cookieCount'] = (int)($s['cookieCount'] ?? count($s['cookies']));
+                $byNum[$num] = $s;
             }
         }
-        return $out;
+        ksort($byNum, SORT_NUMERIC);
+        return array_values($byNum);
     }
 
     public static function getSlotsVersion(?int $slotNumber = null): string
     {
         if (Database::isEnabled()) {
             $pdo = Database::pdo();
-            if ($slotNumber !== null && $slotNumber >= 1 && $slotNumber <= 15) {
+            if ($slotNumber !== null && $slotNumber >= 1 && $slotNumber <= self::MAX_SLOT_NUMBER) {
                 $stmt = $pdo->prepare('SELECT COALESCE(version_ts, 0) FROM cookie_slots WHERE slot_number = ? LIMIT 1');
                 $stmt->execute([$slotNumber]);
                 $val = $stmt->fetchColumn();
@@ -2011,7 +2050,7 @@ final class Db
         if (!is_array($cookies)) {
             $cookies = [];
         }
-        return [
+        $slot = [
             'slotNumber' => (int)$r['slot_number'],
             'name' => (string)$r['name'],
             'serverType' => (string)$r['server_type'],
@@ -2022,11 +2061,13 @@ final class Db
             'cookies' => $cookies,
             'versionTs' => (int)($r['version_ts'] ?? 0),
         ];
+        $slot['mode'] = self::getSlotMode($slot);
+        return $slot;
     }
 
     public static function readSlotByNumber(int $slotNum): ?array
     {
-        if ($slotNum < 1 || $slotNum > 15) {
+        if ($slotNum < 1 || $slotNum > self::MAX_SLOT_NUMBER) {
             return null;
         }
         if (Database::isEnabled()) {
@@ -2037,12 +2078,13 @@ final class Db
                 return self::rowToSlot($row);
             }
             $isVideo = ($slotNum === 1);
-            $isNano = ($slotNum >= 11);
+            $isNano = ($slotNum >= 11 && $slotNum <= 15);
             $serverType = $isVideo ? 'Video' : ($isNano ? 'Nano Banana Pro' : 'Images');
             return [
                 'slotNumber' => $slotNum,
                 'name' => "Server $slotNum ($serverType)",
                 'serverType' => $serverType,
+                'mode' => $isNano ? 'nano_banana' : 'google_flow',
                 'status' => 'EMPTY',
                 'cookieCount' => 0,
                 'updatedAt' => null,
@@ -2084,16 +2126,96 @@ final class Db
         ));
     }
 
+    public static function readSlotsByMode(string $mode): array
+    {
+        $wantNano = in_array(strtolower(trim($mode)), ['nano', 'nano_banana', 'nanobanana'], true);
+        $all = self::readSlots();
+        $filtered = array_values(array_filter(
+            $all,
+            static fn($s): bool => self::isNanoSlot($s) === $wantNano
+        ));
+        usort($filtered, static fn($a, $b): int => ((int)($a['slotNumber'] ?? 0)) <=> ((int)($b['slotNumber'] ?? 0)));
+        return $filtered;
+    }
+
+    public static function createExtraSlots(string $mode = 'google_flow', int $count = 1, string $customName = ''): array
+    {
+        $isNano = in_array(strtolower(trim($mode)), ['nano', 'nano_banana', 'nanobanana'], true);
+        $normMode = $isNano ? 'nano_banana' : 'google_flow';
+        $count = max(1, min(50, $count));
+
+        $existing = self::readSlots();
+        $used = [];
+        foreach ($existing as $s) {
+            $used[(int)($s['slotNumber'] ?? 0)] = true;
+        }
+
+        $created = [];
+        $candidate = 16;
+        while (count($created) < $count && $candidate <= self::MAX_SLOT_NUMBER) {
+            if (!isset($used[$candidate])) {
+                $serverType = $isNano ? 'Nano Banana Pro' : 'Images';
+                $label = ($count === 1 && trim($customName) !== '')
+                    ? trim($customName)
+                    : ($isNano ? "Nano Slot $candidate" : "Server $candidate ($serverType)");
+                $slotPayload = [
+                    'slotNumber' => $candidate,
+                    'name' => $label,
+                    'serverType' => $serverType,
+                    'mode' => $normMode,
+                    'status' => 'EMPTY',
+                    'cookieCount' => 0,
+                    'updatedAt' => null,
+                    'updatedBy' => 'Super Admin',
+                    'cookies' => [],
+                ];
+                $res = self::upsertSingleSlot($slotPayload, true);
+                $created[] = $res['slot'];
+                $used[$candidate] = true;
+            }
+            $candidate++;
+        }
+
+        self::$slotsCache = null;
+        return [
+            'created' => $created,
+            'slots' => self::readSlots(),
+        ];
+    }
+
+    public static function deleteExtraSlot(int $slotNum): bool
+    {
+        if ($slotNum < 16 || $slotNum > self::MAX_SLOT_NUMBER) {
+            return false;
+        }
+        if (Database::isEnabled()) {
+            $stmt = Database::pdo()->prepare('DELETE FROM cookie_slots WHERE slot_number = ?');
+            $stmt->execute([$slotNum]);
+            self::$slotsCache = null;
+            self::invalidateRuntimeCaches(false, true);
+            return $stmt->rowCount() > 0;
+        }
+        $slots = self::readSlots();
+        $next = array_values(array_filter($slots, static fn($s): bool => (int)($s['slotNumber'] ?? 0) !== $slotNum));
+        if (count($next) === count($slots)) {
+            return false;
+        }
+        self::writeSlots($next);
+        self::$slotsCache = null;
+        return true;
+    }
+
     public static function upsertSingleSlot(array $slot, bool $forceBumpVersion = false): array
     {
         $slotNum = (int)($slot['slotNumber'] ?? 0);
-        if ($slotNum < 1 || $slotNum > 15) {
+        if ($slotNum < 1 || $slotNum > self::MAX_SLOT_NUMBER) {
             throw new \InvalidArgumentException("Invalid slot number: $slotNum");
         }
         $cookies = is_array($slot['cookies'] ?? null) ? $slot['cookies'] : [];
         $cookieCount = (int)($slot['cookieCount'] ?? count($cookies));
         $name = (string)($slot['name'] ?? '');
         $serverType = (string)($slot['serverType'] ?? 'Images');
+        $slot['mode'] = self::getSlotMode(array_merge($slot, ['serverType' => $serverType, 'slotNumber' => $slotNum]));
         $status = (string)($slot['status'] ?? 'EMPTY');
         $updatedAt = isset($slot['updatedAt']) ? (string)$slot['updatedAt'] : null;
         $updatedBy = (string)($slot['updatedBy'] ?? 'Super Admin');
@@ -2147,6 +2269,7 @@ final class Db
                 }
                 if (!$replaced) {
                     self::$slotsCache[] = $slot;
+                    usort(self::$slotsCache, static fn($a, $b) => ((int)$a['slotNumber']) <=> ((int)$b['slotNumber']));
                 }
             }
             self::invalidateRuntimeCaches(false, true);
@@ -2193,20 +2316,7 @@ final class Db
             $rows = Database::pdo()->query('SELECT * FROM cookie_slots ORDER BY slot_number ASC')->fetchAll();
             $out = [];
             foreach ($rows as $r) {
-                $cookies = json_decode((string)($r['cookies_json'] ?? '[]'), true);
-                if (!is_array($cookies)) {
-                    $cookies = [];
-                }
-                $out[] = [
-                    'slotNumber' => (int)$r['slot_number'],
-                    'name' => (string)$r['name'],
-                    'serverType' => (string)$r['server_type'],
-                    'status' => (string)$r['status'],
-                    'cookieCount' => (int)$r['cookie_count'],
-                    'updatedAt' => $r['updated_at'],
-                    'updatedBy' => (string)($r['updated_by'] ?? 'Super Admin'),
-                    'cookies' => $cookies,
-                ];
+                $out[] = self::rowToSlot($r);
             }
             if (empty($out)) {
                 $defaults = self::buildDefaultSlots();
