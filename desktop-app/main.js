@@ -2423,7 +2423,7 @@ ipcMain.handle('pakflow:ext-runtime-message', async (_e, msg) => {
     try {
       let amt = Math.round(Number(msg.amount));
       if (!Number.isFinite(amt) || amt < 1 || amt > 200) amt = 20;
-      const res = await apiFetch('/api/user/deduct-credits?ext_v=2.0', {
+      const res = await apiFetch(`/api/user/deduct-credits?ext_v=${encodeURIComponent(PAKFLOW_EXT_VER)}`, {
         method: 'POST',
         body: { amount: amt },
       });

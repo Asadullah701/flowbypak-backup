@@ -50,9 +50,13 @@
     }
   } catch (_e) {}
 
+  var lastBridgeDeductAt = 0;
   window.addEventListener("message", function (ev) {
     if (!ev || ev.source !== window || !ev.data || ev.data.type !== "PAKFLOW_DEDUCT_CREDITS") return;
     try {
+      var now = Date.now();
+      if (now - lastBridgeDeductAt < 3000) return;
+      lastBridgeDeductAt = now;
       var amt = Number(ev.data.amount);
       if (!Number.isFinite(amt) || amt < 1 || amt > 200) {
         amt = 20;

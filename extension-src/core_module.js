@@ -100,7 +100,11 @@
   };
 
   function cleanText(raw) {
-    const t = String(raw || '').replace(/volume_up|arrow_drop_down/g, '').trim();
+    const t = String(raw || '')
+      .replace(/volume_up|arrow_drop_down/g, '')
+      .replace(/\bLeaving\s+[A-Za-z]{3,9}\s+\d{1,2}\b/gi, '')
+      .replace(/\s+/g, ' ')
+      .trim();
     if (t.includes('Lower Priority')) return t;
     if (t.includes('Omni 1.2')) return 'Omni 1.2 Flash';
     if (t.includes('Omni 1.1')) return 'Omni 1.1 Flash';
@@ -150,6 +154,7 @@
   let waitStartTime = 0;
   let isGenerating = false;
   let lastDeductTime = 0;
+  let prevActiveProgCount = 0;
 
   function findCreditEl() {
     const el =
@@ -167,43 +172,121 @@
     );
   }
 
+  function isSubmitButtonEl(b) {
+    if (!b || b.tagName !== 'BUTTON') return false;
+    const txt = (b.textContent || '').trim();
+    if (txt.includes('arrow_forward') || txt.includes('arrow_upward')) return true;
+    const low = txt.toLowerCase();
+    if (low === 'send' || low === 'create' || low === 'generate') return true;
+    const aria = (b.getAttribute('aria-label') || '').toLowerCase();
+    if (aria && /^(create|generate|submit|send)\b/.test(aria)) return true;
+    return false;
+  }
+
   function findSubmitButton() {
-    return Array.from(document.querySelectorAll('button')).find(
-      (b) => b.textContent && b.textContent.includes('arrow_forward')
-    );
+    return Array.from(document.querySelectorAll('button')).find((b) => isSubmitButtonEl(b));
+  }
+
+  function detectCurrentCost() {
+    if (isImageModeActive) {
+      const creditElImg = findCreditEl();
+      if (creditElImg && /^\d+/.test((creditElImg.textContent || '').trim())) {
+        const parsedImg = parseInt((creditElImg.textContent || '').trim(), 10);
+        if (parsedImg >= 1 && parsedImg <= 200) return parsedImg;
+      }
+      return 10;
+    }
+    let cost = 20;
+    const creditEl = findCreditEl();
+    const fakeBtn = document.querySelector('button[data-fake-model]');
+    const modelBtn = findModelMenuButton();
+    if (creditEl && creditEl.getAttribute('data-fake-credits')) {
+      const c = parseInt(creditEl.getAttribute('data-fake-credits'), 10);
+      if (c >= 1 && c <= 200) cost = c;
+    } else if (fakeModelName && creditMap[fakeModelName]) {
+      cost = parseInt(creditMap[fakeModelName], 10);
+    } else if (fakeBtn && creditMap[fakeBtn.getAttribute('data-fake-model')]) {
+      cost = parseInt(creditMap[fakeBtn.getAttribute('data-fake-model')], 10);
+    } else if (creditEl && /^\d+/.test((creditEl.textContent || '').trim())) {
+      const parsed = parseInt((creditEl.textContent || '').trim(), 10);
+      if (parsed >= 1 && parsed <= 200) cost = parsed;
+    } else if (modelBtn) {
+      const cleanedBtn = cleanText(modelBtn.textContent);
+      if (creditMap[cleanedBtn]) {
+        cost = parseInt(creditMap[cleanedBtn], 10);
+      } else if (/omni\s*1\.2/i.test(cleanedBtn)) {
+        cost = 60;
+      } else if (/omni\s*1\.1/i.test(cleanedBtn)) {
+        cost = 12;
+      } else if (/veo/i.test(cleanedBtn) && /quality/i.test(cleanedBtn)) {
+        cost = 100;
+      } else if (/veo/i.test(cleanedBtn) && /lite/i.test(cleanedBtn)) {
+        cost = 5;
+      } else if (/veo/i.test(cleanedBtn) && /fast/i.test(cleanedBtn)) {
+        cost = 20;
+      }
+    }
+    return (Number.isFinite(cost) && cost >= 1 && cost <= 200) ? cost : 20;
+  }
+
+  function dispatchRealCreditDeduction(costAmount, forceVideoProject) {
+    const now = Date.now();
+    if (now - lastDeductTime < 3500) return false;
+    const safeCost = (Number.isFinite(costAmount) && costAmount >= 1 && costAmount <= 200) ? Math.round(costAmount) : 20;
+    lastDeductTime = now;
+
+    fakeBalance = Math.max(0, fakeBalance - safeCost);
+    try {
+      if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local) {
+        chrome.storage.local.set({ fakeBalance });
+      }
+    } catch {}
+    const totalEl = document.querySelector("a[href*='flow_ai_credits_page']");
+    if (totalEl) totalEl.setAttribute('data-fake-total-credits', String(fakeBalance));
+
+    // Directly notify Extension Background / Desktop Main / Android Native so ALL 3 platforms deduct real DB credits!
+    try {
+      if (typeof chrome !== 'undefined' && chrome.runtime && typeof chrome.runtime.sendMessage === 'function') {
+        const isVidProj = forceVideoProject !== false && !isImageModeActive;
+        const mProj = isVidProj ? String(location.pathname || '').match(/\/project\/([^/?#]+)/i) : null;
+        const rawProjId = mProj && mProj[1] ? String(mProj[1]).trim() : '';
+        const projId = rawProjId ? rawProjId.toLowerCase() : '';
+        const projUrl = rawProjId ? String(location.href || ('https://flow.google.com/project/' + rawProjId)) : '';
+        let promptTxt = '';
+        if (isVidProj) {
+          try {
+            const ta = document.querySelector('textarea, [contenteditable="true"]');
+            if (ta) promptTxt = String(ta.value || ta.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 140);
+          } catch {}
+        }
+        chrome.runtime.sendMessage({
+          type: 'PAKFLOW_DEDUCT_CREDITS',
+          amount: safeCost,
+          projectId: projId,
+          rawId: rawProjId,
+          url: projUrl,
+          prompt: promptTxt
+        }, () => { void (chrome.runtime && chrome.runtime.lastError); });
+      }
+    } catch {}
+    return true;
   }
 
   function queueDeduction() {
     const submitBtn = findSubmitButton();
-    if (submitBtn && submitBtn.getAttribute('aria-disabled') !== 'true' && !submitBtn.disabled) {
-      let cost = 60;
-      const creditEl = findCreditEl();
-      const fakeBtn = document.querySelector('button[data-fake-model]');
-      if (creditEl && creditEl.getAttribute('data-fake-credits')) {
-        cost = parseInt(creditEl.getAttribute('data-fake-credits'), 10);
-      } else if (fakeModelName && creditMap[fakeModelName]) {
-        cost = parseInt(creditMap[fakeModelName], 10);
-      } else if (fakeBtn && creditMap[fakeBtn.getAttribute('data-fake-model')]) {
-        cost = parseInt(creditMap[fakeBtn.getAttribute('data-fake-model')], 10);
-      } else if (creditEl && /^\d+/.test((creditEl.textContent || '').trim())) {
-        const parsed = parseInt((creditEl.textContent || '').trim(), 10);
-        if (parsed > 0) cost = parsed;
-      }
-      const now = Date.now();
-      if (now - lastDeductTime > 2000) {
-        fakeBalance = Math.max(0, fakeBalance - cost);
-        try {
-          if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local) {
-            chrome.storage.local.set({ fakeBalance });
-          }
-        } catch {}
-        const totalEl = document.querySelector("a[href*='flow_ai_credits_page']");
-        if (totalEl) totalEl.setAttribute('data-fake-total-credits', String(fakeBalance));
-        lastDeductTime = now;
-        pendingCost = 0;
-      } else {
-        pendingCost = cost;
-      }
+    const promptInput = document.querySelector('textarea, [contenteditable="true"]');
+    const hasPromptText = Boolean(promptInput && String(promptInput.value || promptInput.textContent || '').trim().length > 0);
+    const btnEnabled = Boolean(submitBtn && submitBtn.getAttribute('aria-disabled') !== 'true' && !submitBtn.disabled);
+    if (!btnEnabled && !hasPromptText) return;
+
+    const cost = detectCurrentCost();
+    const now = Date.now();
+    if (dispatchRealCreditDeduction(cost, !isImageModeActive)) {
+      pendingCost = 0;
+    } else {
+      pendingCost = cost;
+    }
+    if (!isImageModeActive) {
       isWaitingForPercentage = true;
       isLockedBySubmission = true;
       waitStartTime = now;
@@ -342,20 +425,26 @@
   // ── Keyboard / Submit Guard ──
   ['keydown', 'keyup', 'keypress'].forEach((evType) => {
     window.addEventListener(evType, (e) => {
-      if (e.key === 'Enter' || e.keyCode === 13) {
-        if ((!isImageModeActive && setupState < 6) || isGenerating || isLockedBySubmission) {
+      if ((e.key === 'Enter' || e.keyCode === 13) && !e.shiftKey) {
+        const lpBypass = Date.now() <= lpUnavailableUntil;
+        if ((!isImageModeActive && !lpBypass && setupState < 6) || isGenerating || isLockedBySubmission) {
           e.preventDefault();
           e.stopPropagation();
           e.stopImmediatePropagation();
-        } else if (evType === 'keydown' && setupState === 6 && !isImageModeActive && !isGenerating && !isLockedBySubmission) {
-          queueDeduction();
+        } else if (evType === 'keydown' && !isGenerating && !isLockedBySubmission) {
+          const tgt = e.target;
+          const inPrompt = Boolean(tgt && ((tgt.tagName === 'TEXTAREA') || tgt.isContentEditable || (tgt.closest && tgt.closest('[contenteditable="true"]'))));
+          if (inPrompt) {
+            queueDeduction();
+          }
         }
       }
     }, true);
   });
 
   window.addEventListener('submit', (e) => {
-    if ((!isImageModeActive && setupState < 6) || isGenerating || isLockedBySubmission) {
+    const lpBypass = Date.now() <= lpUnavailableUntil;
+    if ((!isImageModeActive && !lpBypass && setupState < 6) || isGenerating || isLockedBySubmission) {
       e.preventDefault();
       e.stopPropagation();
       e.stopImmediatePropagation();
@@ -365,13 +454,14 @@
   // ── Smooth User Click Interception (4K->1080p & Model Selection) ──
   document.addEventListener('click', (e) => {
     const btn = e.target && e.target.closest && e.target.closest('button');
-    if (btn && btn.textContent && btn.textContent.includes('arrow_forward')) {
-      if ((!isImageModeActive && setupState < 6) || isGenerating || isLockedBySubmission) {
+    if (btn && isSubmitButtonEl(btn)) {
+      const lpBypass = Date.now() <= lpUnavailableUntil;
+      if ((!isImageModeActive && !lpBypass && setupState < 6) || isGenerating || isLockedBySubmission) {
         e.preventDefault();
         e.stopPropagation();
         e.stopImmediatePropagation();
         return;
-      } else if (setupState === 6 && !isImageModeActive && !isGenerating && !isLockedBySubmission) {
+      } else if (!isGenerating && !isLockedBySubmission) {
         queueDeduction();
       }
     }
@@ -398,13 +488,7 @@
             break;
           }
         }
-        fakeBalance = Math.max(0, fakeBalance - 50);
-        try {
-          if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local) {
-            chrome.storage.local.set({ fakeBalance });
-          }
-        } catch {}
-        lastDeductTime = Date.now();
+        dispatchRealCreditDeduction(50, false);
         return;
       }
     }
@@ -418,11 +502,11 @@
     if (cleaned.includes('Veo') || cleaned.includes('Omni')) {
       const hasLpOption = menuHasLowerPriorityItem();
       if (!hasLpOption) {
-        // Video-ingredient / Omni-only mode (no Lower Priority option exists in menu):
-        // Let Google Flow handle the click natively so switching Omni 1.2 <-> Omni 1.1 works smoothly!
+        // Video-ingredient / Omni-only / post-Dec-7 mode (no Lower Priority option exists in menu):
+        // Let Google Flow handle the click natively so switching models works smoothly with zero flicker!
         fakeModelName = cleaned;
         setupState = 6;
-        lpUnavailableUntil = Date.now() + 20000;
+        lpUnavailableUntil = Date.now() + 300000;
         setSilentSetup(false);
         const modelBtn = findModelMenuButton();
         if (modelBtn) modelBtn.removeAttribute('data-fake-model');
@@ -608,11 +692,19 @@
       }
     });
 
-    // Generation progress lock
+    // Generation progress lock & DOM generation-start credit safety net
     const activeProg = Array.from(document.querySelectorAll('div, span')).filter((el) => {
       const t = (el.textContent || '').trim().toLowerCase();
-      return /^\d+%$/.test(t) || t === 'queued';
+      return /^\d+%$/.test(t) || t === 'queued' || t === 'generating';
     });
+    if (activeProg.length > prevActiveProgCount && activeProg.length >= 1) {
+      if (now - lastDeductTime > 4000) {
+        dispatchRealCreditDeduction(pendingCost > 0 ? pendingCost : detectCurrentCost(), !isImageModeActive);
+        pendingCost = 0;
+      }
+    }
+    prevActiveProgCount = activeProg.length;
+
     isGenerating = activeProg.length >= 2;
     if (isWaitingForPercentage) {
       if (now - waitStartTime > 60000) {
@@ -621,14 +713,9 @@
       } else {
         const hasPct = Array.from(document.querySelectorAll('div, span')).some((el) => /^\d+%$/.test((el.textContent || '').trim()));
         if (hasPct) {
-          if (now - lastDeductTime > 3000) {
-            fakeBalance = Math.max(0, fakeBalance - pendingCost);
-            try {
-              if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local) {
-                chrome.storage.local.set({ fakeBalance });
-              }
-            } catch {}
-            lastDeductTime = now;
+          if (pendingCost > 0 && now - lastDeductTime > 3500) {
+            dispatchRealCreditDeduction(pendingCost, !isImageModeActive);
+            pendingCost = 0;
           }
           isWaitingForPercentage = false;
         }
@@ -701,7 +788,7 @@
     const modelBtn = findModelMenuButton();
     const submitBtn = findSubmitButton();
     if (submitBtn) {
-      if (setupState < 6 || isGenerating || isLockedBySubmission) {
+      if ((setupState < 6 && now > lpUnavailableUntil) || isGenerating || isLockedBySubmission) {
         submitBtn.setAttribute('data-hide-submit', 'true');
       } else {
         submitBtn.removeAttribute('data-hide-submit');
@@ -845,9 +932,9 @@
         }
       }
       if (!foundLp && hasAnyModelItem) {
-        // Dropdown mounted with real models (e.g., Omni 1.2 / 1.1 in ingredient mode) and NO Lower Priority option:
-        // Finish cleanly without fighting the menu!
-        lpUnavailableUntil = now + 20000;
+        // Dropdown mounted with real models (e.g., Omni 1.2 / 1.1 or post-Dec-7 models) and NO Lower Priority option:
+        // Finish cleanly without fighting the menu or re-checking every 20s!
+        lpUnavailableUntil = now + 300000;
         lastClickType = '';
         lastActionTime = now;
         if (document.documentElement.classList.contains('pf-silent-setup')) {
