@@ -29,7 +29,10 @@ function renderState(st) {
     $('topBar').classList.add('hidden');
     $('flowLoadingPane').classList.add('hidden');
     $('loginView').classList.remove('hidden');
-    renderUpdatePill(st.updateState);
+    if ($('zoomResetBtn') && Number.isFinite(Number(st.zoomFactor))) {
+    $('zoomResetBtn').textContent = Math.round(Number(st.zoomFactor) * 100) + '%';
+  }
+  renderUpdatePill(st.updateState);
     return;
   }
 
@@ -84,6 +87,9 @@ function renderState(st) {
     proxyLbl.textContent = 'Proxy: OFF';
   }
 
+  if ($('zoomResetBtn') && Number.isFinite(Number(st.zoomFactor))) {
+    $('zoomResetBtn').textContent = Math.round(Number(st.zoomFactor) * 100) + '%';
+  }
   renderUpdatePill(st.updateState);
   if (!$('proxyModal').classList.contains('hidden')) {
     renderProxyModalList();
@@ -166,16 +172,16 @@ function renderVerBadge(upd, appVer) {
   if (verBtn) {
     verBtn.classList.remove('ver-update-launched', 'ver-update-downloading', 'ver-update-ready');
     if (st.status === 'downloaded' && st.version) {
-      verBtn.textContent = `🚀 v${st.version} Ready · Click to Update`;
+      verBtn.textContent = `🚀 v${st.version} Ready`;
       verBtn.title = `Update v${st.version} is downloaded — click to restart & apply now`;
       verBtn.classList.add('ver-update-ready');
     } else if (st.status === 'downloading' && st.version) {
       const pct = Math.max(0, Math.min(100, Number(st.percent || 0)));
-      verBtn.textContent = `⬇ Updating v${st.version} · ${pct}%`;
+      verBtn.textContent = `⬇ v${st.version} · ${pct}%`;
       verBtn.title = `Auto-downloading v${st.version} (${pct}%) — click for details`;
       verBtn.classList.add('ver-update-downloading');
     } else if (st.status === 'available' && st.version) {
-      verBtn.textContent = `✨ v${st.version} Launched · Click to Update`;
+      verBtn.textContent = `✨ v${st.version} Update`;
       verBtn.title = `New version v${st.version} launched! Click to update now`;
       verBtn.classList.add('ver-update-launched');
     } else {
@@ -212,13 +218,8 @@ function renderUpdatePill(upd) {
   renderVerBadge(upd, appState?.appVersion);
   if (!upd) return;
   if (btn) {
-    // Version pill itself now displays the glowing update badge cleanly, so hide duplicate right pill except when downloaded
-    if (upd.status === 'downloaded') {
-      btn.textContent = `Restart & Apply v${upd.version || ''}`;
-      btn.classList.remove('hidden');
-    } else {
-      btn.classList.add('hidden');
-    }
+    // Version pill itself handles Ready/Update cleanly — never show a duplicate button in topbar!
+    btn.classList.add('hidden');
   }
   renderUpdateModalContent(upd);
 
@@ -519,5 +520,30 @@ api.onDownloadEvent((ev) => {
   if (ev.status === 'started') showToast(`Downloading ${ev.filename}...`);
   else if (ev.status === 'completed') showToast(`Saved ${ev.filename} to Downloads\\PakFlow`, 'success');
 });
+
+// ── Zoom Controls (− 100% +) ──
+async function applyFlowZoom(nextFactor) {
+  const clamped = Math.round(Math.max(0.5, Math.min(1.5, Number(nextFactor) || 1.0)) * 10) / 10;
+  if (appState) appState.zoomFactor = clamped;
+  if ($('zoomResetBtn')) $('zoomResetBtn').textContent = Math.round(clamped * 100) + '%';
+  try {
+    await api.setZoom(clamped);
+  } catch (_) {}
+}
+if ($('zoomOutBtn')) {
+  $('zoomOutBtn').addEventListener('click', () => {
+    const cur = Number(appState?.zoomFactor || 1.0);
+    applyFlowZoom(cur - 0.1);
+  });
+}
+if ($('zoomInBtn')) {
+  $('zoomInBtn').addEventListener('click', () => {
+    const cur = Number(appState?.zoomFactor || 1.0);
+    applyFlowZoom(cur + 0.1);
+  });
+}
+if ($('zoomResetBtn')) {
+  $('zoomResetBtn').addEventListener('click', () => applyFlowZoom(1.0));
+}
 
 api.bootstrap().then((st) => renderState(st));

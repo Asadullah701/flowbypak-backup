@@ -8,6 +8,7 @@ contextBridge.exposeInMainWorld('pakflowDesktop', {
   logout: () => ipcRenderer.invoke('pakflow:logout'),
   switchSlot: (slotNumber, mode) => ipcRenderer.invoke('pakflow:switch-slot', { slotNumber, mode }),
   reloadFlow: (hard = false) => ipcRenderer.invoke('pakflow:reload-flow', { hard }),
+  setZoom: (factor) => ipcRenderer.invoke('pakflow:set-zoom', Number(factor)),
   setModalOpen: (isOpen) => ipcRenderer.invoke('pakflow:set-modal-open', Boolean(isOpen)),
   parseProxy: (raw) => ipcRenderer.invoke('pakflow:proxy-parse', raw),
   testProxy: (cfg) => ipcRenderer.invoke('pakflow:proxy-test', cfg),

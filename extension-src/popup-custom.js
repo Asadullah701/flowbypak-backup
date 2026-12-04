@@ -665,7 +665,18 @@
       if (mf && mf.version) myVer = String(mf.version).replace(/^v/i, "").trim();
     } catch (_e) {}
     var bVer = banner && banner.version ? String(banner.version).replace(/^v/i, "").trim() : "";
-    var shouldShow = Boolean(banner && banner.enabled && bVer && bVer !== myVer);
+    var isRemoteNewer = (function (rem, cur) {
+      if (!rem) return false;
+      if (!cur) return true;
+      var a = rem.split(".").map(function (n) { return parseInt(n, 10) || 0; });
+      var b = cur.split(".").map(function (n) { return parseInt(n, 10) || 0; });
+      for (var i = 0; i < Math.max(a.length, b.length); i++) {
+        if ((a[i] || 0) > (b[i] || 0)) return true;
+        if ((a[i] || 0) < (b[i] || 0)) return false;
+      }
+      return false;
+    })(bVer, myVer);
+    var shouldShow = Boolean(banner && banner.enabled && bVer && isRemoteNewer);
     if (!shouldShow) {
       if (existing) existing.remove();
       return;
@@ -678,7 +689,7 @@
       existing.id = "pfSoftUpdateBannerBar";
       existing.target = "_blank";
       existing.rel = "noopener noreferrer";
-      existing.style.cssText = "display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 12px;margin:0 0 8px 0;background:linear-gradient(90deg,#4f46e5,#10b981);color:#fff;font-size:11.5px;font-weight:800;text-decoration:none;border-radius:10px;box-shadow:0 4px 14px rgba(16,185,129,0.28);";
+      existing.style.cssText = "display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;box-sizing:border-box;padding:7px 10px;margin:0 0 8px 0;background:linear-gradient(90deg,#4f46e5,#10b981);color:#fff;font-size:11.5px;font-weight:800;line-height:1.2;text-decoration:none;border-radius:10px;box-shadow:0 4px 14px rgba(16,185,129,0.28);overflow:hidden;";
       if (document.body && document.body.firstChild) {
         document.body.insertBefore(existing, document.body.firstChild);
       } else if (document.body) {
@@ -686,7 +697,7 @@
       }
     }
     existing.href = dlUrl;
-    existing.innerHTML = '<span>&#128640; PakFlow v' + bVer.replace(/</g, "") + ' Released!</span><span style="background:rgba(0,0,0,0.28);padding:2px 8px;border-radius:99px;font-size:10.5px;">Click to Download &rarr;</span>';
+    existing.innerHTML = '<span style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;">&#128640; PakFlow v' + bVer.replace(/</g, "") + ' Update</span><span style="white-space:nowrap;flex-shrink:0;background:rgba(0,0,0,0.32);padding:4px 9px;border-radius:99px;font-size:10.5px;font-weight:800;letter-spacing:0.01em;">Download &rarr;</span>';
   }
 
   function initSoftUpdateBanner() {

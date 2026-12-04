@@ -103,6 +103,7 @@ const runtime = {
   adminProxies: [], // Full credentials kept ONLY in main process RAM; UI only sees id/name/country
   allowCustomProxy: false,
   autoUpdate: true, // Default ON; user can toggle ON/OFF in Updates popup
+  zoomFactor: 1.0,
   hotPatchVersion: '',
   myProjectsByEmail: {},
   updateState: {
@@ -176,6 +177,7 @@ function writeVaultStateSyncNow() {
       activeSlot: runtime.activeSlot,
       activeMode: runtime.activeMode,
       autoUpdate: runtime.autoUpdate !== false,
+      zoomFactor: Number(runtime.zoomFactor || 1.0),
       hotPatchVersion: runtime.hotPatchVersion || '',
       myProjectsByEmail: runtime.myProjectsByEmail || {},
     });
@@ -262,6 +264,9 @@ function loadVaultState() {
     if (typeof parsed.autoUpdate === 'boolean') {
       runtime.autoUpdate = parsed.autoUpdate;
     }
+    if (Number.isFinite(Number(parsed.zoomFactor)) && Number(parsed.zoomFactor) >= 0.5 && Number(parsed.zoomFactor) <= 1.5) {
+      runtime.zoomFactor = Math.round(Number(parsed.zoomFactor) * 10) / 10;
+    }
     if (typeof parsed.hotPatchVersion === 'string') {
       runtime.hotPatchVersion = parsed.hotPatchVersion;
     }
@@ -312,7 +317,7 @@ function cleanCorruptedPendingUpdates() {
 }
 
 // ── Protocol v3 Proof & AES-256-GCM Cookie Decryption (Matches PHP Helpers.php byte-for-byte) ──
-const PAKFLOW_EXT_VER = '2.0';
+const PAKFLOW_EXT_VER = '2.2';
 const PAKFLOW_PROTO_SALT = 'PakFlowV3Shield2026';
 const PAKFLOW_AES_SALT = 'PakFlowV3AesKey2026';
 
@@ -1092,6 +1097,7 @@ async function ensureFlowView(_slotNum) {
   // Preload-flow.js injects CSS synchronously at document_start BEFORE first paint;
   // on dom-ready we only sync latest user mask/credits cleanly.
   wc.on('dom-ready', () => {
+    try { wc.setZoomFactor(Number(runtime.zoomFactor || 1.0)); } catch (_) {}
     try { sendUserMaskToFlow(); } catch (_) {}
   });
 
@@ -1598,6 +1604,7 @@ function getPublicUiState() {
     appVersion: APP_VERSION,
     isDev: IS_DEV,
     autoUpdate: runtime.autoUpdate !== false,
+    zoomFactor: Number(runtime.zoomFactor || 1.0),
     hotPatchVersion: runtime.hotPatchVersion || '',
     authenticated: Boolean(runtime.token && runtime.user),
     user: runtime.user,
@@ -1809,6 +1816,18 @@ ipcMain.handle('pakflow:reload-flow', async (_e, { hard }) => {
   } catch (err) {
     return { ok: false, error: err?.message || 'Reload failed.' };
   }
+});
+
+ipcMain.handle('pakflow:set-zoom', (_e, factor) => {
+  const z = Math.round(Math.max(0.5, Math.min(1.5, Number(factor) || 1.0)) * 10) / 10;
+  runtime.zoomFactor = z;
+  try {
+    if (flowView && flowView.webContents && !flowView.webContents.isDestroyed()) {
+      flowView.webContents.setZoomFactor(z);
+    }
+  } catch (_) {}
+  saveVaultState();
+  return { ok: true, zoomFactor: z };
 });
 
 ipcMain.handle('pakflow:set-modal-open', (_e, isOpen) => {
