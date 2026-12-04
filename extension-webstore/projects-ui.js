@@ -1098,29 +1098,25 @@
 
     const renderAvatarInto = (slotEl) => {
       if (!slotEl) return;
-      if (nativeAv.bgColor) {
-        slotEl.style.backgroundColor = nativeAv.bgColor;
-      }
-      if (nativeAv.imgSrc) {
+      const logoUri = (typeof window !== 'undefined' && window.__PAKFLOW_LOGO_URI) ? window.__PAKFLOW_LOGO_URI : '';
+      slotEl.style.backgroundColor = '#0b0d14';
+      if (logoUri) {
         const curImg = slotEl.querySelector('img');
-        if (!curImg || curImg.dataset.pfRawSrc !== nativeAv.imgSrc) {
+        if (!curImg || curImg.dataset.pfRawSrc !== 'pakflow-logo') {
           slotEl.innerHTML = '';
           const im = document.createElement('img');
-          im.dataset.pfRawSrc = nativeAv.imgSrc;
-          im.src = nativeAv.imgSrc;
-          im.alt = initials;
-          im.addEventListener('error', () => {
-            im.remove();
-            slotEl.textContent = initials;
-          }, { once: true });
+          im.dataset.pfRawSrc = 'pakflow-logo';
+          im.setAttribute('data-pakflow-avatar', 'true');
+          im.src = logoUri;
+          im.alt = 'PakFlow';
           slotEl.appendChild(im);
         }
-      } else if (slotEl.textContent !== initials || slotEl.querySelector('img')) {
-        slotEl.textContent = initials;
+      } else if (slotEl.textContent !== 'PF' || slotEl.querySelector('img')) {
+        slotEl.textContent = 'PF';
       }
     };
 
-    // Dock pill around Google's 100% genuine native top-right avatar with a circular cutout window so real photo/Ti NEVER flickers or turns into a solid color circle!
+    // Always render our crisp PakFlow logo directly inside the ULTRA pill (zero Google DP flash!)
     if (navCtrl && navCtrl.el && navCtrl.visRect && pillBtn && ring1 && av1) {
       if (isUserLoggedIn && document.documentElement?.getAttribute('data-pakflow-flow-home') === 'true') {
         if (cachedTopProfileEl && cachedTopProfileEl !== navCtrl.el) {
@@ -1132,8 +1128,8 @@
         cachedTopProfileEl = navCtrl.el;
       }
       const vr = navCtrl.visRect;
-      const avW = Math.max(28, Math.min(46, Math.round(vr.width)));
-      const avH = Math.max(28, Math.min(46, Math.round(vr.height)));
+      const avW = Math.max(30, Math.min(44, Math.round(vr.width)));
+      const avH = Math.max(30, Math.min(44, Math.round(vr.height)));
       const padY = 4;
       const padR = 5;
       const pillH = avH + padY * 2;
@@ -1143,17 +1139,14 @@
       homeUltraRoot.style.top = topPx + 'px';
       homeUltraRoot.style.right = rightPx + 'px';
       pillBtn.style.height = pillH + 'px';
+      pillBtn.style.webkitMaskImage = '';
+      pillBtn.style.maskImage = '';
       ring1.style.width = avW + 'px';
       ring1.style.height = avH + 'px';
-      ring1.style.padding = '0';
-      ring1.style.background = 'transparent';
-      av1.style.setProperty('display', 'none', 'important');
-
-      const holeR = Math.max(12, (Math.min(avW, avH) / 2) - 0.4).toFixed(1);
-      const holeCxFromRight = (padR + avW / 2).toFixed(1);
-      const maskVal = 'radial-gradient(circle ' + holeR + 'px at calc(100% - ' + holeCxFromRight + 'px) 50%, transparent 97%, #000 100%)';
-      pillBtn.style.webkitMaskImage = maskVal;
-      pillBtn.style.maskImage = maskVal;
+      ring1.style.padding = '2px';
+      ring1.style.background = '';
+      av1.style.removeProperty('display');
+      renderAvatarInto(av1);
 
       if (popBox) {
         popBox.style.top = (topPx + pillH + 6) + 'px';
