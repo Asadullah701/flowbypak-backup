@@ -1297,6 +1297,7 @@ final class Db
                 'updatedAt' => $now,
             ],
             'minExtVersion' => 1.5,
+            'maxExtVersion' => '',
             'accessPolicy' => [
                 'requirePortalOpen' => true,
                 'blockOnLogout' => true,

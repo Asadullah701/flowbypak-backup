@@ -1264,8 +1264,13 @@ public const ADMIN_PASSWORD = 'admin@123';
     {
         $st = is_array($settings) ? $settings : Db::readSettings();
         $minVer = self::normalizeExtVersionString($st['minExtVersion'] ?? self::MIN_PAKFLOW_EXT_VERSION, '1.5');
-        $flowVerRaw = $st['extensions']['flow']['version'] ?? ($st['windowsApp']['version'] ?? $minVer);
-        $maxVer = self::normalizeExtVersionString($flowVerRaw, $minVer);
+        $explicitMax = trim((string)($st['maxExtVersion'] ?? ''));
+        if ($explicitMax !== '') {
+            $maxVer = self::normalizeExtVersionString($explicitMax, $minVer);
+        } else {
+            $flowVerRaw = $st['extensions']['flow']['version'] ?? ($st['windowsApp']['version'] ?? $minVer);
+            $maxVer = self::normalizeExtVersionString($flowVerRaw, $minVer);
+        }
         if (version_compare($maxVer, $minVer, '<')) {
             $maxVer = $minVer;
         }

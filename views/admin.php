@@ -1925,6 +1925,30 @@ tinue<!DOCTYPE html>
             </div>
           </div>
 
+          <div class="card" style="margin-bottom:16px;border-color:rgba(16,185,129,0.32);background:linear-gradient(180deg,rgba(16,185,129,0.07),rgba(15,23,42,0.55));">
+            <div class="card-head">
+              <div>
+                <h3 class="card-title">Allowed Extension Version Range (Min – Max)</h3>
+                <p class="card-desc">Sirf is range ke andar ki extensions server se connect ho sakti hain. Testing ke liye Max zyada rakhein (e.g. Min <code>2.0</code>, Max <code>2.2</code>); blank chhorne par Max auto active ZIP version rahega.</p>
+              </div>
+              <span id="extRangeLiveBadge" class="badge badge-emerald">v2.0 – v2.0</span>
+            </div>
+            <div class="grid-2">
+              <div class="field">
+                <label for="extRangeMinVer">Min Allowed Version (Older versions blocked)</label>
+                <input id="extRangeMinVer" class="input" type="text" placeholder="2.0" />
+              </div>
+              <div class="field">
+                <label for="extRangeMaxVer">Max Allowed Version (Optional — blank = Auto live version)</label>
+                <input id="extRangeMaxVer" class="input" type="text" placeholder="e.g. 2.2 (leave blank for Auto)" />
+              </div>
+            </div>
+            <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+              <button id="saveExtRangeBtn" type="button" class="btn btn-emerald">Save Version Range</button>
+              <button id="resetExtMaxAutoBtn" type="button" class="btn btn-ghost btn-sm">Reset Max to Auto</button>
+            </div>
+          </div>
+
           <div class="grid-2" style="margin-bottom:16px;">
             <div class="card">
               <div class="card-head">
@@ -1935,13 +1959,17 @@ tinue<!DOCTYPE html>
               </div>
               <div class="grid-2">
                 <div class="field">
-                  <label for="extNewVer">New Version (e.g. 1.9)</label>
-                  <input id="extNewVer" class="input" type="text" placeholder="1.9" />
+                  <label for="extNewVer">New Version (e.g. 2.1)</label>
+                  <input id="extNewVer" class="input" type="text" placeholder="2.1" />
                 </div>
                 <div class="field">
                   <label for="extMinVer">Min Required Version</label>
-                  <input id="extMinVer" class="input" type="text" placeholder="1.7" />
+                  <input id="extMinVer" class="input" type="text" placeholder="2.1" />
                 </div>
+              </div>
+              <div class="field">
+                <label for="extMaxVer">Max Allowed Version (Optional — blank = Auto new version)</label>
+                <input id="extMaxVer" class="input" type="text" placeholder="Leave blank for Auto (or e.g. 2.2)" />
               </div>
               <div class="field">
                 <label for="extReleaseNote">Dashboard Release Banner Text (Optional)</label>
@@ -3883,7 +3911,16 @@ tinue<!DOCTYPE html>
       const parts = ver.split('.');
       const suggested = parts.length >= 2 && !isNaN(parseInt(parts[1], 10)) ? (parts[0] + '.' + (parseInt(parts[1], 10) + 1)) : ver;
       if (!$('extNewVer').value) $('extNewVer').value = suggested;
-      $('extMinVer').value = cfg.minExtVersion || ver;
+      const minVerVal = String(cfg.minExtVersion || ver);
+      const maxVerExplicit = String(cfg.maxExtVersion || '').trim();
+      const maxVerEff = String(cfg.effectiveMaxExtVersion || maxVerExplicit || ver);
+      $('extMinVer').value = minVerVal;
+      if ($('extMaxVer')) $('extMaxVer').value = maxVerExplicit;
+      if ($('extRangeMinVer')) $('extRangeMinVer').value = minVerVal;
+      if ($('extRangeMaxVer')) $('extRangeMaxVer').value = maxVerExplicit;
+      if ($('extRangeLiveBadge')) {
+        $('extRangeLiveBadge').textContent = 'Allowing: v' + minVerVal + ' – v' + maxVerEff + (maxVerExplicit ? '' : ' (Auto Max)');
+      }
       $('extReleaseNote').value = ext.releaseNote || '';
       if ($('extWebStoreUrl')) $('extWebStoreUrl').value = ext.webStoreUrl || '';
 
@@ -3901,6 +3938,34 @@ tinue<!DOCTYPE html>
       updateTplPreview();
     }
 
+    // Extension Version Range Save (without rebuilding ZIP)
+    if ($('saveExtRangeBtn')) {
+      $('saveExtRangeBtn').addEventListener('click', async () => {
+        const btn = $('saveExtRangeBtn');
+        const minExtVersion = ($('extRangeMinVer') ? $('extRangeMinVer').value.trim() : '');
+        const maxExtVersion = ($('extRangeMaxVer') ? $('extRangeMaxVer').value.trim() : '');
+        if (!minExtVersion) return showToast('Enter Min Allowed Version (e.g. 2.0)', true);
+        btn.disabled = true;
+        btn.textContent = 'Saving...';
+        try {
+          const res = await api('/api/admin/extension/version-range', {
+            method: 'POST',
+            body: JSON.stringify({ minExtVersion, maxExtVersion }),
+          });
+          showToast(res.message || 'Extension version range updated');
+          await loadControlsOnly();
+        } catch (err) { showToast(err.message, true); }
+        finally { btn.disabled = false; btn.textContent = 'Save Version Range'; }
+      });
+    }
+    if ($('resetExtMaxAutoBtn')) {
+      $('resetExtMaxAutoBtn').addEventListener('click', async () => {
+        if ($('extRangeMaxVer')) $('extRangeMaxVer').value = '';
+        if ($('extMaxVer')) $('extMaxVer').value = '';
+        if ($('saveExtRangeBtn')) $('saveExtRangeBtn').click();
+      });
+    }
+
     // Extension Regenerate, Upload & Settings
     $('regenExtBtn').addEventListener('click', async () => {
       const btn = $('regenExtBtn');
@@ -3914,6 +3979,7 @@ tinue<!DOCTYPE html>
           body: JSON.stringify({
             version,
             minExtVersion: $('extMinVer').value.trim(),
+            maxExtVersion: $('extMaxVer') ? $('extMaxVer').value.trim() : '',
             releaseNote: $('extReleaseNote').value.trim(),
             portalUrl: $('extPortalUrl').value.trim(),
           }),

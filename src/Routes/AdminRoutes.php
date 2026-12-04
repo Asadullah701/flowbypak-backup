@@ -417,6 +417,11 @@ final class AdminRoutes
             self::regenerateExtensionZip();
             return true;
         }
+        if ($method === 'POST' && $path === '/admin/extension/version-range') {
+            Helpers::requireAdmin();
+            self::adminUpdateExtVersionRange();
+            return true;
+        }
         if ($method === 'POST' && $path === '/admin/extension/build-webstore') {
             Helpers::requireAdmin();
             self::buildWebStoreExtensionZip();
@@ -1787,7 +1792,8 @@ final class AdminRoutes
         $deskResolved = $eff['desktopApp'];
         unset($deskResolved['proxies']);
         $flowExt = $settings['extensions']['flow'] ?? ($defaults['extensions']['flow'] ?? []);
-        $sigHash = substr(md5(json_encode([$rev, $mobResolved, $deskResolved, $flowExt, $settings['minExtVersion'] ?? ''])), 0, 12);
+        $extRange = Helpers::getAllowedExtVersionRange($settings);
+        $sigHash = substr(md5(json_encode([$rev, $mobResolved, $deskResolved, $flowExt, $extRange['min'], $extRange['max']])), 0, 12);
         $etag = "W/\"pubset-{$rev}-{$sigHash}\"";
         header('Cache-Control: no-cache');
         header("ETag: $etag");
@@ -1826,8 +1832,9 @@ final class AdminRoutes
             ],
             'extensions' => ['flow' => $flowExt],
             // Expose minExtVersion as latestExtVersion so legacy v1.8/v1.9 extensions keep working when v2.1 ZIP is published
-            'latestExtVersion' => Helpers::normalizeExtVersionString($settings['minExtVersion'] ?? $defaults['minExtVersion'], '1.5'),
-            'minExtVersion' => Helpers::normalizeExtVersionString($settings['minExtVersion'] ?? $defaults['minExtVersion'], '1.5'),
+            'latestExtVersion' => $extRange['min'],
+            'minExtVersion' => $extRange['min'],
+            'maxExtVersion' => $extRange['max'],
             'accessPolicy' => array_merge($defaults['accessPolicy'], is_array($settings['accessPolicy'] ?? null) ? $settings['accessPolicy'] : []),
             'serverShuffle' => array_merge($defaults['serverShuffle'], is_array($settings['serverShuffle'] ?? null) ? $settings['serverShuffle'] : []),
             'maintenance' => $settings['maintenance'] ?? $defaults['maintenance'],
@@ -1863,12 +1870,15 @@ final class AdminRoutes
         $shuffleCfg['remainingSeconds'] = max(0, $nextShuffleTs - $now);
         $shuffleCfg['nextShuffleAt'] = gmdate('Y-m-d\TH:i:s', $nextShuffleTs) . '.000Z';
 
+        $extRange = Helpers::getAllowedExtVersionRange($settings);
         Http::json([
             'success' => true,
             'extensionSourceReady' => is_dir($extSrcDir) && is_file($extSrcDir . '/manifest.json'),
             'webStoreSourceReady' => is_dir(dirname(__DIR__, 2) . '/extension-webstore') && is_file(dirname(__DIR__, 2) . '/extension-webstore/manifest.json'),
             'extension' => $settings['extensions']['flow'] ?? ($defaults['extensions']['flow'] ?? []),
-            'minExtVersion' => Helpers::normalizeExtVersionString($settings['minExtVersion'] ?? $defaults['minExtVersion'], '1.5'),
+            'minExtVersion' => $extRange['min'],
+            'maxExtVersion' => trim((string)($settings['maxExtVersion'] ?? '')),
+            'effectiveMaxExtVersion' => $extRange['max'],
             'accessPolicy' => array_merge($defaults['accessPolicy'], is_array($settings['accessPolicy'] ?? null) ? $settings['accessPolicy'] : []),
             'serverShuffle' => $shuffleCfg,
             'messageTemplate' => (string)($settings['welcomeMessageTemplate'] ?? $defaults['welcomeMessageTemplate']),
@@ -2261,6 +2271,53 @@ final class AdminRoutes
         ]);
     }
 
+    private static function adminUpdateExtVersionRange(): void
+    {
+        $body = Http::body();
+        $settings = Db::readSettings();
+
+        $minRaw = trim((string)($body['minExtVersion'] ?? ''));
+        $maxRaw = trim((string)($body['maxExtVersion'] ?? ''));
+
+        if ($minRaw !== '') {
+            $cleanMinRaw = ltrim($minRaw, 'vV');
+            if (!preg_match('/^\d+(?:\.\d+){0,3}$/', $cleanMinRaw)) {
+                Http::json(['success' => false, 'message' => 'Invalid Min Extension Version (example: 2.0 or 2.1)'], 400);
+            }
+            $cleanMin = Helpers::normalizeExtVersionString($cleanMinRaw, '1.5');
+            if (version_compare($cleanMin, '1.0', '<')) {
+                Http::json(['success' => false, 'message' => 'Min Extension Version must be >= 1.0'], 400);
+            }
+            $settings['minExtVersion'] = $cleanMin;
+        }
+
+        if ($maxRaw === '') {
+            $settings['maxExtVersion'] = '';
+        } else {
+            $cleanMaxRaw = ltrim($maxRaw, 'vV');
+            if (!preg_match('/^\d+(?:\.\d+){0,3}$/', $cleanMaxRaw)) {
+                Http::json(['success' => false, 'message' => 'Invalid Max Extension Version (example: 2.2 or leave blank for Auto)'], 400);
+            }
+            $cleanMax = Helpers::normalizeExtVersionString($cleanMaxRaw, '2.0');
+            $curMin = Helpers::normalizeExtVersionString($settings['minExtVersion'] ?? Helpers::MIN_PAKFLOW_EXT_VERSION, '1.5');
+            if (version_compare($cleanMax, $curMin, '<')) {
+                Http::json(['success' => false, 'message' => "Max Extension Version (v{$cleanMax}) cannot be lower than Min Extension Version (v{$curMin})."], 400);
+            }
+            $settings['maxExtVersion'] = $cleanMax;
+        }
+
+        Db::writeSettings($settings);
+        $range = Helpers::getAllowedExtVersionRange($settings);
+        $modeNote = ($settings['maxExtVersion'] ?? '') !== '' ? "v{$range['min']} – v{$range['max']}" : "v{$range['min']} – v{$range['max']} (Auto Max)";
+        Http::json([
+            'success' => true,
+            'message' => "Allowed extension version range updated: {$modeNote}",
+            'minExtVersion' => $range['min'],
+            'maxExtVersion' => (string)($settings['maxExtVersion'] ?? ''),
+            'effectiveMaxExtVersion' => $range['max'],
+        ]);
+    }
+
     private static function regenerateExtensionZip(): void
     {
         if (!class_exists(\ZipArchive::class)) {
@@ -2275,6 +2332,7 @@ final class AdminRoutes
         $releaseNote = trim((string)($body['releaseNote'] ?? ''));
         $portalUrl = trim((string)($body['portalUrl'] ?? ''));
         $minVerRaw = $body['minExtVersion'] ?? null;
+        $maxVerRaw = $body['maxExtVersion'] ?? null;
 
         $root = dirname(__DIR__, 2);
         if (!is_dir($root . '/extension-src') || !is_file($root . '/extension-src/manifest.json')) {
@@ -2315,13 +2373,34 @@ final class AdminRoutes
                 $settings['minExtVersion'] = $cleanMin;
             }
         }
+        $normNewVer = Helpers::normalizeExtVersionString($rawVer, '1.5');
+        if ($maxVerRaw !== null) {
+            $trimMax = trim((string)$maxVerRaw);
+            if ($trimMax === '') {
+                $settings['maxExtVersion'] = '';
+            } else {
+                $cleanMax = Helpers::normalizeExtVersionString($trimMax, $normNewVer);
+                if (version_compare($cleanMax, $normNewVer, '<')) {
+                    $cleanMax = $normNewVer;
+                }
+                $settings['maxExtVersion'] = $cleanMax;
+            }
+        } elseif (trim((string)($settings['maxExtVersion'] ?? '')) !== '') {
+            $existingMax = Helpers::normalizeExtVersionString($settings['maxExtVersion'], $normNewVer);
+            if (version_compare($existingMax, $normNewVer, '<')) {
+                $settings['maxExtVersion'] = $normNewVer;
+            }
+        }
         Db::writeSettings($settings);
 
+        $effRange = Helpers::getAllowedExtVersionRange($settings);
         Http::json([
             'success' => true,
             'message' => "Extension v{$rawVer} ({$sizeLabel}) generated & live for all users!",
             'extension' => $extEntry,
-            'minExtVersion' => Helpers::normalizeExtVersionString($settings['minExtVersion'] ?? Helpers::MIN_PAKFLOW_EXT_VERSION, '1.5'),
+            'minExtVersion' => $effRange['min'],
+            'maxExtVersion' => trim((string)($settings['maxExtVersion'] ?? '')),
+            'effectiveMaxExtVersion' => $effRange['max'],
         ]);
     }
 
