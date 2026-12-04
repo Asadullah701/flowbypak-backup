@@ -48,17 +48,84 @@ html, body {
 .tb-brand { display: flex; align-items: center; gap: 6px; }
 .tb-title { font-weight: 800; font-size: 14.5px; letter-spacing: -0.02em; color: #ffffff; }
 .ver-pill {
+  position: relative;
+  overflow: hidden;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
   font-size: 10.5px;
   font-weight: 700;
   font-family: Consolas, monospace;
-  padding: 2px 7px;
+  padding: 3px 8px;
   border-radius: 999px;
   background: rgba(56, 189, 248, 0.16);
   border: 1px solid rgba(56, 189, 248, 0.42);
   color: #7dd3fc;
   cursor: pointer;
+  white-space: nowrap;
+  transition: transform 0.15s ease, box-shadow 0.2s ease, background 0.2s ease;
 }
 .ver-pill:hover { background: rgba(56, 189, 248, 0.28); color: #fff; }
+
+/* Eye-catching animated badges when a new release launches or is ready! */
+.ver-pill.ver-update-launched {
+  font-family: 'Segoe UI', system-ui, sans-serif;
+  font-size: 11px;
+  font-weight: 800;
+  padding: 4px 11px;
+  color: #fff;
+  background: linear-gradient(135deg, #f59e0b 0%, #ec4899 52%, #8b5cf6 100%);
+  border: 1px solid rgba(254, 240, 138, 0.78);
+  animation: pfVerGlowPulse 1.9s ease-in-out infinite;
+}
+.ver-pill.ver-update-launched::after,
+.ver-pill.ver-update-ready::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: -120%;
+  width: 75%;
+  height: 100%;
+  background: linear-gradient(110deg, transparent 0%, rgba(255,255,255,0.48) 50%, transparent 100%);
+  animation: pfVerShimmer 2.4s ease-in-out infinite;
+  pointer-events: none;
+}
+.ver-pill.ver-update-downloading {
+  font-family: 'Segoe UI', system-ui, sans-serif;
+  font-size: 11px;
+  font-weight: 800;
+  padding: 4px 11px;
+  color: #e0e7ff;
+  background: linear-gradient(135deg, #6366f1, #8b5cf6);
+  border: 1px solid rgba(196, 181, 253, 0.75);
+  box-shadow: 0 0 14px rgba(139, 92, 246, 0.55);
+}
+.ver-pill.ver-update-ready {
+  font-family: 'Segoe UI', system-ui, sans-serif;
+  font-size: 11px;
+  font-weight: 800;
+  padding: 4px 11px;
+  color: #fff;
+  background: linear-gradient(135deg, #10b981, #059669);
+  border: 1px solid rgba(110, 231, 183, 0.85);
+  animation: pfVerReadyPulse 1.7s ease-in-out infinite;
+}
+.ver-pill.ver-update-launched:hover,
+.ver-pill.ver-update-ready:hover {
+  transform: translateY(-1px) scale(1.03);
+}
+@keyframes pfVerGlowPulse {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(245, 158, 11, 0.65), 0 0 14px rgba(236, 72, 153, 0.55); }
+  50% { box-shadow: 0 0 0 6px rgba(245, 158, 11, 0), 0 0 22px rgba(139, 92, 246, 0.8); }
+}
+@keyframes pfVerReadyPulse {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.7), 0 0 14px rgba(16, 185, 129, 0.55); }
+  50% { box-shadow: 0 0 0 6px rgba(16, 185, 129, 0), 0 0 22px rgba(52, 211, 153, 0.85); }
+}
+@keyframes pfVerShimmer {
+  0% { left: -120%; }
+  55%, 100% { left: 160%; }
+}
 .tb-divider { width: 1px; height: 22px; background: rgba(255,255,255,0.16); margin: 0 2px; }
 
 .pill {

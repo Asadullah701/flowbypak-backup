@@ -1256,13 +1256,19 @@ function resolveDesktopFeedUrl(dApp) {
 }
 
 // ── Zero-Uninstall Delta Auto-Updater (`electron-updater`) + User Auto-Update Toggle ──
+let triggerBackgroundUpdateCheck = null;
+
 async function initAutoUpdater() {
   if (!autoUpdater || !app.isPackaged) return;
   autoUpdater.autoDownload = runtime.autoUpdate !== false;
-  autoUpdater.autoInstallOnAppQuit = true;
+  autoUpdater.autoInstallOnAppQuit = runtime.autoUpdate !== false;
   autoUpdater.allowDowngrade = false;
 
   autoUpdater.on('checking-for-update', () => {
+    // Keep existing available/downloaded badge visible during background re-checks
+    if (runtime.updateState.status === 'available' || runtime.updateState.status === 'downloaded' || runtime.updateState.status === 'downloading') {
+      return;
+    }
     runtime.updateState = { status: 'checking', version: '', percent: 0, forceUpdate: false, message: 'Checking for updates...' };
     sendToUi('pakflow:update-state', runtime.updateState);
   });
@@ -1275,8 +1281,8 @@ async function initAutoUpdater() {
       percent: 0,
       forceUpdate: runtime.updateState.forceUpdate,
       message: autoDl
-        ? `Downloading delta update v${ver} in background...`
-        : `New version v${ver} is available! Click Download Update to install.`,
+        ? `v${ver} launched — auto-downloading update in background...`
+        : `v${ver} launched! Click Download Update to install (no uninstall needed).`,
     };
     sendToUi('pakflow:update-state', runtime.updateState);
   });
@@ -1294,22 +1300,32 @@ async function initAutoUpdater() {
       version: ver,
       percent: 100,
       forceUpdate: runtime.updateState.forceUpdate,
-      message: `Update v${ver} ready! Click Restart & Apply (takes 3s, no uninstall).`,
+      message: `v${ver} downloaded & ready! Click Restart & Apply (or it auto-installs when you close PakFlow).`,
     };
     sendToUi('pakflow:update-state', runtime.updateState);
   });
   autoUpdater.on('update-not-available', () => {
-    runtime.updateState = { status: 'idle', version: '', percent: 0, forceUpdate: false, message: '' };
-    sendToUi('pakflow:update-state', runtime.updateState);
+    if (runtime.updateState.status === 'checking') {
+      runtime.updateState = { status: 'idle', version: '', percent: 0, forceUpdate: false, message: '' };
+      sendToUi('pakflow:update-state', runtime.updateState);
+    }
   });
   autoUpdater.on('error', () => {
-    runtime.updateState = { status: 'idle', version: '', percent: 0, forceUpdate: false, message: '' };
-    sendToUi('pakflow:update-state', runtime.updateState);
+    if (runtime.updateState.status === 'checking' || runtime.updateState.status === 'downloading') {
+      runtime.updateState = { status: 'idle', version: '', percent: 0, forceUpdate: false, message: '' };
+      sendToUi('pakflow:update-state', runtime.updateState);
+    }
   });
 
   const runCheck = async () => {
     try {
-      autoUpdater.autoDownload = runtime.autoUpdate !== false;
+      if (runtime.updateState.status === 'downloading' || runtime.updateState.status === 'downloaded') {
+        return;
+      }
+      const autoOn = runtime.autoUpdate !== false;
+      autoUpdater.autoDownload = autoOn;
+      autoUpdater.autoInstallOnAppQuit = autoOn;
+
       const cfg = await apiFetch('/api/desktop/config');
       let dApp = null;
       if (cfg.ok && cfg.data?.desktopApp) {
@@ -1318,28 +1334,36 @@ async function initAutoUpdater() {
         await checkAndApplyHotPatch(dApp);
         autoUpdater.setFeedURL({ provider: 'generic', url: resolveDesktopFeedUrl(dApp) });
       }
-      if (runtime.autoUpdate !== false || runtime.updateState.forceUpdate) {
-        const res = await autoUpdater.checkForUpdates().catch(() => null);
-        // Fallback: if server config reports a newer version than APP_VERSION even when latest.yml failed
-        const cfgVer = String(dApp?.version || '').trim().replace(/^v/i, '');
-        if ((!res || !res.updateInfo || compareSemver(res.updateInfo.version, APP_VERSION) <= 0)
-            && cfgVer && compareSemver(cfgVer, APP_VERSION) > 0) {
-          runtime.updateState = {
-            status: 'available',
-            version: cfgVer,
-            percent: 0,
-            forceUpdate: Boolean(dApp?.forceUpdate),
-            downloadUrl: dApp?.downloadUrl ? (String(dApp.downloadUrl).startsWith('http') ? String(dApp.downloadUrl) : `${API_BASE}${dApp.downloadUrl}`) : `${API_BASE}/downloads/desktop`,
-            message: `New version v${cfgVer} is available! Click Download Update to install.`,
-          };
-          sendToUi('pakflow:update-state', runtime.updateState);
-        }
+
+      // ALWAYS check for new releases automatically (even if Auto-Update is OFF) so the version pill lights up!
+      // When Auto-Update is ON, electron-updater automatically downloads in background; when OFF, it notifies only.
+      const res = await autoUpdater.checkForUpdates().catch(() => null);
+      const feedVer = String(res?.updateInfo?.version || '').trim().replace(/^v/i, '');
+      const cfgVer = String(dApp?.version || '').trim().replace(/^v/i, '');
+      const hasFeedNewer = Boolean(feedVer && compareSemver(feedVer, APP_VERSION) > 0);
+
+      if (!hasFeedNewer && cfgVer && compareSemver(cfgVer, APP_VERSION) > 0) {
+        runtime.updateState = {
+          status: 'available',
+          version: cfgVer,
+          percent: 0,
+          forceUpdate: Boolean(dApp?.forceUpdate),
+          downloadUrl: dApp?.downloadUrl
+            ? (String(dApp.downloadUrl).startsWith('http') ? String(dApp.downloadUrl) : `${API_BASE}${dApp.downloadUrl}`)
+            : `${API_BASE}/downloads/desktop`,
+          message: `v${cfgVer} launched! Click Download Update to install.`,
+        };
+        sendToUi('pakflow:update-state', runtime.updateState);
+      } else if (!hasFeedNewer && runtime.updateState.status === 'checking') {
+        runtime.updateState = { status: 'idle', version: '', percent: 0, forceUpdate: false, message: '' };
+        sendToUi('pakflow:update-state', runtime.updateState);
       }
     } catch (_) {}
   };
 
-  setTimeout(runCheck, 4000);
-  runtime.timers.updateCheck = setInterval(runCheck, 2 * 3600 * 1000);
+  triggerBackgroundUpdateCheck = runCheck;
+  setTimeout(runCheck, 3000);
+  runtime.timers.updateCheck = setInterval(runCheck, 10 * 60 * 1000);
 }
 
 function getPublicUiState() {
@@ -1542,14 +1566,30 @@ ipcMain.handle('pakflow:set-auto-update', (_e, enabled) => {
   runtime.autoUpdate = Boolean(enabled);
   if (autoUpdater) {
     autoUpdater.autoDownload = runtime.autoUpdate;
+    autoUpdater.autoInstallOnAppQuit = runtime.autoUpdate;
   }
   saveVaultState();
   sendToUi('pakflow:state-sync', getPublicUiState());
+  // If user just enabled Auto-Update and a new release is already waiting, start downloading right away!
+  if (runtime.autoUpdate && autoUpdater && app.isPackaged) {
+    if (runtime.updateState.status === 'available') {
+      autoUpdater.downloadUpdate().catch(() => {
+        if (typeof triggerBackgroundUpdateCheck === 'function') triggerBackgroundUpdateCheck();
+      });
+    } else if (runtime.updateState.status === 'idle' && typeof triggerBackgroundUpdateCheck === 'function') {
+      triggerBackgroundUpdateCheck();
+    }
+  }
   return { ok: true, autoUpdate: runtime.autoUpdate, state: getPublicUiState() };
 });
 
 ipcMain.handle('pakflow:download-update-now', async () => {
+  const fallbackUrl = runtime.updateState && runtime.updateState.downloadUrl ? String(runtime.updateState.downloadUrl) : '';
   if (!autoUpdater || !app.isPackaged) {
+    if (fallbackUrl) {
+      shell.openExternal(fallbackUrl);
+      return { ok: true, openedExternal: true };
+    }
     return { ok: false, error: 'Packaged app required for delta download.' };
   }
   try {
@@ -1559,7 +1599,29 @@ ipcMain.handle('pakflow:download-update-now', async () => {
       message: `Downloading update v${runtime.updateState.version || ''}...`,
     });
     sendToUi('pakflow:update-state', runtime.updateState);
-    await autoUpdater.downloadUpdate();
+    try {
+      await autoUpdater.downloadUpdate();
+    } catch (dlErr) {
+      // If updateInfo wasn't cached yet (e.g. detected via /api/desktop/config), refresh feed once and retry
+      const cfg = await apiFetch('/api/desktop/config').catch(() => ({ ok: false }));
+      const dApp = cfg.ok && cfg.data?.desktopApp ? cfg.data.desktopApp : null;
+      autoUpdater.autoDownload = true;
+      autoUpdater.setFeedURL({ provider: 'generic', url: resolveDesktopFeedUrl(dApp) });
+      const res = await autoUpdater.checkForUpdates().catch(() => null);
+      if (res && res.updateInfo && compareSemver(res.updateInfo.version, APP_VERSION) > 0) {
+        return { ok: true };
+      }
+      if (fallbackUrl) {
+        shell.openExternal(fallbackUrl);
+        runtime.updateState = Object.assign({}, runtime.updateState, {
+          status: 'available',
+          message: `Opened installer download in browser for v${runtime.updateState.version || ''}.`,
+        });
+        sendToUi('pakflow:update-state', runtime.updateState);
+        return { ok: true, openedExternal: true };
+      }
+      throw dlErr;
+    }
     return { ok: true };
   } catch (err) {
     return { ok: false, error: err?.message || 'Download failed.' };

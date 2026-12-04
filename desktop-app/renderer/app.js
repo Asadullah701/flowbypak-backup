@@ -23,12 +23,13 @@ function renderState(st) {
   if (!st) return;
   appState = st;
   if ($('appVerTag') && st.appVersion) $('appVerTag').textContent = 'v' + st.appVersion;
-  if ($('verCheckBtn') && st.appVersion) $('verCheckBtn').textContent = 'v' + st.appVersion;
+  renderVerBadge(st.updateState, st.appVersion);
 
   if (!st.authenticated) {
     $('topBar').classList.add('hidden');
     $('flowLoadingPane').classList.add('hidden');
     $('loginView').classList.remove('hidden');
+    renderUpdatePill(st.updateState);
     return;
   }
 
@@ -156,18 +157,64 @@ function renderUpdateModalContent(upd) {
   }
 }
 
+function renderVerBadge(upd, appVer) {
+  const verBtn = $('verCheckBtn');
+  const loginTag = $('appVerTag');
+  const curVer = appVer || appState?.appVersion || '1.0.0';
+  const st = upd || { status: 'idle' };
+
+  if (verBtn) {
+    verBtn.classList.remove('ver-update-launched', 'ver-update-downloading', 'ver-update-ready');
+    if (st.status === 'downloaded' && st.version) {
+      verBtn.textContent = `🚀 v${st.version} Ready · Click to Update`;
+      verBtn.title = `Update v${st.version} is downloaded — click to restart & apply now`;
+      verBtn.classList.add('ver-update-ready');
+    } else if (st.status === 'downloading' && st.version) {
+      const pct = Math.max(0, Math.min(100, Number(st.percent || 0)));
+      verBtn.textContent = `⬇ Updating v${st.version} · ${pct}%`;
+      verBtn.title = `Auto-downloading v${st.version} (${pct}%) — click for details`;
+      verBtn.classList.add('ver-update-downloading');
+    } else if (st.status === 'available' && st.version) {
+      verBtn.textContent = `✨ v${st.version} Launched · Click to Update`;
+      verBtn.title = `New version v${st.version} launched! Click to update now`;
+      verBtn.classList.add('ver-update-launched');
+    } else {
+      verBtn.textContent = 'v' + curVer;
+      verBtn.title = 'Click to check for updates & Auto-Update settings';
+    }
+  }
+
+  if (loginTag) {
+    if ((st.status === 'available' || st.status === 'downloaded') && st.version) {
+      loginTag.textContent = `v${curVer} · ✨ v${st.version} Launched!`;
+      loginTag.style.color = '#fbbf24';
+      loginTag.style.fontWeight = '800';
+      loginTag.style.cursor = 'pointer';
+      loginTag.onclick = () => openUpdateModal();
+    } else if (st.status === 'downloading' && st.version) {
+      loginTag.textContent = `v${curVer} · Updating v${st.version} (${st.percent || 0}%)`;
+      loginTag.style.color = '#a78bfa';
+      loginTag.style.fontWeight = '700';
+      loginTag.style.cursor = 'pointer';
+      loginTag.onclick = () => openUpdateModal();
+    } else {
+      loginTag.textContent = 'v' + curVer;
+      loginTag.style.color = '';
+      loginTag.style.fontWeight = '';
+      loginTag.style.cursor = '';
+      loginTag.onclick = null;
+    }
+  }
+}
+
 function renderUpdatePill(upd) {
   const btn = $('updateReadyBtn');
+  renderVerBadge(upd, appState?.appVersion);
   if (!upd) return;
   if (btn) {
+    // Version pill itself now displays the glowing update badge cleanly, so hide duplicate right pill except when downloaded
     if (upd.status === 'downloaded') {
-      btn.textContent = `Update v${upd.version || ''} Ready · Restart`;
-      btn.classList.remove('hidden');
-    } else if (upd.status === 'downloading') {
-      btn.textContent = `Updating v${upd.version || ''} (${upd.percent || 0}%)`;
-      btn.classList.remove('hidden');
-    } else if (upd.status === 'available') {
-      btn.textContent = `New v${upd.version || ''} Available`;
+      btn.textContent = `Restart & Apply v${upd.version || ''}`;
       btn.classList.remove('hidden');
     } else {
       btn.classList.add('hidden');
