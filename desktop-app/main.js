@@ -1789,7 +1789,9 @@ ipcMain.handle('pakflow:switch-slot', async (_e, { slotNumber, mode }) => {
       || (nextMode === 'nano_banana'
         ? Number(firstActiveInMode?.slotNumber || runtime.slots[0]?.slotNumber || 11)
         : Number(runtime.assignedServer?.defaultSlot || firstActiveInMode?.slotNumber || 1));
-    await launchSlot(targetNum, { forceRefetch: false });
+    const curUrl = (flowView && !flowView.webContents.isDestroyed()) ? String(flowView.webContents.getURL() || '') : '';
+    const isStuckOnAbout = /\/about(?:\/|$)/i.test(curUrl);
+    await launchSlot(targetNum, { forceRefetch: isStuckOnAbout });
     return { ok: true, state: getPublicUiState() };
   } catch (err) {
     return { ok: false, error: err && err.message ? err.message : 'Could not switch server.' };
@@ -2138,6 +2140,16 @@ async function pullCloudProjectsFromServer() {
   } catch (_) {}
 }
 
+const recentlyDeletedProjects = new Map();
+function isRecentlyDeletedProject(id) {
+  const k = String(id || '').toLowerCase();
+  if (!k) return false;
+  const ts = recentlyDeletedProjects.get(k);
+  if (!ts) return false;
+  if (Date.now() - ts > 120000) { recentlyDeletedProjects.delete(k); return false; }
+  return true;
+}
+
 function saveProjectToExtStore(item) {
   const bucket = getUserExtStoreBucket();
   if (!bucket || !item || !item.id) return 0;
@@ -2145,6 +2157,7 @@ function saveProjectToExtStore(item) {
   const slotStr = 'slot_' + Number(runtime.activeSlot || 1);
   const rawId = String(item.rawId || item.id).trim();
   const id = rawId.toLowerCase();
+  if (isRecentlyDeletedProject(id)) return (bucket.myProjectsUnified || []).length;
   const list = Array.isArray(bucket.myProjectsUnified) ? bucket.myProjectsUnified.slice() : [];
   const idx = list.findIndex((p) => p && String(p.id).toLowerCase() === id);
   const prev = idx >= 0 ? list[idx] : null;
@@ -2315,6 +2328,7 @@ ipcMain.handle('pakflow:ext-runtime-message', async (_e, msg) => {
     const bucket = getUserExtStoreBucket();
     if (bucket && Array.isArray(bucket.myProjectsUnified)) {
       const targetId = String(msg.id).toLowerCase();
+      recentlyDeletedProjects.set(targetId, Date.now());
       bucket.myProjectsUnified = bucket.myProjectsUnified.filter((x) => x && String(x.id).toLowerCase() !== targetId);
       bucket.myProjectsByIp = { default: bucket.myProjectsUnified };
       saveVaultState();
@@ -2344,6 +2358,24 @@ ipcMain.handle('pakflow:ext-runtime-message', async (_e, msg) => {
 
   if (t === 'CLEAR_ACTIVE_PROJECT_URL' || t === 'FLOW_PAGE_PULSE_OK' || t === 'PAKFLOW_KEEPALIVE_PING') {
     return { success: true, ok: true };
+  }
+
+  if (t === 'SYNC_COOKIES_NOW') {
+    try {
+      const slotNum = Number(runtime.activeSlot || 1);
+      const cRes = await apiFetch(`/api/cookies/${slotNum}?ext_v=${PAKFLOW_EXT_VER}`);
+      if (cRes.ok && cRes.data && !cRes.data.flowLocked) {
+        const freshCookies = decryptEncryptedCookies(cRes.data, runtime.token, PAKFLOW_EXT_VER);
+        if (freshCookies.length > 0 && flowView && !flowView.webContents.isDestroyed()) {
+          await injectCookiesIntoSession(flowView.webContents.session, freshCookies);
+          runtime.cookiesBySlot[slotNum] = { cookies: freshCookies, ts: Date.now(), accountHash: runtime.currentAccountHash };
+          return { ok: true, success: true, status: 'synced', count: freshCookies.length };
+        }
+      }
+      return { ok: false, success: false, status: 'no_cookies' };
+    } catch (_) {
+      return { ok: false, success: false, status: 'error' };
+    }
   }
 
   if (t === 'CHECK_FLOW_ACCESS') {

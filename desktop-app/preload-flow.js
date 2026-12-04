@@ -106,8 +106,14 @@ if (IS_FLOW_HOST) {
     const changes = {};
     for (const [k, v] of Object.entries(patch)) {
       const oldVal = storeCache[k];
+      let same = oldVal === v;
+      if (!same && typeof oldVal === 'object' && typeof v === 'object' && oldVal !== null && v !== null) {
+        try { same = JSON.stringify(oldVal) === JSON.stringify(v); } catch (_) { same = false; }
+      }
       storeCache[k] = v;
-      changes[k] = { oldValue: oldVal, newValue: v };
+      if (!same) {
+        changes[k] = { oldValue: oldVal, newValue: v };
+      }
     }
     if (Object.prototype.hasOwnProperty.call(patch, 'pf_flow_sapisid_str')) {
       syncSapisidEarly();
@@ -363,7 +369,9 @@ if (IS_FLOW_HOST) {
     injectCssSafe();
     try {
       const p = String(location.pathname || '/');
-      if (window === window.top && ((HOST === 'flow.google.com' && (p === '/' || p === '')) || (HOST.endsWith('labs.google') && /^\/fx\/tools\/flow\/?$/i.test(p)))) {
+      const isFlowHome = (HOST === 'flow.google.com' && !/^\/(?:project\/|about(?:\/|$)|404(?:\/|$)|login(?:\/|$)|signin(?:\/|$))/i.test(p))
+        || (HOST.endsWith('labs.google') && /^\/fx\/(?:[a-z]{2}(?:-[a-z]{2})?\/)?tools\/flow\/?$/i.test(p));
+      if (window === window.top && isFlowHome) {
         document.documentElement.setAttribute('data-pakflow-flow-home', 'true');
       }
     } catch (_) {}

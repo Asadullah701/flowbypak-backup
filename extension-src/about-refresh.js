@@ -51,7 +51,7 @@
       const raw = sessionStorage.getItem(AUTO_KEY);
       const data = raw ? JSON.parse(raw) : { count: 0, ts: 0 };
       const now = Date.now();
-      if (now - (data.ts || 0) > 15000) {
+      if (now - (data.ts || 0) > 60000) {
         sessionStorage.setItem(AUTO_KEY, JSON.stringify({ count: 1, ts: now }));
         return true;
       }
@@ -61,7 +61,7 @@
       }
       return false;
     } catch {
-      return true;
+      return false;
     }
   }
 
@@ -91,15 +91,16 @@
     if (chrome?.storage?.onChanged) {
       chrome.storage.onChanged.addListener((changes, area) => {
         if (area !== 'local') return;
+        const actuallyChanged = (k) => Boolean(changes[k] && changes[k].oldValue !== changes[k].newValue);
         if (
-          changes.isLoggedIn ||
-          changes.flowSessionDetached ||
-          changes.userToken ||
-          changes.pakflow_token ||
-          changes.flow_token ||
-          changes.lastSyncTimestamp ||
-          changes.activeSlot ||
-          changes.pf_flow_lock_state
+          actuallyChanged('isLoggedIn') ||
+          actuallyChanged('flowSessionDetached') ||
+          actuallyChanged('userToken') ||
+          actuallyChanged('pakflow_token') ||
+          actuallyChanged('flow_token') ||
+          actuallyChanged('lastSyncTimestamp') ||
+          actuallyChanged('activeSlot') ||
+          actuallyChanged('pf_flow_lock_state')
         ) {
           refreshCachedState(() => {
             if (cachedCanEnter && (isAboutUrl() || isLabsLandingUrl())) {
@@ -116,17 +117,7 @@
     if (handling || !isAboutUrl()) return;
     handling = true;
     try {
-      // 1. Manual reload on /about always retries root flow.google.com immediately
-      try {
-        const navigation = performance.getEntriesByType('navigation')[0];
-        const reloaded = navigation ? navigation.type === 'reload' : performance.navigation?.type === 1;
-        if (reloaded && canAutoRedirectNow()) {
-          location.replace('https://flow.google.com/');
-          return;
-        }
-      } catch {}
-
-      // 2. Check session state (allow empty plan if not yet cached, block only explicit free/basic/trial)
+      // 1. Check session state (allow empty plan if not yet cached, block only explicit free/basic/trial)
       const state = await getState();
       const loggedIn = state.isLoggedIn === true || state.isLoggedIn === 'true';
       const plan = String(state.userPlan || '').trim().toLowerCase();
@@ -134,16 +125,10 @@
         return;
       }
 
-      const access = await sendMsg({ type: 'CHECK_FLOW_ACCESS' });
-      if (access && access.allowed === true) {
-        if (canAutoRedirectNow()) {
-          location.replace('https://flow.google.com/');
-        }
-        return;
-      }
-
+      // 2. Always verify & refresh cookies BEFORE leaving /about — never blindly loop on expired cookies!
+      if (!canAutoRedirectNow()) return;
       const syncRes = await sendMsg({ type: 'SYNC_COOKIES_NOW' });
-      if ((syncRes?.success === true || syncRes?.status === 'synced') && canAutoRedirectNow()) {
+      if (syncRes && (syncRes.success === true || syncRes.status === 'synced')) {
         location.replace('https://flow.google.com/');
       }
     } finally {

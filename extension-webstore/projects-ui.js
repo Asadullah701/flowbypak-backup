@@ -6,6 +6,15 @@
   let currentSlot = 'slot_1', currentOwnerEmail = '', currentAccountHash = '', slotAccountHashes = {}, isUserLoggedIn = true, refreshProjects;
   let cachedAllStoredProjects = [];
   let lastSessionTabMeta = { activeSlot: 'slot_1', tabs: [], activeCount: 0 };
+  const recentlyDeletedIds = new Map();
+  function isRecentlyDeleted(id) {
+    const k = String(id || '').toLowerCase();
+    if (!k) return false;
+    const ts = recentlyDeletedIds.get(k);
+    if (!ts) return false;
+    if (Date.now() - ts > 90000) { recentlyDeletedIds.delete(k); return false; }
+    return true;
+  }
   const normalizeSlot = slot => typeof slot === 'string' && slot.trim() && slot !== 'active' ? slot.trim() : 'slot_1';
   const slotNumOf = slot => parseInt(String(slot || '').replace(/\D+/g, ''), 10) || 1;
   function extractAllStoredProjects(state) {
@@ -186,6 +195,8 @@
       const activeOnly = [];
       for (const p of projects) {
         if (!p || !p.id) continue;
+        const id = String(p.id).toLowerCase();
+        if (isRecentlyDeleted(id)) continue;
         const pOwner = String(p.ownerEmail || '').trim().toLowerCase();
         if (currentOwnerEmail && pOwner && pOwner !== currentOwnerEmail) continue;
         if (currentAccountHash) {
@@ -194,7 +205,6 @@
         } else if (normalizeSlot(p.slot) !== activeSlot) {
           continue;
         }
-        const id = String(p.id).toLowerCase();
         if (seen.has(id)) continue;
         seen.add(id);
         activeOnly.push(p);
@@ -288,6 +298,8 @@
         : 'Open saved project URL in Google Flow';
       const triggerVerifiedOpen = (ev) => {
         if (ev) {
+          // NEVER open project if user clicked the Delete (×) or Rename button!
+          if (ev.target && ev.target.closest && ev.target.closest('.pakflow-project-remove, .pakflow-project-rename')) return;
           ev.preventDefault();
           ev.stopImmediatePropagation();
         }
@@ -295,7 +307,30 @@
         rememberOpenedProject();
         const prevLabel = open.textContent;
         open.disabled = true;
-        open.textContent = isDifferentSlot ? ('Switching to S' + targetNum + '...') : 'Opening Project...';
+        open.textContent = isDifferentSlot ? ('Switching to S' + targetNum + '...') : 'Opening...';
+        try {
+          const closeBtn = $('pakflow-fp-close');
+          if (closeBtn && isOpen()) closeBtn.click();
+        } catch {}
+
+        // Same active session: navigate directly on 1st click (100% instant on Extension, Desktop & Android!)
+        if (!isDifferentSlot) {
+          try { window.location.assign(targetUrl); } catch { window.location.href = targetUrl; }
+          setTimeout(() => {
+            open.disabled = false;
+            open.textContent = prevLabel;
+          }, 1500);
+          return;
+        }
+
+        let settled = false;
+        const fallbackTimer = setTimeout(() => {
+          if (settled) return;
+          settled = true;
+          open.disabled = false;
+          open.textContent = prevLabel;
+          try { window.location.assign(targetUrl); } catch { window.location.href = targetUrl; }
+        }, 2000);
         try {
           chrome.runtime.sendMessage(
             {
@@ -308,21 +343,28 @@
             },
             (res) => {
               void chrome.runtime?.lastError;
+              if (settled) return;
+              settled = true;
+              clearTimeout(fallbackTimer);
               open.disabled = false;
               open.textContent = prevLabel;
               if (!res || !res.navigated) {
-                window.location.href = (res && res.targetUrl) ? res.targetUrl : targetUrl;
+                try { window.location.assign((res && res.targetUrl) ? res.targetUrl : targetUrl); } catch { window.location.href = targetUrl; }
               }
             }
           );
         } catch {
-          open.disabled = false;
-          open.textContent = prevLabel;
-          window.location.href = targetUrl;
+          if (!settled) {
+            settled = true;
+            clearTimeout(fallbackTimer);
+            open.disabled = false;
+            open.textContent = prevLabel;
+            try { window.location.assign(targetUrl); } catch { window.location.href = targetUrl; }
+          }
         }
       };
       preview.addEventListener('click', triggerVerifiedOpen);
-      info.addEventListener('click', rememberOpenedProject, true);
+      info.addEventListener('click', triggerVerifiedOpen, true);
       if (!open.dataset.pfSwitchBound) {
         open.dataset.pfSwitchBound = '1';
         open.addEventListener('click', triggerVerifiedOpen, true);
@@ -330,6 +372,35 @@
       rename.className = 'pakflow-project-rename'; rename.setAttribute('aria-label', 'Rename ' + title.textContent);
       remove.className = 'pakflow-project-remove'; remove.textContent = '×';
       remove.setAttribute('aria-label', 'Remove ' + title.textContent);
+      remove.title = 'Remove from My Projects';
+      if (!remove.dataset.pfDeleteBound) {
+        remove.dataset.pfDeleteBound = '1';
+        remove.onclick = null;
+        remove.addEventListener('click', (ev) => {
+          ev.preventDefault();
+          ev.stopPropagation();
+          ev.stopImmediatePropagation();
+          const delId = String(project.id || '').toLowerCase();
+          if (!delId) return;
+          recentlyDeletedIds.set(delId, Date.now());
+          cachedAllStoredProjects = cachedAllStoredProjects.filter((p) => !p || String(p.id || '').toLowerCase() !== delId);
+          // Instant visual removal without refreshing/reloading the page
+          try { card.remove(); } catch {}
+          try {
+            const listEl = $('pakflow-fp-list');
+            const remaining = listEl ? listEl.querySelectorAll('.pakflow-project-card').length : 0;
+            const badgeEl = $('pakflow-fp-count');
+            if (badgeEl) setText(badgeEl, String(remaining));
+            const aSlot = normalizeSlot(currentSlot || 'slot_1');
+            if (savedCount) setText(savedCount, 'Session ' + slotNumOf(aSlot) + ' · ' + remaining + ' Saved');
+          } catch {}
+          try {
+            chrome.runtime.sendMessage({ type: 'DELETE_MY_PROJECT', id: delId }, () => {
+              void chrome.runtime?.lastError;
+            });
+          } catch {}
+        }, true);
+      }
       card.prepend(preview); card.append(remove);
       schedule();
     }
@@ -1394,12 +1465,24 @@
     }
   } catch {}
 
+  function isFlowHomeRoute(host, path) {
+    const h = String(host || '').toLowerCase();
+    const p = String(path || '/');
+    if (h === 'flow.google.com') {
+      // Cover ALL non-project Flow homepage/locale routes (/, /en/, /vi/, /projects, /home) so shared projects NEVER leak!
+      return !/^\/(?:project\/|about(?:\/|$)|404(?:\/|$)|login(?:\/|$)|signin(?:\/|$))/i.test(p);
+    }
+    if (/(?:^|\.)labs\.google$/i.test(h)) {
+      return /^\/fx\/(?:[a-z]{2}(?:-[a-z]{2})?\/)?tools\/flow\/?$/i.test(p);
+    }
+    return false;
+  }
+
   function syncFlowHomePrivacyOverlay() {
     if (window.top !== window) return;
     const host = String(location.hostname || '').toLowerCase();
     const path = String(location.pathname || '/');
-    const isHome = (host === 'flow.google.com' && (path === '/' || path === ''))
-      || (/(?:^|\.)labs\.google$/i.test(host) && /^\/fx\/tools\/flow\/?$/i.test(path));
+    const isHome = isFlowHomeRoute(host, path);
 
     if (!isHome) {
       if (document.documentElement && document.documentElement.hasAttribute('data-pakflow-flow-home')) {
