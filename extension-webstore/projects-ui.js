@@ -370,6 +370,100 @@
       docStyle.setProperty('--pakflow-mobile-projects-bottom', nextVal);
     }
   }
+  let customBtnPos = null;
+  function readSavedBtnPos() {
+    try {
+      const raw = localStorage.getItem('pf_projects_btn_pos');
+      if (!raw) return null;
+      const p = JSON.parse(raw);
+      if (p && Number.isFinite(Number(p.left)) && Number.isFinite(Number(p.top))) {
+        return { left: Number(p.left), top: Number(p.top) };
+      }
+    } catch {}
+    return null;
+  }
+  function applyBtnPosition(leftPx, topPx, persist) {
+    if (!root) return;
+    const vw = window.innerWidth || 360;
+    const vh = window.innerHeight || 640;
+    const rect = root.getBoundingClientRect ? root.getBoundingClientRect() : { width: 48, height: 48 };
+    const w = Math.max(44, Math.min(rect.width || 48, vw - 16));
+    const h = Math.max(44, Math.min(rect.height || 48, vh - 16));
+    const clampedLeft = Math.round(Math.max(8, Math.min(vw - w - 8, leftPx)));
+    const clampedTop = Math.round(Math.max(8, Math.min(vh - h - 8, topPx)));
+    root.style.setProperty('left', clampedLeft + 'px', 'important');
+    root.style.setProperty('top', clampedTop + 'px', 'important');
+    root.style.setProperty('right', 'auto', 'important');
+    root.style.setProperty('bottom', 'auto', 'important');
+    customBtnPos = { left: clampedLeft, top: clampedTop };
+    if (persist) {
+      try { localStorage.setItem('pf_projects_btn_pos', JSON.stringify(customBtnPos)); } catch {}
+    }
+  }
+  function restoreOrClampBtnPos() {
+    if (!root) return;
+    if (!customBtnPos) customBtnPos = readSavedBtnPos();
+    if (customBtnPos) {
+      applyBtnPosition(customBtnPos.left, customBtnPos.top, false);
+    }
+  }
+  function attachDraggableProjectsBtn(toggleBtn) {
+    if (!toggleBtn || toggleBtn.dataset.pfDragWired === '1') return;
+    toggleBtn.dataset.pfDragWired = '1';
+    let dragging = false, moved = false, suppressClick = false;
+    let pointerId = null, startX = 0, startY = 0, origLeft = 0, origTop = 0;
+
+    toggleBtn.addEventListener('click', (e) => {
+      if (suppressClick) {
+        suppressClick = false;
+        e.preventDefault();
+        e.stopImmediatePropagation();
+      }
+    }, true);
+
+    toggleBtn.addEventListener('pointerdown', (e) => {
+      if (isOpen()) return;
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      const r = root.getBoundingClientRect();
+      dragging = true;
+      moved = false;
+      pointerId = e.pointerId;
+      startX = e.clientX;
+      startY = e.clientY;
+      origLeft = r.left;
+      origTop = r.top;
+      try { toggleBtn.setPointerCapture(pointerId); } catch {}
+    });
+
+    toggleBtn.addEventListener('pointermove', (e) => {
+      if (!dragging || (pointerId !== null && e.pointerId !== pointerId)) return;
+      const dx = e.clientX - startX;
+      const dy = e.clientY - startY;
+      if (!moved && Math.hypot(dx, dy) < 6) return;
+      if (!moved) {
+        moved = true;
+        root.classList.add('pakflow-projects-dragging');
+      }
+      e.preventDefault();
+      applyBtnPosition(origLeft + dx, origTop + dy, false);
+    });
+
+    const finishDrag = (e) => {
+      if (!dragging || (pointerId !== null && e.pointerId !== undefined && e.pointerId !== pointerId)) return;
+      dragging = false;
+      try { if (pointerId !== null) toggleBtn.releasePointerCapture(pointerId); } catch {}
+      pointerId = null;
+      if (moved) {
+        root.classList.remove('pakflow-projects-dragging');
+        suppressClick = true;
+        setTimeout(() => { suppressClick = false; }, 320);
+        if (customBtnPos) applyBtnPosition(customBtnPos.left, customBtnPos.top, true);
+      }
+      moved = false;
+    };
+    toggleBtn.addEventListener('pointerup', finishDrag);
+    toggleBtn.addEventListener('pointercancel', finishDrag);
+  }
   function isProjectsBtnMinimized() {
     try {
       const saved = localStorage.getItem('pf_projects_btn_minimized');
@@ -383,6 +477,7 @@
     try { localStorage.setItem('pf_projects_btn_minimized', mini ? '1' : '0'); } catch {}
     if (root) {
       root.classList.toggle('pakflow-projects-minimized', Boolean(mini));
+      setTimeout(restoreOrClampBtnPos, 20);
     }
     const modeBtn = $('pakflow-fp-mode-btn');
     if (modeBtn) {
@@ -447,6 +542,8 @@
       rightActions.append(modeBtn, close);
       header.replaceChildren(heading, rightActions); header.className = 'pakflow-history-header';
       setProjectsBtnMinimized(isProjectsBtnMinimized());
+      attachDraggableProjectsBtn(toggle);
+      restoreOrClampBtnPos();
       sessionTabsBar = $('pakflow-session-tabs');
       if (!sessionTabsBar) {
         sessionTabsBar = document.createElement('div');
@@ -463,6 +560,7 @@
     }
     if (root) {
       updateMobileOffset();
+      restoreOrClampBtnPos();
       const activeSlot = normalizeSlot(currentSlot || 'slot_1');
       const count = $('pakflow-fp-count')?.textContent.trim() || '0';
       setText(savedCount, 'Session ' + slotNumOf(activeSlot) + ' · ' + count + ' Saved');

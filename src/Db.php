@@ -1241,10 +1241,10 @@ final class Db
             'mobileApp' => [
                 'enabled' => true,
                 'title' => 'PakFlow Android App',
-                'version' => '3.3',
+                'version' => '3.4',
                 'forceUpdate' => false,
-                'releaseNotes' => 'Ultra-fast page shifting & instant click response, fixed My Projects not showing in app, minimizable round PakFlow logo for My Projects (never blocks prompt box), Play Protect clean build & Android 7-16 crash immunity.',
-                'fileName' => 'PakFlow_Android_v3.3.apk',
+                'releaseNotes' => 'Freely movable/draggable My Projects round PakFlow logo (saved position, never covers Upload or prompt box), fast page shifting & instant My Projects sync.',
+                'fileName' => 'PakFlow_Android_v3.4.apk',
                 'fileSize' => '285 KB',
                 'downloadUrl' => '/downloads/mobile-app',
                 'updatedAt' => $now,
