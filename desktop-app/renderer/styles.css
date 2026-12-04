@@ -57,17 +57,35 @@ html, body {
   gap: 5px;
   font-size: 10.5px;
   font-weight: 700;
-  font-family: Consolas, monospace;
-  padding: 3px 8px;
+  font-family: 'Segoe UI', system-ui, sans-serif;
+  padding: 4px 10px;
   border-radius: 999px;
-  background: rgba(56, 189, 248, 0.16);
-  border: 1px solid rgba(56, 189, 248, 0.42);
-  color: #7dd3fc;
+  background: linear-gradient(135deg, rgba(56, 189, 248, 0.22), rgba(139, 92, 246, 0.24));
+  border: 1px solid rgba(96, 165, 250, 0.52);
+  color: #e0f2fe;
   cursor: pointer;
   white-space: nowrap;
+  box-shadow: 0 0 10px rgba(56, 189, 248, 0.22);
   transition: transform 0.15s ease, box-shadow 0.2s ease, background 0.2s ease;
 }
-.ver-pill:hover { background: rgba(56, 189, 248, 0.28); color: #fff; }
+.ver-pill::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: -120%;
+  width: 75%;
+  height: 100%;
+  background: linear-gradient(110deg, transparent 0%, rgba(255,255,255,0.34) 50%, transparent 100%);
+  animation: pfVerShimmer 3.6s ease-in-out infinite;
+  pointer-events: none;
+}
+.ver-pill:hover {
+  background: linear-gradient(135deg, rgba(56, 189, 248, 0.36), rgba(139, 92, 246, 0.38));
+  border-color: rgba(147, 197, 253, 0.85);
+  color: #fff;
+  transform: translateY(-1px);
+  box-shadow: 0 0 16px rgba(96, 165, 250, 0.45);
+}
 
 /* Eye-catching animated badges when a new release launches or is ready! */
 .ver-pill.ver-update-launched {

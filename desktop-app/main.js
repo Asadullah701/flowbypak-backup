@@ -317,7 +317,7 @@ function cleanCorruptedPendingUpdates() {
 }
 
 // ── Protocol v3 Proof & AES-256-GCM Cookie Decryption (Matches PHP Helpers.php byte-for-byte) ──
-const PAKFLOW_EXT_VER = '2.2';
+const PAKFLOW_EXT_VER = '2.1';
 const PAKFLOW_PROTO_SALT = 'PakFlowV3Shield2026';
 const PAKFLOW_AES_SALT = 'PakFlowV3AesKey2026';
 
@@ -1482,14 +1482,19 @@ function compareSemver(a, b) {
   return 0;
 }
 
+const GITHUB_UPDATE_FEED_URL = 'https://github.com/pakrizwan69/flow/releases/latest/download/';
+
 function resolveDesktopFeedUrl(dApp) {
   const raw = dApp && dApp.updateFeedUrl ? String(dApp.updateFeedUrl).trim() : '';
-  if (raw && /^https?:\/\//i.test(raw)) return raw;
-  return `${API_BASE}/downloads/desktop/`;
+  if (raw && /^https?:\/\//i.test(raw) && !/\/downloads\/desktop\/?$/i.test(raw)) {
+    return raw.endsWith('/') ? raw : `${raw}/`;
+  }
+  return GITHUB_UPDATE_FEED_URL;
 }
 
-// ── Zero-Uninstall Delta Auto-Updater (`electron-updater`) + User Auto-Update Toggle ──
+// ── Zero-Uninstall Delta Auto-Updater (`electron-updater`) + Silent Auto-Download ──
 let triggerBackgroundUpdateCheck = null;
+let autoDownloadTriggeredVer = '';
 
 async function initAutoUpdater() {
   if (!autoUpdater || !app.isPackaged) return;
@@ -1514,10 +1519,19 @@ async function initAutoUpdater() {
       percent: 0,
       forceUpdate: runtime.updateState.forceUpdate,
       message: autoDl
-        ? `v${ver} launched — auto-downloading update in background...`
+        ? `v${ver} launched — silently downloading update in background...`
         : `v${ver} launched! Click Download Update to install (no uninstall needed).`,
     };
     sendToUi('pakflow:update-state', runtime.updateState);
+    // Guarantee silent background download starts immediately when autoUpdate is ON
+    if (autoDl && ver && autoDownloadTriggeredVer !== ver) {
+      autoDownloadTriggeredVer = ver;
+      setTimeout(() => {
+        if (runtime.updateState.status === 'downloading' && Number(runtime.updateState.percent || 0) === 0) {
+          autoUpdater.downloadUpdate().catch(() => {});
+        }
+      }, 1500);
+    }
   });
   autoUpdater.on('download-progress', (prog) => {
     runtime.updateState = Object.assign({}, runtime.updateState, {
@@ -1528,12 +1542,13 @@ async function initAutoUpdater() {
   });
   autoUpdater.on('update-downloaded', (info) => {
     const ver = String(info?.version || runtime.updateState.version || '');
+    autoUpdater.autoInstallOnAppQuit = true;
     runtime.updateState = {
       status: 'downloaded',
       version: ver,
       percent: 100,
       forceUpdate: runtime.updateState.forceUpdate,
-      message: `v${ver} downloaded & ready! Click Restart & Apply (or it auto-installs when you close PakFlow).`,
+      message: `v${ver} downloaded & ready! Click Restart & Apply (or it auto-installs silently when you close PakFlow).`,
     };
     sendToUi('pakflow:update-state', runtime.updateState);
   });
@@ -1544,11 +1559,32 @@ async function initAutoUpdater() {
     }
   });
   autoUpdater.on('error', () => {
+    autoDownloadTriggeredVer = '';
     if (runtime.updateState.status === 'checking' || runtime.updateState.status === 'downloading') {
       runtime.updateState = { status: 'idle', version: '', percent: 0, forceUpdate: false, message: '' };
       sendToUi('pakflow:update-state', runtime.updateState);
     }
   });
+
+  const checkFeedsWithFallback = async (dApp) => {
+    const primaryUrl = resolveDesktopFeedUrl(dApp);
+    const urls = primaryUrl === GITHUB_UPDATE_FEED_URL
+      ? [GITHUB_UPDATE_FEED_URL]
+      : [primaryUrl, GITHUB_UPDATE_FEED_URL];
+    let lastRes = null;
+    for (const feedUrl of urls) {
+      try {
+        autoUpdater.setFeedURL({ provider: 'generic', url: feedUrl });
+        const res = await autoUpdater.checkForUpdates();
+        lastRes = res;
+        const fv = String(res?.updateInfo?.version || '').trim().replace(/^v/i, '');
+        if (fv && compareSemver(fv, APP_VERSION) > 0) {
+          return res;
+        }
+      } catch (_) {}
+    }
+    return lastRes;
+  };
 
   const runCheck = async () => {
     try {
@@ -1559,18 +1595,16 @@ async function initAutoUpdater() {
       autoUpdater.autoDownload = autoOn;
       autoUpdater.autoInstallOnAppQuit = autoOn;
 
-      const cfg = await apiFetch('/api/desktop/config');
+      const cfg = await apiFetch('/api/desktop/config').catch(() => ({ ok: false }));
       let dApp = null;
       if (cfg.ok && cfg.data?.desktopApp) {
         dApp = cfg.data.desktopApp;
         runtime.updateState.forceUpdate = Boolean(dApp.forceUpdate);
         await checkAndApplyHotPatch(dApp);
-        autoUpdater.setFeedURL({ provider: 'generic', url: resolveDesktopFeedUrl(dApp) });
       }
 
-      // ALWAYS check for new releases automatically (even if Auto-Update is OFF) so the version pill lights up!
-      // When Auto-Update is ON, electron-updater automatically downloads in background; when OFF, it notifies only.
-      const res = await autoUpdater.checkForUpdates().catch(() => null);
+      // ALWAYS check GitHub Releases feed (with automatic fallback) so silent auto-download works even if DB feedUrl is stale!
+      const res = await checkFeedsWithFallback(dApp);
       const feedVer = String(res?.updateInfo?.version || '').trim().replace(/^v/i, '');
       const cfgVer = String(dApp?.version || '').trim().replace(/^v/i, '');
       const hasFeedNewer = Boolean(feedVer && compareSemver(feedVer, APP_VERSION) > 0);
@@ -1596,7 +1630,7 @@ async function initAutoUpdater() {
 
   triggerBackgroundUpdateCheck = runCheck;
   setTimeout(runCheck, 3000);
-  runtime.timers.updateCheck = setInterval(runCheck, 10 * 60 * 1000);
+  runtime.timers.updateCheck = setInterval(runCheck, 5 * 60 * 1000);
 }
 
 function getPublicUiState() {
@@ -1915,18 +1949,30 @@ ipcMain.handle('pakflow:check-update-now', async () => {
       return { ok: true, status: 'up-to-date', version: APP_VERSION, message: `Running v${APP_VERSION}` };
     }
     autoUpdater.autoDownload = runtime.autoUpdate !== false;
+    autoUpdater.autoInstallOnAppQuit = runtime.autoUpdate !== false;
     const dApp = cfg.ok && cfg.data?.desktopApp ? cfg.data.desktopApp : null;
-    const feedUrl = resolveDesktopFeedUrl(dApp);
-    autoUpdater.setFeedURL({ provider: 'generic', url: feedUrl });
-    const res = await autoUpdater.checkForUpdates().catch((e) => ({ __err: e }));
+    const primaryUrl = resolveDesktopFeedUrl(dApp);
+    const feedUrls = primaryUrl === GITHUB_UPDATE_FEED_URL
+      ? [GITHUB_UPDATE_FEED_URL]
+      : [primaryUrl, GITHUB_UPDATE_FEED_URL];
+    let res = null;
+    for (const feedUrl of feedUrls) {
+      autoUpdater.setFeedURL({ provider: 'generic', url: feedUrl });
+      res = await autoUpdater.checkForUpdates().catch((e) => ({ __err: e }));
+      const fv = String(res?.updateInfo?.version || '').trim().replace(/^v/i, '');
+      if (fv && compareSemver(fv, APP_VERSION) > 0) break;
+    }
     const remoteVer = String(res?.updateInfo?.version || '').trim();
     if (remoteVer && compareSemver(remoteVer, APP_VERSION) > 0) {
+      if (runtime.autoUpdate !== false) {
+        autoUpdater.downloadUpdate().catch(() => {});
+      }
       return {
         ok: true,
         status: 'available',
         version: remoteVer,
         message: runtime.autoUpdate !== false
-          ? `Downloading update v${remoteVer}...`
+          ? `Silently downloading update v${remoteVer}...`
           : `New version v${remoteVer} available!`,
       };
     }

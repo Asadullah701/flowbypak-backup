@@ -172,20 +172,23 @@ function renderVerBadge(upd, appVer) {
   if (verBtn) {
     verBtn.classList.remove('ver-update-launched', 'ver-update-downloading', 'ver-update-ready');
     if (st.status === 'downloaded' && st.version) {
-      verBtn.textContent = `🚀 v${st.version} Ready`;
+      verBtn.textContent = `🚀 v${st.version} Ready · Restart`;
       verBtn.title = `Update v${st.version} is downloaded — click to restart & apply now`;
       verBtn.classList.add('ver-update-ready');
     } else if (st.status === 'downloading' && st.version) {
       const pct = Math.max(0, Math.min(100, Number(st.percent || 0)));
-      verBtn.textContent = `⬇ v${st.version} · ${pct}%`;
-      verBtn.title = `Auto-downloading v${st.version} (${pct}%) — click for details`;
+      verBtn.textContent = `⬇ Updating v${st.version} · ${pct}%`;
+      verBtn.title = `Silently auto-downloading v${st.version} (${pct}%) — click for details`;
       verBtn.classList.add('ver-update-downloading');
     } else if (st.status === 'available' && st.version) {
-      verBtn.textContent = `✨ v${st.version} Update`;
+      verBtn.textContent = `✨ v${st.version} · Update`;
       verBtn.title = `New version v${st.version} launched! Click to update now`;
       verBtn.classList.add('ver-update-launched');
+    } else if (st.status === 'checking') {
+      verBtn.textContent = `⟳ v${curVer} · Checking...`;
+      verBtn.title = 'Checking for updates...';
     } else {
-      verBtn.textContent = 'v' + curVer;
+      verBtn.textContent = `v${curVer} · Check Update`;
       verBtn.title = 'Click to check for updates & Auto-Update settings';
     }
   }
@@ -324,8 +327,21 @@ $('updateReadyBtn').addEventListener('click', () => {
   openUpdateModal();
 });
 if ($('verCheckBtn')) {
-  $('verCheckBtn').addEventListener('click', () => {
+  $('verCheckBtn').addEventListener('click', async () => {
+    const st = appState?.updateState?.status || 'idle';
+    if (st === 'downloaded') {
+      openUpdateModal();
+      return;
+    }
     openUpdateModal();
+    if (st === 'idle') {
+      try {
+        const res = await api.checkUpdateNow();
+        if (res && res.ok && res.message) {
+          showToast(res.message, res.status === 'available' || res.status === 'hot-patched' ? 'success' : 'info');
+        }
+      } catch (_) {}
+    }
   });
 }
 if ($('closeUpdateModalBtn')) $('closeUpdateModalBtn').addEventListener('click', closeUpdateModal);

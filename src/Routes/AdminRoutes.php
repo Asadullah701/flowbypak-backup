@@ -1736,8 +1736,16 @@ final class AdminRoutes
         }
         $curMobVer = ltrim(trim((string)($mobResolved['version'] ?? '')), 'vV');
         $defMobVer = ltrim(trim((string)($defMob['version'] ?? '')), 'vV');
+        $curMobFile = trim((string)($mobResolved['fileName'] ?? ''));
+        $curMobExistsOnDisk = $curMobFile !== '' && (
+            is_file(Db::dataDir() . DIRECTORY_SEPARATOR . 'mobile_app' . DIRECTORY_SEPARATOR . $curMobFile)
+            || is_file($rootDir . DIRECTORY_SEPARATOR . 'public' . DIRECTORY_SEPARATOR . 'downloads' . DIRECTORY_SEPARATOR . $curMobFile)
+            || is_file($rootDir . DIRECTORY_SEPARATOR . 'dist' . DIRECTORY_SEPARATOR . 'downloads' . DIRECTORY_SEPARATOR . $curMobFile)
+        );
         $topMobVer = ($bestDiskApkVer !== '' && ($defMobVer === '' || version_compare($bestDiskApkVer, $defMobVer, '>='))) ? $bestDiskApkVer : $defMobVer;
-        if ($topMobVer !== '' && ($curMobVer === '' || version_compare($topMobVer, $curMobVer, '>'))) {
+        $shouldAdoptMobile = ($topMobVer !== '' && ($curMobVer === '' || version_compare($topMobVer, $curMobVer, '>')))
+            || (!$curMobExistsOnDisk && $bestDiskApkName !== '' && $topMobVer !== '');
+        if ($shouldAdoptMobile) {
             $mobResolved['version'] = $topMobVer;
             if ($bestDiskApkName !== '') $mobResolved['fileName'] = $bestDiskApkName;
             if ($bestDiskApkSize !== '') $mobResolved['fileSize'] = $bestDiskApkSize;

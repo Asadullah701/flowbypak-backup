@@ -229,9 +229,33 @@
     return (Number.isFinite(cost) && cost >= 1 && cost <= 200) ? cost : 20;
   }
 
+  function syncModelCostAttr() {
+    try {
+      const docEl = document.documentElement;
+      if (!docEl) return;
+      const c = detectCurrentCost();
+      if (docEl.getAttribute('data-pf-model-cost') !== String(c)) {
+        docEl.setAttribute('data-pf-model-cost', String(c));
+      }
+      const mName = isImageModeActive ? 'Image' : (fakeModelName || '');
+      if (mName && docEl.getAttribute('data-pf-model-name') !== mName) {
+        docEl.setAttribute('data-pf-model-name', mName);
+      }
+    } catch {}
+  }
+
   function dispatchRealCreditDeduction(costAmount, forceVideoProject) {
     const now = Date.now();
-    if (now - lastDeductTime < 3500) return false;
+    // Shared DOM dedupe across ISOLATED (core_module) & MAIN (credit-tracker-main) worlds!
+    try {
+      const docEl = document.documentElement;
+      if (docEl) {
+        const prevShared = parseInt(docEl.getAttribute('data-pf-last-deduct-ms') || '0', 10) || 0;
+        if (now - prevShared < 5000) return false;
+        docEl.setAttribute('data-pf-last-deduct-ms', String(now));
+      }
+    } catch {}
+    if (now - lastDeductTime < 5000) return false;
     const safeCost = (Number.isFinite(costAmount) && costAmount >= 1 && costAmount <= 200) ? Math.round(costAmount) : 20;
     lastDeductTime = now;
 
@@ -403,6 +427,7 @@
         }
       }
     }
+    syncModelCostAttr();
   }
 
   // Attach synchronous MutationObserver so every menu/popover is masked BEFORE browser paint!
@@ -425,20 +450,22 @@
   // ── Keyboard / Submit Guard ──
   ['keydown', 'keyup', 'keypress'].forEach((evType) => {
     window.addEventListener(evType, (e) => {
-      if ((e.key === 'Enter' || e.keyCode === 13) && !e.shiftKey) {
-        const lpBypass = Date.now() <= lpUnavailableUntil;
-        if ((!isImageModeActive && !lpBypass && setupState < 6) || isGenerating || isLockedBySubmission) {
-          e.preventDefault();
-          e.stopPropagation();
-          e.stopImmediatePropagation();
-        } else if (evType === 'keydown' && !isGenerating && !isLockedBySubmission) {
-          const tgt = e.target;
-          const inPrompt = Boolean(tgt && ((tgt.tagName === 'TEXTAREA') || tgt.isContentEditable || (tgt.closest && tgt.closest('[contenteditable="true"]'))));
-          if (inPrompt) {
-            queueDeduction();
-          }
+    // Only deduct on real user-trusted Enter in prompt box
+    if ((e.key === 'Enter' || e.keyCode === 13) && !e.shiftKey) {
+      const lpBypass = Date.now() <= lpUnavailableUntil;
+      if ((!isImageModeActive && !lpBypass && setupState < 6) || isGenerating || isLockedBySubmission) {
+        e.preventDefault();
+        e.stopPropagation();
+        e.stopImmediatePropagation();
+      } else if (evType === 'keydown' && e.isTrusted && !isGenerating && !isLockedBySubmission) {
+        const tgt = e.target;
+        const inPrompt = Boolean(tgt && ((tgt.tagName === 'TEXTAREA') || tgt.isContentEditable || (tgt.closest && tgt.closest('[contenteditable="true"]'))));
+        if (inPrompt) {
+          syncModelCostAttr();
+          queueDeduction();
         }
       }
+    }
     }, true);
   });
 
@@ -461,7 +488,8 @@
         e.stopPropagation();
         e.stopImmediatePropagation();
         return;
-      } else if (!isGenerating && !isLockedBySubmission) {
+      } else if (e.isTrusted && !isGenerating && !isLockedBySubmission) {
+        syncModelCostAttr();
         queueDeduction();
       }
     }
@@ -531,6 +559,7 @@
         creditEl.setAttribute('data-fake-credits', creditMap[fakeModelName]);
         creditEl.textContent = creditMap[fakeModelName] + ' credits';
       }
+      syncModelCostAttr();
 
       // Always click the off-screen Lower Priority menuitem so Radix natively locks LP & closes the dropdown like official Flow!
       const allItems = document.querySelectorAll('[role="menuitem"]');
@@ -692,17 +721,14 @@
       }
     });
 
-    // Generation progress lock & DOM generation-start credit safety net
+    // Keep exact selected model cost attribute synced for credit-tracker-main.js (zero mismatch with hidden Lower Priority)
+    syncModelCostAttr();
+
+    // Generation progress lock (never deduct randomly on DOM % re-renders!)
     const activeProg = Array.from(document.querySelectorAll('div, span')).filter((el) => {
       const t = (el.textContent || '').trim().toLowerCase();
-      return /^\d+%$/.test(t) || t === 'queued' || t === 'generating';
+      return /^\d+%$/.test(t) || t === 'queued';
     });
-    if (activeProg.length > prevActiveProgCount && activeProg.length >= 1) {
-      if (now - lastDeductTime > 4000) {
-        dispatchRealCreditDeduction(pendingCost > 0 ? pendingCost : detectCurrentCost(), !isImageModeActive);
-        pendingCost = 0;
-      }
-    }
     prevActiveProgCount = activeProg.length;
 
     isGenerating = activeProg.length >= 2;
@@ -713,7 +739,7 @@
       } else {
         const hasPct = Array.from(document.querySelectorAll('div, span')).some((el) => /^\d+%$/.test((el.textContent || '').trim()));
         if (hasPct) {
-          if (pendingCost > 0 && now - lastDeductTime > 3500) {
+          if (pendingCost > 0 && now - lastDeductTime > 4500) {
             dispatchRealCreditDeduction(pendingCost, !isImageModeActive);
             pendingCost = 0;
           }

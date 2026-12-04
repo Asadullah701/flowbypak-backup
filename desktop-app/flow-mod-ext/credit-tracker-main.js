@@ -2,10 +2,22 @@
   if (window.__pakflowCreditHooked) return;
   window.__pakflowCreditHooked = true;
 
-  function canDeductNow() {
+  var DEDUPE_ATTR = "data-pf-last-deduct-ms";
+  var DEDUPE_MS = 5000;
+
+  function claimDeductSlot() {
     var now = Date.now();
+    try {
+      var docEl = document.documentElement;
+      if (docEl) {
+        var prev = parseInt(docEl.getAttribute(DEDUPE_ATTR) || "0", 10) || 0;
+        if (now - prev < DEDUPE_MS) return false;
+        docEl.setAttribute(DEDUPE_ATTR, String(now));
+        return true;
+      }
+    } catch (_e) {}
     var last = Number(window.__pakflowLastCreditDeductAt || 0);
-    if (now - last < 3500) return false;
+    if (now - last < DEDUPE_MS) return false;
     window.__pakflowLastCreditDeductAt = now;
     return true;
   }
@@ -17,26 +29,18 @@
       if (typeof URLSearchParams !== "undefined" && body instanceof URLSearchParams) {
         return body.toString().slice(0, 4000);
       }
-      if (typeof FormData !== "undefined" && body instanceof FormData) {
-        var parts = [];
-        body.forEach(function (v, k) {
-          if (typeof v === "string" && parts.length < 20) parts.push(k + "=" + v.slice(0, 200));
-        });
-        return parts.join("&").slice(0, 4000);
-      }
     } catch (_e) {}
     return "";
   }
 
   function isIgnoredUrl(u) {
-    return /checkAsync|batchCheck|getProject|listProject|getCredit|getUser|telemetry|logEvent|upload|getSession|deleteProject|updateProject|renameProject|listMedia|getMedia|searchMedia|fetchUser|getWorkflow|listWorkflow|analytics|metrics|feedback|preferences|heartbeat|keepalive|signout|logout/i.test(u);
+    return /checkAsync|batchCheck|getProject|listProject|getCredit|getUser|telemetry|logEvent|upload|getSession|deleteProject|updateProject|renameProject|listMedia|getMedia|searchMedia|fetchUser|getWorkflow|listWorkflow|analytics|metrics|feedback|preferences|heartbeat|keepalive|signout|logout|thumbnail|preview|download/i.test(u);
   }
 
   function isFlowGenerationRequest(url, method, bodyText) {
     if (String(method || "GET").toUpperCase() !== "POST") return false;
     var u = String(url || "");
-    if (!u) return false;
-    if (isIgnoredUrl(u)) return false;
+    if (!u || isIgnoredUrl(u)) return false;
 
     var isFlowApi =
       u.indexOf("aisandbox-pa.googleapis.com") !== -1 ||
@@ -44,66 +48,87 @@
       u.indexOf("flow.google.com/fx/api") !== -1 ||
       u.indexOf("flow.google.com/_/") !== -1 ||
       u.indexOf("flow.google.com/api/") !== -1 ||
-      u.indexOf("flow.google.com/v1") !== -1 ||
       u.indexOf("/_/FlowUi/data/batchexecute") !== -1 ||
-      u.indexOf("/fx/api/trpc/") !== -1 ||
-      u.indexOf("clients6.google.com") !== -1;
+      u.indexOf("/fx/api/trpc/") !== -1;
     if (!isFlowApi) return false;
 
-    if (/generateVideo|batchAsyncGenerate|batchGenerate|generateImage|generateMedia|flowMedia|video:batch|image:batch|media:batch|runVideoFx|runImageFx|upsample|extendVideo|createClip|createGeneration|startGeneration|submitPrompt|videoGeneration|imageGeneration|textToVideo|imageToVideo|textToImage|referenceToVideo/i.test(u)) {
+    if (/generateVideo|batchAsyncGenerate|batchGenerate|generateImage|generateMedia|flowMedia|video:batch|image:batch|media:batch|runVideoFx|runImageFx|upsample|extendVideo|createClip|createGeneration|startGeneration|videoGeneration|imageGeneration|textToVideo|imageToVideo|textToImage|referenceToVideo/i.test(u)) {
       return true;
     }
 
+    // For generic RPCs like batchexecute, require BOTH a prompt/input AND a generation model/task key
     var b = String(bodyText || "");
     if (b) {
-      if (/checkAsync|batchCheckAsyncVideoGenerationStatus|getUserProjects|listProjects|deleteProject/i.test(b) && !/prompt|textInput|userPrompt/i.test(b)) {
+      if (/checkAsync|batchCheckAsyncVideoGenerationStatus|getUserProjects|listProjects|deleteProject|getProject/i.test(b)) {
         return false;
       }
-      if (/videoModelKey|imageModelName|VIDEO_ASPECT_RATIO|IMAGE_ASPECT_RATIO|batchAsyncGenerate|generateVideo|generateImage|MEDIA_GENERATION_|veo_3|veo_2|omni_1|omni_2|IMAGEN_|GEM_PIX|textToVideo|imageToVideo|referenceToVideo/i.test(b)) {
+      var hasGenKey = /videoModelKey|imageModelName|batchAsyncGenerate|generateVideo|generateImage|textToVideo|imageToVideo|referenceToVideo|VIDEO_ASPECT_RATIO|IMAGE_ASPECT_RATIO/i.test(b);
+      var hasPromptKey = /prompt|textInput|userPrompt|textPrompt/i.test(b);
+      if (hasGenKey && hasPromptKey) {
         return true;
       }
     }
     return false;
   }
 
+  function parseModelCostByName(rawName) {
+    var low = String(rawName || "").toLowerCase();
+    if (!low) return 0;
+    if (low.indexOf("omni 1.2") !== -1) return 60;
+    if (low.indexOf("omni 1.1") !== -1) return 12;
+    if (low.indexOf("veo") !== -1 && low.indexOf("quality") !== -1) return 100;
+    if (low.indexOf("veo") !== -1 && low.indexOf("lite") !== -1) return 5;
+    if (low.indexOf("veo") !== -1 && low.indexOf("fast") !== -1) return 20;
+    return 0;
+  }
+
   function readSelectedModelCost(reqUrl, bodyText) {
     try {
+      // 1. Highest priority: exact selected UI model cost synced by core_module.js (immune to hidden Lower Priority backend payload!)
+      var docEl = document.documentElement;
+      if (docEl) {
+        var syncedCost = parseInt(docEl.getAttribute("data-pf-model-cost") || "", 10);
+        if (syncedCost >= 1 && syncedCost <= 200) return syncedCost;
+      }
+
+      // 2. Fake credit badge written by core_module.js
       var credEl = document.querySelector("[data-fake-credits]");
       if (credEl) {
         var cVal = parseInt(credEl.getAttribute("data-fake-credits") || "", 10);
         if (cVal >= 1 && cVal <= 200) return cVal;
       }
 
-      // Check Flow's real on-page credit display ("Generating will use X credits")
-      var g1Link = document.querySelector('a[href*="g1_ai_credit_menu"]');
-      if (g1Link) {
-        var g1Num = parseInt((g1Link.textContent || "").replace(/[^\d]/g, ""), 10);
-        if (g1Num >= 1 && g1Num <= 200) return g1Num;
-      }
-
+      // 3. Visible model button (either data-fake-model or real visible model text)
       var modBtn =
         document.querySelector("button[data-fake-model]") ||
         Array.from(document.querySelectorAll('button[aria-haspopup="menu"], button[aria-haspopup="listbox"], button[aria-haspopup="true"]')).find(function (b) {
           var t = (b.textContent || "");
           return !b.closest(".force-hide-radix") && /\b(Veo|Omni|Nano|Imagen)\b/i.test(t);
         });
-      var modelName = modBtn ? String(modBtn.getAttribute("data-fake-model") || modBtn.textContent || "") : "";
-      var lowModel = modelName.toLowerCase();
-      if (lowModel.indexOf("omni 1.2") !== -1) return 60;
-      if (lowModel.indexOf("omni 1.1") !== -1) return 12;
-      if (lowModel.indexOf("veo") !== -1 && lowModel.indexOf("quality") !== -1) return 100;
-      if (lowModel.indexOf("veo") !== -1 && lowModel.indexOf("lite") !== -1) return 5;
-      if (lowModel.indexOf("veo") !== -1 && lowModel.indexOf("fast") !== -1) return 20;
-      if (lowModel.indexOf("nano") !== -1 || lowModel.indexOf("imagen") !== -1) return 10;
+      if (modBtn) {
+        var byBtn = parseModelCostByName(modBtn.getAttribute("data-fake-model") || modBtn.textContent || "");
+        if (byBtn > 0) return byBtn;
+      }
 
-      // Fallback: infer from request URL or POST body
+      // 4. Flow's real on-page "Generating will use X credits" label (when Lower Priority is not overriding it)
+      var g1Link = document.querySelector('a[href*="g1_ai_credit_menu"]');
+      if (g1Link) {
+        var g1Num = parseInt((g1Link.textContent || "").replace(/[^\d]/g, ""), 10);
+        if (g1Num >= 1 && g1Num <= 200) return g1Num;
+      }
+
+      // 5. Image generation fallback
       var sig = (String(reqUrl || "") + " " + String(bodyText || "")).toLowerCase();
-      if (sig.indexOf("omni_1_2") !== -1 || sig.indexOf("omni-1.2") !== -1 || sig.indexOf("omni 1.2") !== -1) return 60;
-      if (sig.indexOf("omni_1_1") !== -1 || sig.indexOf("omni-1.1") !== -1 || sig.indexOf("omni 1.1") !== -1) return 12;
-      if (sig.indexOf("veo") !== -1 && sig.indexOf("quality") !== -1) return 100;
-      if (sig.indexOf("veo") !== -1 && sig.indexOf("lite") !== -1) return 5;
-      if (sig.indexOf("veo") !== -1 && sig.indexOf("fast") !== -1) return 20;
       if (/generateimage|image:batch|runimagefx|imagen|gem_pix|image_aspect_ratio/i.test(sig)) return 10;
+
+      // 6. Last resort: inspect request signature only if NOT lower_priority
+      if (sig.indexOf("lower_priority") === -1) {
+        if (sig.indexOf("omni_1_2") !== -1 || sig.indexOf("omni-1.2") !== -1) return 60;
+        if (sig.indexOf("omni_1_1") !== -1 || sig.indexOf("omni-1.1") !== -1) return 12;
+        if (sig.indexOf("veo") !== -1 && sig.indexOf("quality") !== -1) return 100;
+        if (sig.indexOf("veo") !== -1 && sig.indexOf("lite") !== -1) return 5;
+        if (sig.indexOf("veo") !== -1 && sig.indexOf("fast") !== -1) return 20;
+      }
     } catch (_e) {}
     return 20;
   }
@@ -122,7 +147,7 @@
   }
 
   function triggerDeduction(reqUrl, bodyText) {
-    if (!canDeductNow()) return;
+    if (!claimDeductSlot()) return;
     var modelCost = readSelectedModelCost(reqUrl, bodyText);
     var saveAsVideoProject = isVideoGenerationEndpoint(reqUrl, bodyText);
     var mProj = saveAsVideoProject ? String(location.pathname || "").match(/\/project\/([^/?#]+)/i) : null;

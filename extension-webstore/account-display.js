@@ -12,9 +12,20 @@
   const googleBrandLogoPattern = /googlelogo|gstatic\.com\/images\/branding|brand(?:ing)?\/google/i;
   const texts = new Map(), attributes = new Map(), names = new Map(), avatarOriginalSrcs = new Map();
   let loginEmail = '', avatarMode = 'pakflow', scheduleTimer = null, styleInjected = false;
+  // Synchronously hydrate cached PakFlow email & avatar mode at document_start so frame 0 has 0ms flash!
+  try {
+    const cachedEmail = sessionStorage.getItem('__pf_mask_email') || localStorage.getItem('__pf_mask_email') || '';
+    if (validEmail.test(cachedEmail.trim())) loginEmail = cachedEmail.trim();
+    const cachedMode = sessionStorage.getItem('__pf_mask_avatar_mode') || localStorage.getItem('__pf_mask_avatar_mode') || '';
+    if (cachedMode === 'google' || cachedMode === 'pakflow') avatarMode = cachedMode;
+  } catch (_) {}
 
   function applyAvatarModeAttr(mode) {
     avatarMode = mode === 'google' ? 'google' : 'pakflow';
+    try {
+      sessionStorage.setItem('__pf_mask_avatar_mode', avatarMode);
+      localStorage.setItem('__pf_mask_avatar_mode', avatarMode);
+    } catch (_) {}
     try {
       if (document.documentElement) {
         if (avatarMode === 'google') {
@@ -25,6 +36,7 @@
       }
     } catch (_) {}
   }
+  applyAvatarModeAttr(avatarMode);
 
   function normalizeText(value) {
     return String(value || '').replace(/[\u200B-\u200D\uFEFF]/g, '').replace(/\s+/g, ' ').trim();
@@ -41,12 +53,25 @@
     if (!root) return;
     const style = document.createElement('style');
     style.id = 'pakflow-hide-reset-style';
+    const isOgsFrame = /^ogs\.google\.com$/i.test(location.hostname);
     style.textContent =
       '[data-pakflow-hide-reset="true"]{display:none!important;visibility:hidden!important;height:0!important;min-height:0!important;max-height:0!important;margin:0!important;padding:0!important;overflow:hidden!important;opacity:0!important;pointer-events:none!important;}' +
+      (isOgsFrame
+        ? 'html:not([data-pf-ogs-masked="true"]) body{opacity:0!important;visibility:hidden!important;}'
+        : '[role="dialog"]:not(#pakflow-home-ultra-popover):not([data-pf-dialog-masked="true"]),.cdk-overlay-pane:not([data-pf-dialog-masked="true"]):has(a[href*="flow_ai_credits_page"],a[href*="myaccount.google.com"],a.upsell-link){opacity:0!important;}') +
       'html:not([data-pakflow-avatar-mode="google"]) img[src*="googleusercontent.com/a/"],html:not([data-pakflow-avatar-mode="google"]) img[src*="googleusercontent.com/a-/"],html:not([data-pakflow-avatar-mode="google"]) img[src*="googleusercontent.com/ogw/"],html:not([data-pakflow-avatar-mode="google"]) img[alt*="Google Account" i]:not([src*="googlelogo"]),html:not([data-pakflow-avatar-mode="google"]) img[alt*="Tài khoản Google" i]:not([src*="googlelogo"]),html:not([data-pakflow-avatar-mode="google"]) a[aria-label*="Google Account" i] img:not([src*="googlelogo"]),html:not([data-pakflow-avatar-mode="google"]) button[aria-label*="Google Account" i] img:not([src*="googlelogo"]),html:not([data-pakflow-avatar-mode="google"]) a[aria-label*="Tài khoản Google" i] img:not([src*="googlelogo"]),html:not([data-pakflow-avatar-mode="google"]) button[aria-label*="Tài khoản Google" i] img:not([src*="googlelogo"]),html:not([data-pakflow-avatar-mode="google"]) [data-pakflow-top-profile="true"] img:not([src*="googlelogo"]),html:not([data-pakflow-avatar-mode="google"]) img[data-pakflow-avatar="true"]{content:url("' + PAKFLOW_LOGO_URI + '")!important;object-fit:cover!important;border-radius:50%!important;background:#0b0d14!important;}' +
       'html:not([data-pakflow-avatar-mode="google"]) [data-pakflow-avatar-host="true"]{background-image:url("' + PAKFLOW_LOGO_URI + '")!important;background-size:cover!important;background-position:center!important;background-repeat:no-repeat!important;color:transparent!important;font-size:0!important;}';
     root.appendChild(style);
     styleInjected = true;
+    // Hard failsafe: never let ogs iframe stay hidden longer than 350ms
+    if (isOgsFrame) {
+      setTimeout(() => {
+        try {
+          render();
+          if (document.documentElement) document.documentElement.setAttribute('data-pf-ogs-masked', 'true');
+        } catch (_) {}
+      }, 350);
+    }
   }
 
   // Keep the top-right 3-dot project menu clickable so users can download/export full projects!
@@ -62,9 +87,18 @@
         if (!state) return;
         const email = String(state.userEmail || '').trim();
         loginEmail = (state.isLoggedIn === true || state.isLoggedIn === 'true') && validEmail.test(email) ? email : '';
+        try {
+          if (loginEmail) {
+            sessionStorage.setItem('__pf_mask_email', loginEmail);
+            localStorage.setItem('__pf_mask_email', loginEmail);
+          } else {
+            sessionStorage.removeItem('__pf_mask_email');
+            localStorage.removeItem('__pf_mask_email');
+          }
+        } catch (_) {}
         const modeRaw = state.pf_profile_avatar_mode || state.pf_access_policy?.profileAvatarMode || 'pakflow';
         applyAvatarModeAttr(String(modeRaw).toLowerCase());
-        schedule();
+        render();
       });
     } catch {}
   }
@@ -342,11 +376,20 @@
       }
       if (Object.keys(stored).length) attributes.set(element, stored); else attributes.delete(element);
     }
+    // Uncloak masked dialogs / ogs iframe immediately after synchronous masking (0ms original-account flash!)
+    try {
+      document.querySelectorAll('[role="dialog"]:not(#pakflow-home-ultra-popover):not([data-pf-dialog-masked="true"]),.cdk-overlay-pane:not([data-pf-dialog-masked="true"])').forEach(el => {
+        el.setAttribute('data-pf-dialog-masked', 'true');
+      });
+      if (/^ogs\.google\.com$/i.test(location.hostname) && document.documentElement && document.body && document.body.children.length > 0) {
+        document.documentElement.setAttribute('data-pf-ogs-masked', 'true');
+      }
+    } catch (_) {}
   }
 
   function schedule(delayMs) {
     if (scheduleTimer) return;
-    scheduleTimer = setTimeout(render, typeof delayMs === 'number' ? delayMs : 220);
+    scheduleTimer = setTimeout(render, typeof delayMs === 'number' ? delayMs : 180);
   }
 
   chrome.storage.onChanged.addListener((changes, area) => {
@@ -359,10 +402,10 @@
     let dialogRelevant = false;
     for (const m of mutations) {
       if (m.type === 'characterData') {
-        if (isResetLineText(m.target?.nodeValue)) { dialogRelevant = true; break; }
+        if (isResetLineText(m.target?.nodeValue) || (m.target?.nodeValue || '').includes('@')) { dialogRelevant = true; break; }
       } else if (m.type === 'childList' && m.addedNodes.length) {
         for (const n of m.addedNodes) {
-          if (n.nodeType === 1 && (n.matches?.('a[href*="flow_ai_credits_page"],[role="dialog"],[role="menu"],.cdk-overlay-pane,[data-radix-popper-content-wrapper]') || n.querySelector?.('a[href*="flow_ai_credits_page"],img[src*="googleusercontent.com"]'))) {
+          if (n.nodeType === 1 && (n.matches?.('a[href*="flow_ai_credits_page"],[role="dialog"],[role="menu"],.cdk-overlay-pane,[data-radix-popper-content-wrapper]') || n.querySelector?.('a[href*="flow_ai_credits_page"],img[src*="googleusercontent.com"],[role="dialog"]'))) {
             dialogRelevant = true;
             break;
           }
@@ -373,7 +416,15 @@
         break;
       }
     }
-    schedule(dialogRelevant ? 60 : 280);
+    // Synchronous pre-paint mask for account popovers/dialogs so original Google info NEVER flashes even for 1ms!
+    if (dialogRelevant) {
+      if (scheduleTimer) { clearTimeout(scheduleTimer); scheduleTimer = null; }
+      render();
+      // One fast follow-up micro-sweep for async child text hydration inside the newly mounted dialog
+      schedule(16);
+    } else {
+      schedule(240);
+    }
   }).observe(document, {
     subtree: true,
     childList: true,
@@ -384,9 +435,9 @@
 
   ensureHideResetStyle();
   if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', () => { schedule(40); }, {once: true});
+    document.addEventListener('DOMContentLoaded', () => { render(); }, {once: true});
   } else {
-    schedule(40);
+    render();
   }
   readLogin();
 })();

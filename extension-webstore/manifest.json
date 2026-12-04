@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "PakFlow",
-  "version": "2.2",
-  "version_name": "v2.2",
+  "version": "2.1",
+  "version_name": "v2.1",
   "description": "PakFlow — AI Video Platform — Flow Access & Session Automation.",
   "minimum_chrome_version": "119",
   "permissions": [
