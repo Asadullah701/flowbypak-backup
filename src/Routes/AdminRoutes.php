@@ -1802,7 +1802,7 @@ final class AdminRoutes
         unset($deskResolved['proxies']);
         $flowExt = $settings['extensions']['flow'] ?? ($defaults['extensions']['flow'] ?? []);
         $extRange = Helpers::getAllowedExtVersionRange($settings);
-        $sigHash = substr(md5(json_encode([$rev, $mobResolved, $deskResolved, $flowExt, $extRange['min'], $extRange['max']])), 0, 12);
+        $sigHash = substr(md5(json_encode([$rev, $mobResolved, $deskResolved, $flowExt, $extRange['min'], $extRange['max'], !empty($settings['accessPolicy']['disableAllExtensions'])])), 0, 12);
         $etag = "W/\"pubset-{$rev}-{$sigHash}\"";
         header('Cache-Control: no-cache');
         header("ETag: $etag");
@@ -1933,6 +1933,10 @@ final class AdminRoutes
                 ? trim(substr((string)$body['softUpdateBannerUrl'], 0, 260))
                 : trim((string)($cur['softUpdateBannerUrl'] ?? '/downloads/latest')),
             'enforceNewExtProto' => array_key_exists('enforceNewExtProto', $body) ? (bool)$body['enforceNewExtProto'] : (bool)($cur['enforceNewExtProto'] ?? false),
+            'disableAllExtensions' => array_key_exists('disableAllExtensions', $body) ? (bool)$body['disableAllExtensions'] : (bool)($cur['disableAllExtensions'] ?? false),
+            'disableAllExtensionsMessage' => array_key_exists('disableAllExtensionsMessage', $body)
+                ? trim(substr((string)$body['disableAllExtensionsMessage'], 0, 260))
+                : trim((string)($cur['disableAllExtensionsMessage'] ?? 'Chrome Extension access is currently disabled by Admin. Please use the PakFlow Desktop App or Mobile App from your User Panel.')),
             'multiSlotScrapeGuard' => $rawGuard,
             'maxSlotsPerHour' => array_key_exists('maxSlotsPerHour', $body) ? max(2, min(Db::MAX_SLOT_NUMBER, (int)$body['maxSlotsPerHour'])) : (int)($cur['maxSlotsPerHour'] ?? 4),
             'maxCookieFetchesPerHour' => array_key_exists('maxCookieFetchesPerHour', $body) ? max(60, min(500, (int)$body['maxCookieFetchesPerHour'])) : (int)($cur['maxCookieFetchesPerHour'] ?? 180),

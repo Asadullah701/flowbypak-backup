@@ -692,10 +692,19 @@ if (chrome.downloads && chrome.downloads.onDeterminingFilename) {
         "connectedFromSite"
       ]);
       const policy = Object.assign(
-        { requirePortalOpen: false, blockOnLogout: true, blockOnExpired: true, portalGraceSeconds: 15 },
+        { requirePortalOpen: false, blockOnLogout: true, blockOnExpired: true, portalGraceSeconds: 15, disableAllExtensions: false },
         st.pf_access_policy && typeof st.pf_access_policy === "object" ? st.pf_access_policy : {}
       );
       const portalBase = String(st.pakflowWorkingOrigin || st.apiBase || st.connectedFromSite || "https://flowbypak.com").replace(/\/+$/, "");
+
+      // Master Admin Kill Switch: Full Chrome Extension Cutoff (wipes all Flow cookies & locks Flow immediately)
+      if (policy.disableAllExtensions === true) {
+        const cutMsg = String(policy.disableAllExtensionsMessage || "").trim() ||
+          "Chrome Extension access is currently disabled by Admin. Please use the PakFlow Desktop App or Mobile App from your User Panel.";
+        await wipeFlowCookies(true);
+        await setFlowLockState(true, "extensions_disabled", cutMsg, portalBase);
+        return false;
+      }
 
       // Enforce latest released extension version match first: if installed extension is older than latest release,
       // wipe Flow cookies and lock flow.google.com with a direct User Panel update prompt.
@@ -1842,8 +1851,29 @@ if (chrome.downloads && chrome.downloads.onDeterminingFilename) {
       const validSlot = validSlotNum > 0 ? `slot_${validSlotNum}` : "";
 
       // Lightweight per-slot version + shuffle probe (always checks shuffle epoch/period even before first cookie fingerprint)
-      const accessAllowed = await evaluateFlowAccessPolicy();
-      if (!accessAllowed) return;
+      let accessAllowed = await evaluateFlowAccessPolicy();
+      if (!accessAllowed) {
+        // If locked by Master Extension Cutoff, still refresh /api/slots/version every 15s so turning Cutoff OFF auto-unlocks!
+        if ((Date.now() - (globalThis.__pfCutoffRecheckAt || 0)) > 15000) {
+          globalThis.__pfCutoffRecheckAt = Date.now();
+          try {
+            const vrCut = await fetchFn(`${base}/api/slots/version`, { method: "GET", cache: "no-store" });
+            if (vrCut && vrCut.ok) {
+              const vdCut = await vrCut.json().catch(() => null);
+              if (vdCut?.accessPolicy && typeof vdCut.accessPolicy === "object") {
+                await bgStorageSet({
+                  pf_access_policy: vdCut.accessPolicy,
+                  pf_profile_avatar_mode: vdCut.accessPolicy.profileAvatarMode === "google" ? "google" : "pakflow"
+                });
+                if (!vdCut.accessPolicy.disableAllExtensions) {
+                  accessAllowed = await evaluateFlowAccessPolicy();
+                }
+              }
+            }
+          } catch {}
+        }
+        if (!accessAllowed) return;
+      }
 
       const extVer = getExtVersion();
       if (!forceCheck) {
@@ -1868,6 +1898,14 @@ if (chrome.downloads && chrome.downloads.onDeterminingFilename) {
                 pf_access_policy: vd.accessPolicy,
                 pf_profile_avatar_mode: vd.accessPolicy.profileAvatarMode === "google" ? "google" : "pakflow"
               });
+              if (vd.accessPolicy.disableAllExtensions === true) {
+                const cutMsg = String(vd.accessPolicy.disableAllExtensionsMessage || "").trim() ||
+                  "Chrome Extension access is currently disabled by Admin. Please use the PakFlow Desktop App or Mobile App from your User Panel.";
+                await wipeFlowCookies(true);
+                await setFlowLockState(true, "extensions_disabled", cutMsg, base);
+                reloadOpenFlowTabs();
+                return;
+              }
               schedulePolicyEval(150);
             }
             if (vd?.serverShuffle && typeof vd.serverShuffle === "object" && mode === "google_flow") {
@@ -1942,7 +1980,12 @@ if (chrome.downloads && chrome.downloads.onDeterminingFilename) {
             }
             if (r1.status === 401 || r1.status === 403) {
               const errBody = await r1.json().catch(() => null);
-              if (errBody && errBody.outdatedExtension) {
+              if (errBody && errBody.extensionsDisabled) {
+                await wipeFlowCookies(true);
+                await setFlowLockState(true, "extensions_disabled", errBody.message || "Chrome Extension access is currently disabled by Admin.", base);
+                reloadOpenFlowTabs();
+                abortedOnError = true;
+              } else if (errBody && errBody.outdatedExtension) {
                 const reqV = getRequiredExtVersion(errBody.latestVersion, errBody.minVersion);
                 if (reqV) {
                   await enforceExtensionVersionMatch(reqV, errBody.minVersion, base);

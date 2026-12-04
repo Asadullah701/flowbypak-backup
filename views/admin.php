@@ -1427,6 +1427,13 @@ tinue<!DOCTYPE html>
                       <span style="display:block;font-size:11px;color:var(--text-muted);margin-top:2px;">Keep <strong>OFF</strong> while testing <code>extension-next/</code> (live users stay 100% safe). Flip <strong>ON</strong> when ready to launch — blocks all old extensions with 403 immediately (1-click OFF rolls back).</span>
                     </span>
                   </label>
+                  <label style="display:flex;align-items:flex-start;gap:10px;cursor:pointer;margin-top:10px;padding-top:10px;border-top:1px solid rgba(239,68,68,0.25);">
+                    <input id="secDisableAllExtToggle" type="checkbox" style="margin-top:2px;width:16px;height:16px;accent-color:#dc2626;" />
+                    <span>
+                      <strong style="display:block;font-size:12.5px;color:#fca5a5;">⛔ Cut Off ALL Chrome Extensions (Full Kill Switch)</strong>
+                      <span style="display:block;font-size:11px;color:var(--text-muted);margin-top:2px;">ON karne par <strong>har version</strong> ki Chrome Extension (1.x, 2.0, 2.1, Web Store, Unpacked) 100% cut off ho jayegi aur User Panel se Extension download hide ho jayega. <strong>Desktop App &amp; Mobile App 100% chalti rahengi.</strong></span>
+                    </span>
+                  </label>
                 </div>
               </div>
             </div>
@@ -1923,6 +1930,28 @@ tinue<!DOCTYPE html>
                 <a id="extLiveDownloadBtn" href="/downloads/latest" class="btn btn-ghost btn-sm" download>Download Current ZIP</a>
               </div>
             </div>
+          </div>
+
+          <div class="card" style="margin-bottom:16px;border-color:rgba(239,68,68,0.42);background:linear-gradient(180deg,rgba(239,68,68,0.09),rgba(15,23,42,0.58));">
+            <div class="card-head">
+              <div>
+                <h3 class="card-title" style="color:#fca5a5;">⛔ Full Chrome Extension Cutoff (Master Kill Switch)</h3>
+                <p class="card-desc">Agar aap isay <strong>ON</strong> kar dein to <strong>saari Chrome Extensions (har version — old, new, Web Store, unpacked)</strong> 100% cut off ho jayengi, cookies wipe ho jayengi, aur User Panel par sirf Desktop / Mobile App show hoga. <strong>Desktop App &amp; Mobile App bilkul chalti rahengi.</strong></p>
+              </div>
+              <span id="extCutoffLiveBadge" class="badge badge-emerald">Extensions: ACTIVE</span>
+            </div>
+            <div class="toggle-row" style="margin-bottom:10px;">
+              <div>
+                <strong>Cut Off ALL Chrome Extensions</strong>
+                <span>1-click ON = Full Extension Cutoff across entire platform · OFF = Extensions normal resume.</span>
+              </div>
+              <input id="extCutoffAllToggle" type="checkbox" class="switch" />
+            </div>
+            <div class="field" style="margin-bottom:10px;">
+              <label for="extCutoffMsgInput">Cutoff Message Shown to Extension Users</label>
+              <input id="extCutoffMsgInput" class="input" type="text" placeholder="Chrome Extension access is currently disabled by Admin. Please use the PakFlow Desktop App or Mobile App from your User Panel." />
+            </div>
+            <button id="saveExtCutoffBtn" type="button" class="btn btn-danger">Save Extension Cutoff</button>
           </div>
 
           <div class="card" style="margin-bottom:16px;border-color:rgba(16,185,129,0.32);background:linear-gradient(180deg,rgba(16,185,129,0.07),rgba(15,23,42,0.55));">
@@ -3932,10 +3961,62 @@ tinue<!DOCTYPE html>
       if ($('polProfileAvatarMode')) {
         $('polProfileAvatarMode').value = ap.profileAvatarMode === 'google' ? 'google' : 'pakflow';
       }
+      const extCutoffOn = Boolean(ap.disableAllExtensions);
+      if ($('extCutoffAllToggle')) $('extCutoffAllToggle').checked = extCutoffOn;
+      if ($('secDisableAllExtToggle')) $('secDisableAllExtToggle').checked = extCutoffOn;
+      if ($('extCutoffMsgInput') && document.activeElement !== $('extCutoffMsgInput')) {
+        $('extCutoffMsgInput').value = String(ap.disableAllExtensionsMessage || 'Chrome Extension access is currently disabled by Admin. Please use the PakFlow Desktop App or Mobile App from your User Panel.');
+      }
+      if ($('extCutoffLiveBadge')) {
+        $('extCutoffLiveBadge').textContent = extCutoffOn ? 'ALL EXTENSIONS CUT OFF' : 'Extensions: ACTIVE';
+        $('extCutoffLiveBadge').className = 'badge ' + (extCutoffOn ? 'badge-rose' : 'badge-emerald');
+      }
 
       const tpl = cfg.messageTemplate || DEFAULT_TEMPLATE;
       $('tplTextarea').value = tpl;
       updateTplPreview();
+    }
+
+    // Master Full Chrome Extension Cutoff Kill Switch
+    async function saveExtensionCutoffPolicy(isEnabled) {
+      const msg = ($('extCutoffMsgInput') ? $('extCutoffMsgInput').value.trim() : '') ||
+        'Chrome Extension access is currently disabled by Admin. Please use the PakFlow Desktop App or Mobile App from your User Panel.';
+      const res = await api('/api/admin/controls/access-policy', {
+        method: 'PUT',
+        body: JSON.stringify({
+          disableAllExtensions: Boolean(isEnabled),
+          disableAllExtensionsMessage: msg,
+        }),
+      });
+      showToast(isEnabled ? 'ALL Chrome Extensions CUT OFF immediately! (Desktop & Mobile stay online)' : 'Chrome Extensions re-enabled!', isEnabled ? false : false);
+      await loadControlsOnly();
+      return res;
+    }
+    if ($('extCutoffAllToggle')) {
+      $('extCutoffAllToggle').addEventListener('change', async () => {
+        const checked = Boolean($('extCutoffAllToggle').checked);
+        try {
+          await saveExtensionCutoffPolicy(checked);
+        } catch (err) {
+          $('extCutoffAllToggle').checked = !checked;
+          showToast(err.message || 'Failed to update extension cutoff', true);
+        }
+      });
+    }
+    if ($('saveExtCutoffBtn')) {
+      $('saveExtCutoffBtn').addEventListener('click', async () => {
+        const btn = $('saveExtCutoffBtn');
+        btn.disabled = true;
+        btn.textContent = 'Saving...';
+        try {
+          await saveExtensionCutoffPolicy(Boolean($('extCutoffAllToggle')?.checked));
+        } catch (err) {
+          showToast(err.message || 'Failed to save extension cutoff', true);
+        } finally {
+          btn.disabled = false;
+          btn.textContent = 'Save Extension Cutoff';
+        }
+      });
     }
 
     // Extension Version Range Save (without rebuilding ZIP)
@@ -5549,6 +5630,7 @@ tinue<!DOCTYPE html>
         $('secSoftBannerUrlInput').value = String(policy.softUpdateBannerUrl || '/downloads/latest');
       }
       if ($('secEnforceNewProtoToggle')) $('secEnforceNewProtoToggle').checked = Boolean(policy.enforceNewExtProto ?? false);
+      if ($('secDisableAllExtToggle')) $('secDisableAllExtToggle').checked = Boolean(policy.disableAllExtensions ?? false);
       const detBox = $('secDetectedExtIdsBox');
       if (detBox) {
         const detIds = Array.isArray(data.detectedExtensionIds) ? data.detectedExtensionIds : [];
@@ -6465,6 +6547,7 @@ tinue<!DOCTYPE html>
             softUpdateBannerVersion: ($('secSoftBannerVerInput')?.value || '2.0').trim(),
             softUpdateBannerUrl: ($('secSoftBannerUrlInput')?.value || '/downloads/latest').trim(),
             enforceNewExtProto: Boolean($('secEnforceNewProtoToggle')?.checked),
+            disableAllExtensions: Boolean($('secDisableAllExtToggle')?.checked),
           };
           const res = await api('/api/admin/controls/access-policy', { method: 'PUT', body: JSON.stringify(payload) });
           showToast(res.message || 'Security policy saved!');

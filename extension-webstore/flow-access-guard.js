@@ -21,6 +21,18 @@
         ctaHref: portalBase + '/dashboard'
       };
     }
+    if (reason === 'extensions_disabled') {
+      return {
+        icon: '⛔',
+        badge: 'EXTENSION ACCESS DISABLED',
+        badgeTone: 'amber',
+        title: 'Chrome Extension Cut Off',
+        message: lockState?.message || 'Chrome Extension access is currently disabled by Admin. Please use the PakFlow Desktop App or Mobile App from your User Panel.',
+        ctaText: 'Open User Panel →',
+        ctaHref: portalBase + '/dashboard',
+        footerText: 'PakFlow Protection · Use Desktop Studio or Mobile App'
+      };
+    }
     if (reason === 'outdated_extension') {
       const latestVer = String(lockState?.latestVersion || '').replace(/^v/i, '');
       const curVer = String(lockState?.currentVersion || '').replace(/^v/i, '');

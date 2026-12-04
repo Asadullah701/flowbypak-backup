@@ -19,8 +19,32 @@ final class ApiRouter
         $isAdminPath = str_starts_with($apiPath, '/admin/') || $apiPath === '/admin';
 
         $isCookieOrSlotPath = str_starts_with($apiPath, '/cookies') || $apiPath === '/slots';
+        $isSlotsVersionPath = $apiPath === '/slots/version';
+        $isPublicSettingsPath = $apiPath === '/settings/public';
         $clientVer = Helpers::getPakFlowExtVersionString();
         $hasExplicitClientVer = ($clientVer !== '' && $clientVer !== '0.0');
+
+        // Master Admin Kill Switch: Cut Off ALL Chrome Extensions (100% of versions) while keeping Desktop App, Android App & Web Portal working!
+        // Note: /slots/version and /settings/public remain readable so open extension tabs immediately receive disableAllExtensions=true and wipe cookies + lock Flow.
+        if (!$isAdminPath && !$isLogoutPath && !$isSlotsVersionPath && !$isPublicSettingsPath && Helpers::isChromeExtensionRequest($apiPath)) {
+            $stCut = null;
+            try { $stCut = Db::readSettings(); } catch (\Throwable $_e) {}
+            if (Helpers::isAllExtensionsDisabled(is_array($stCut) ? $stCut : null)) {
+                $cutMsg = Helpers::getAllExtensionsDisabledMessage(is_array($stCut) ? $stCut : null);
+                Http::json([
+                    'success' => false,
+                    'authenticated' => false,
+                    'forceLogout' => true,
+                    'flowLocked' => true,
+                    'extensionsDisabled' => true,
+                    'outdatedExtension' => false,
+                    'cookieCount' => 0,
+                    'cookies' => [],
+                    'error' => 'ExtensionsDisabled',
+                    'message' => $cutMsg,
+                ], 403);
+            }
+        }
 
         // Admin Cookie Uploader (/api/admin/*) is already JWT-protected and must NOT be blocked by User Extension minExtVersion bumps.
         // Enforce minExtVersion on extension requests AND on any cookie/slot request carrying an explicit old ext_v (blocks v1.5 spoof bots without chrome-extension:// Origin).

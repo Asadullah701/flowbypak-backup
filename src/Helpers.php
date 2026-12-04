@@ -1277,11 +1277,55 @@ public const ADMIN_PASSWORD = 'admin@123';
         return ['min' => $minVer, 'max' => $maxVer];
     }
 
+    public static function isAllExtensionsDisabled(?array $settings = null): bool
+    {
+        $st = is_array($settings) ? $settings : Db::readSettings();
+        return !empty($st['accessPolicy']['disableAllExtensions']);
+    }
+
+    public static function getAllExtensionsDisabledMessage(?array $settings = null): string
+    {
+        $st = is_array($settings) ? $settings : Db::readSettings();
+        $msg = trim((string)($st['accessPolicy']['disableAllExtensionsMessage'] ?? ''));
+        return $msg !== '' ? $msg : 'Chrome Extension access is currently disabled by Admin. Please use the PakFlow Desktop App or Mobile App from your User Panel.';
+    }
+
+    public static function isChromeExtensionRequest(string $apiPath = ''): bool
+    {
+        $ua = Http::header('user-agent');
+        if (stripos($ua, 'PakFlowDesktop/') !== false || stripos($ua, 'Pakflow-Android/') !== false) {
+            return false;
+        }
+        $xClient = strtolower(trim(Http::header('x-pakflow-client')));
+        if ($xClient === 'desktop' || $xClient === 'android') {
+            return false;
+        }
+        $origin = strtolower(trim(Http::header('origin')));
+        if (str_starts_with($origin, 'chrome-extension://') || str_starts_with($origin, 'moz-extension://')) {
+            return true;
+        }
+        if (
+            trim(Http::header('x-pakflow-extension-version')) !== '' ||
+            trim(Http::header('x-pakflow-proto')) !== '' ||
+            trim(Http::header('x-pakflow-ext-id')) !== '' ||
+            (isset($_GET['ext_v']) && trim((string)$_GET['ext_v']) !== '')
+        ) {
+            return true;
+        }
+        if ($apiPath !== '' && (str_starts_with($apiPath, '/cookies') || $apiPath === '/slots')) {
+            return true;
+        }
+        return false;
+    }
+
     public static function isExtVersionAllowed(?string $clientVer, ?array $settings = null): bool
     {
         $ua = Http::header('user-agent');
         if (stripos($ua, 'PakFlowDesktop/') !== false || stripos($ua, 'Pakflow-Android/') !== false) {
             return true;
+        }
+        if (self::isAllExtensionsDisabled($settings)) {
+            return false;
         }
         $c = self::normalizeExtVersionString($clientVer ?? self::getPakFlowExtVersionString(), '0.0');
         $range = self::getAllowedExtVersionRange($settings);

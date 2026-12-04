@@ -4588,6 +4588,21 @@ $__pfMobLabel = 'Download Mobile App' . ($__pfMobApp['version'] !== '' ? (' (v' 
           const step1Title = document.getElementById('dashStep1Title');
           const step1Desc = document.getElementById('dashStep1Desc');
 
+          const allExtDisabled = Boolean(data && data.accessPolicy && data.accessPolicy.disableAllExtensions);
+          if (allExtDisabled) {
+            if (topLink) topLink.style.display = 'none';
+            if (ddLink) ddLink.style.display = 'none';
+            if (heroExtBtn) heroExtBtn.style.display = 'none';
+            if (heroZipFallback) heroZipFallback.style.display = 'none';
+            if (step1Title) step1Title.textContent = 'Use Desktop or Mobile App';
+            if (step1Desc) step1Desc.textContent = String(data.accessPolicy.disableAllExtensionsMessage || 'Chrome Extension access is currently disabled. Please use the PakFlow Desktop App or Mobile App above.');
+            return;
+          } else {
+            if (topLink) topLink.style.display = '';
+            if (ddLink) ddLink.style.display = '';
+            if (heroExtBtn) heroExtBtn.style.display = '';
+          }
+
           if (isWebStore) {
             if (topLink) {
               topLink.setAttribute('href', storeCandidate);

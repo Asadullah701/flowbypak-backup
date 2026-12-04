@@ -1589,10 +1589,30 @@
     window.addEventListener('popstate', () => setTimeout(syncFlowHomePrivacyOverlay, 0));
   } catch {}
 
-  // Soft Update Banner on Google Flow (only shown when Admin enables "Show Update Banner")
+  // Soft Update Banner on Google Flow (only shown when Admin enables "Show Update Banner" AND banner version > installed version)
+  function isBannerVerNewer(bannerVer, installedVer) {
+    const a = String(bannerVer || '').replace(/^v/i, '').trim().split('.').map((n) => parseInt(n, 10) || 0);
+    const b = String(installedVer || '').replace(/^v/i, '').trim().split('.').map((n) => parseInt(n, 10) || 0);
+    if (!a.length || !bannerVer) return false;
+    if (!installedVer) return true;
+    const len = Math.max(a.length, b.length);
+    for (let i = 0; i < len; i++) {
+      const av = a[i] || 0;
+      const bv = b[i] || 0;
+      if (av > bv) return true;
+      if (av < bv) return false;
+    }
+    return false;
+  }
+
   function syncFlowSoftUpdateBanner(banner) {
     if (window.top !== window) return;
     let bar = $('pakflow-soft-update-banner');
+    // Never show Chrome Extension update toast inside Desktop App or Android App
+    if (window.__PAKFLOW_DESKTOP__ || window.__PAKFLOW_ANDROID__ || /PakFlowDesktop|Pakflow-Android/i.test(navigator.userAgent || '')) {
+      if (bar) bar.remove();
+      return;
+    }
     let myVer = '';
     try {
       const mf = chrome?.runtime?.getManifest ? chrome.runtime.getManifest() : null;
@@ -1600,7 +1620,7 @@
     } catch {}
     const bVer = banner && banner.version ? String(banner.version).replace(/^v/i, '').trim() : '';
     const dismissed = (() => { try { return sessionStorage.getItem('pf_dismissed_banner_ver') === bVer; } catch { return false; } })();
-    const show = Boolean(banner && banner.enabled && bVer && bVer !== myVer && !dismissed);
+    const show = Boolean(banner && banner.enabled && bVer && isBannerVerNewer(bVer, myVer) && !dismissed);
     if (!show) {
       if (bar) bar.remove();
       return;

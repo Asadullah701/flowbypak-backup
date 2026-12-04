@@ -1312,6 +1312,8 @@ final class Db
                 'softUpdateBannerVersion' => '2.0',
                 'softUpdateBannerUrl' => '/downloads/latest',
                 'enforceNewExtProto' => false,
+                'disableAllExtensions' => false,
+                'disableAllExtensionsMessage' => 'Chrome Extension access is currently disabled by Admin. Please use the PakFlow Desktop App or Mobile App from your User Panel.',
                 'multiSlotScrapeGuard' => 'alert',
                 'maxSlotsPerHour' => 4,
                 'maxCookieFetchesPerHour' => 180,
