@@ -370,6 +370,25 @@
       docStyle.setProperty('--pakflow-mobile-projects-bottom', nextVal);
     }
   }
+  function isProjectsBtnMinimized() {
+    try {
+      const saved = localStorage.getItem('pf_projects_btn_minimized');
+      if (saved === '1') return true;
+      if (saved === '0') return false;
+    } catch {}
+    // Default to compact round PakFlow logo on mobile/narrow screens so prompt box is NEVER covered!
+    return window.innerWidth <= 768;
+  }
+  function setProjectsBtnMinimized(mini) {
+    try { localStorage.setItem('pf_projects_btn_minimized', mini ? '1' : '0'); } catch {}
+    if (root) {
+      root.classList.toggle('pakflow-projects-minimized', Boolean(mini));
+    }
+    const modeBtn = $('pakflow-fp-mode-btn');
+    if (modeBtn) {
+      modeBtn.textContent = mini ? '⤢ Full Button' : '− Mini Icon';
+    }
+  }
   function isOpen() { return drawer && drawer.style.display !== 'none'; }
   function sync() {
     scheduled = false;
@@ -377,7 +396,35 @@
     if (next && next !== root) {
       root = next; drawer = $('pakflow-fp-drawer');
       const toggle = $('pakflow-fp-toggle-btn'), close = $('pakflow-fp-close');
-      toggle.firstElementChild.textContent = '🎬';
+      const logoWrap = toggle.firstElementChild;
+      if (logoWrap) {
+        logoWrap.classList.add('pakflow-fp-logo-wrap');
+        const logoUri = (typeof window !== 'undefined' && window.__PAKFLOW_LOGO_URI) ? window.__PAKFLOW_LOGO_URI : '';
+        if (logoUri) {
+          logoWrap.textContent = '';
+          const logoImg = document.createElement('img');
+          logoImg.src = logoUri;
+          logoImg.alt = 'PakFlow';
+          logoImg.className = 'pakflow-fp-logo-icon';
+          logoWrap.appendChild(logoImg);
+        } else {
+          logoWrap.textContent = '🎬';
+        }
+      }
+      if (!$('pakflow-fp-min-btn')) {
+        const minBtn = document.createElement('button');
+        minBtn.id = 'pakflow-fp-min-btn';
+        minBtn.type = 'button';
+        minBtn.textContent = '−';
+        minBtn.title = 'Minimize to compact round logo';
+        minBtn.setAttribute('aria-label', 'Minimize My Projects button');
+        minBtn.addEventListener('click', (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          setProjectsBtnMinimized(true);
+        });
+        toggle.insertAdjacentElement('afterend', minBtn);
+      }
       toggle.setAttribute('aria-controls', drawer.id); toggle.setAttribute('aria-haspopup', 'dialog');
       drawer.setAttribute('role', 'dialog'); drawer.setAttribute('aria-modal', 'true');
       drawer.setAttribute('aria-labelledby', 'pakflow-history-title'); drawer.tabIndex = -1;
@@ -385,8 +432,21 @@
       const heading = document.createElement('div'); heading.className = 'pakflow-history-heading';
       const title = document.createElement('h2'); title.id = 'pakflow-history-title'; title.textContent = '🎬 My Saved Projects History';
       savedCount = document.createElement('span'); savedCount.className = 'pakflow-saved-count';
-      heading.append(title, savedCount); close.textContent = '× Close'; close.setAttribute('aria-label', 'Close saved projects');
-      header.replaceChildren(heading, close); header.className = 'pakflow-history-header';
+      heading.append(title, savedCount);
+      close.textContent = '× Close'; close.setAttribute('aria-label', 'Close saved projects');
+      const modeBtn = document.createElement('button');
+      modeBtn.id = 'pakflow-fp-mode-btn';
+      modeBtn.type = 'button';
+      modeBtn.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        setProjectsBtnMinimized(!root.classList.contains('pakflow-projects-minimized'));
+      });
+      const rightActions = document.createElement('div');
+      rightActions.className = 'pakflow-history-actions-right';
+      rightActions.append(modeBtn, close);
+      header.replaceChildren(heading, rightActions); header.className = 'pakflow-history-header';
+      setProjectsBtnMinimized(isProjectsBtnMinimized());
       sessionTabsBar = $('pakflow-session-tabs');
       if (!sessionTabsBar) {
         sessionTabsBar = document.createElement('div');

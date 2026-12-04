@@ -1241,10 +1241,10 @@ final class Db
             'mobileApp' => [
                 'enabled' => true,
                 'title' => 'PakFlow Android App',
-                'version' => '3.2',
+                'version' => '3.3',
                 'forceUpdate' => false,
-                'releaseNotes' => 'Clean Play Protect build (removed REQUEST_INSTALL_PACKAGES, HTTPS-only, WebView debugging disabled), universal Android 7-16 V1+V2+V3 signature, low-RAM WebView crash recovery & live Admin Profile DP toggle.',
-                'fileName' => 'PakFlow_Android_v3.2.apk',
+                'releaseNotes' => 'Ultra-fast page shifting & instant click response, fixed My Projects not showing in app, minimizable round PakFlow logo for My Projects (never blocks prompt box), Play Protect clean build & Android 7-16 crash immunity.',
+                'fileName' => 'PakFlow_Android_v3.3.apk',
                 'fileSize' => '285 KB',
                 'downloadUrl' => '/downloads/mobile-app',
                 'updatedAt' => $now,
