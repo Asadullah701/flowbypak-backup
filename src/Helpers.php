@@ -1274,7 +1274,8 @@ public const ADMIN_PASSWORD = 'admin@123';
 
     public static function isExtVersionAllowed(?string $clientVer, ?array $settings = null): bool
     {
-        if (stripos(Http::header('user-agent'), 'PakFlowDesktop/') !== false) {
+        $ua = Http::header('user-agent');
+        if (stripos($ua, 'PakFlowDesktop/') !== false || stripos($ua, 'Pakflow-Android/') !== false) {
             return true;
         }
         $c = self::normalizeExtVersionString($clientVer ?? self::getPakFlowExtVersionString(), '0.0');
