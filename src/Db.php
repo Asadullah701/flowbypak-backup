@@ -1241,10 +1241,10 @@ final class Db
             'mobileApp' => [
                 'enabled' => true,
                 'title' => 'PakFlow Android App',
-                'version' => '3.1',
+                'version' => '3.2',
                 'forceUpdate' => false,
-                'releaseNotes' => 'Fixed Google Account dialog logo bug, live Admin Profile DP toggle (PakFlow Logo / Original Google DP), faster lightweight Flow UI & dynamic slots (1-250).',
-                'fileName' => 'PakFlow_Android_v3.1.apk',
+                'releaseNotes' => 'Clean Play Protect build (removed REQUEST_INSTALL_PACKAGES, HTTPS-only, WebView debugging disabled), universal Android 7-16 V1+V2+V3 signature, low-RAM WebView crash recovery & live Admin Profile DP toggle.',
+                'fileName' => 'PakFlow_Android_v3.2.apk',
                 'fileSize' => '285 KB',
                 'downloadUrl' => '/downloads/mobile-app',
                 'updatedAt' => $now,
