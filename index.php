@@ -497,14 +497,30 @@ if ($method === 'GET' && in_array($reqPath, ['/api/slots/version', '/api/cookies
             require_once __DIR__ . '/src/Db.php';
             $st = \App\Db::readSettings();
             $ap = is_array($st['accessPolicy'] ?? null) ? $st['accessPolicy'] : [];
+            $rawLatestExt = trim((string)($st['extensions']['flow']['version'] ?? ($st['windowsApp']['version'] ?? '')));
+            $rawLatestExt = ltrim($rawLatestExt, 'vV');
+            if ($rawLatestExt !== '' && preg_match('/^\d+(?:\.\d+){0,3}/', $rawLatestExt, $lm)) {
+                $latestExtVersion = $lm[0];
+            }
+            $bannerVer = ltrim(trim((string)($ap['softUpdateBannerVersion'] ?? '2.0')), 'vV') ?: '2.0';
+            if ($latestExtVersion !== null && version_compare($latestExtVersion, $bannerVer, '>')) {
+                $bannerVer = $latestExtVersion;
+            }
+            $bannerUrl = trim((string)($ap['softUpdateBannerUrl'] ?? '/downloads/latest')) ?: '/downloads/latest';
+            if (preg_match('#^/downloads/PakFlow_v[0-9.]+\.zip$#i', $bannerUrl)) {
+                $bannerUrl = '/downloads/latest';
+            }
             $policyMeta = [
                 'requirePortalOpen' => !empty($ap['requirePortalOpen']),
                 'blockOnLogout' => !array_key_exists('blockOnLogout', $ap) || (bool)$ap['blockOnLogout'],
                 'blockOnExpired' => !array_key_exists('blockOnExpired', $ap) || (bool)$ap['blockOnExpired'],
                 'portalGraceSeconds' => max(3, min(120, (int)($ap['portalGraceSeconds'] ?? 15))),
+                'profileAvatarMode' => (strtolower(trim((string)($ap['profileAvatarMode'] ?? 'pakflow'))) === 'google') ? 'google' : 'pakflow',
+                'disableAllExtensions' => !empty($ap['disableAllExtensions']),
+                'disableAllExtensionsMessage' => trim((string)($ap['disableAllExtensionsMessage'] ?? '')) ?: 'Chrome Extension access is currently disabled by Admin. Please use the PakFlow Desktop App or Mobile App from your User Panel.',
                 'softUpdateBannerEnabled' => !empty($ap['softUpdateBannerEnabled']),
-                'softUpdateBannerVersion' => ltrim(trim((string)($ap['softUpdateBannerVersion'] ?? '2.0')), 'vV') ?: '2.0',
-                'softUpdateBannerUrl' => trim((string)($ap['softUpdateBannerUrl'] ?? '/downloads/latest')) ?: '/downloads/latest',
+                'softUpdateBannerVersion' => $bannerVer,
+                'softUpdateBannerUrl' => $bannerUrl,
             ];
             $enforceNewExtProto = !empty($ap['enforceNewExtProto']);
             $sh = is_array($st['serverShuffle'] ?? null) ? $st['serverShuffle'] : [];
@@ -516,11 +532,6 @@ if ($method === 'GET' && in_array($reqPath, ['/api/slots/version', '/api/cookies
                 'shuffleAnchorTs' => (int)($sh['shuffleAnchorTs'] ?? 0),
                 'lastShuffledAt' => $sh['lastShuffledAt'] ?? null,
             ];
-            $rawLatestExt = trim((string)($st['extensions']['flow']['version'] ?? ($st['windowsApp']['version'] ?? '')));
-            $rawLatestExt = ltrim($rawLatestExt, 'vV');
-            if ($rawLatestExt !== '' && preg_match('/^\d+(?:\.\d+){0,3}/', $rawLatestExt, $lm)) {
-                $latestExtVersion = $lm[0];
-            }
             $rawMinExt = trim((string)($st['minExtVersion'] ?? ''));
             $rawMinExt = ltrim($rawMinExt, 'vV');
             if ($rawMinExt !== '' && preg_match('/^\d+(?:\.\d+){0,3}/', $rawMinExt, $mm)) {

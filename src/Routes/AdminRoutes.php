@@ -2404,6 +2404,18 @@ final class AdminRoutes
                 $settings['maxExtVersion'] = $normNewVer;
             }
         }
+        // Keep Soft Update Banner version & URL synced with newly published extension release (never advertise an older v2.0 ZIP after publishing v2.1!)
+        if (!is_array($settings['accessPolicy'] ?? null)) {
+            $settings['accessPolicy'] = [];
+        }
+        $curBannerVer = ltrim(trim((string)($settings['accessPolicy']['softUpdateBannerVersion'] ?? '')), 'vV');
+        if ($curBannerVer === '' || version_compare($normNewVer, $curBannerVer, '>')) {
+            $settings['accessPolicy']['softUpdateBannerVersion'] = $rawVer;
+        }
+        $curBannerUrl = trim((string)($settings['accessPolicy']['softUpdateBannerUrl'] ?? ''));
+        if ($curBannerUrl === '' || preg_match('#^/downloads/PakFlow_v[0-9.]+\.zip$#i', $curBannerUrl)) {
+            $settings['accessPolicy']['softUpdateBannerUrl'] = '/downloads/latest';
+        }
         Db::writeSettings($settings);
 
         $effRange = Helpers::getAllowedExtVersionRange($settings);
