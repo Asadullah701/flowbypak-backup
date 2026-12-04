@@ -1808,22 +1808,25 @@ $__pfMobLabel = 'Download Mobile App' . ($__pfMobApp['version'] !== '' ? (' (v' 
       border-radius: 18px;
       overflow: hidden;
       border: 1px solid var(--border-strong);
-      background: #0b1120 url('/google-flow-banner.jpg') center center / cover no-repeat;
+      background: #060913 url('/google-flow-banner.jpg?v=2') right center / cover no-repeat;
       box-shadow: 0 24px 64px rgba(0, 0, 0, 0.5);
       display: flex;
-      align-items: flex-end;
-      padding: 36px;
+      align-items: center;
+      padding: 38px 36px;
     }
     .hero-banner::before {
       content: "";
       position: absolute;
       inset: 0;
-      background: linear-gradient(180deg, rgba(11, 17, 32, 0.04) 0%, rgba(11, 17, 32, 0.14) 58%, rgba(11, 17, 32, 0.88) 100%);
+      background:
+        linear-gradient(90deg, rgba(6, 9, 19, 0.90) 0%, rgba(6, 9, 19, 0.68) 46%, rgba(6, 9, 19, 0.14) 100%),
+        linear-gradient(180deg, rgba(6, 9, 19, 0.08) 0%, rgba(6, 9, 19, 0.55) 100%);
     }
     .hero-banner-content {
       position: relative;
       z-index: 2;
-      max-width: 620px;
+      max-width: 600px;
+      width: 100%;
       display: flex;
       flex-direction: column;
       gap: 12px;
@@ -1833,25 +1836,29 @@ $__pfMobLabel = 'Download Mobile App' . ($__pfMobApp['version'] !== '' ? (' (v' 
       align-items: center;
       gap: 7px;
       width: fit-content;
-      padding: 5px 11px;
+      padding: 5px 12px;
       border-radius: 999px;
-      background: rgba(16, 185, 129, 0.15);
-      border: 1px solid rgba(16, 185, 129, 0.35);
-      color: #6ee7b7;
+      background: rgba(37, 99, 235, 0.20);
+      border: 1px solid rgba(96, 165, 250, 0.42);
+      color: #93c5fd;
       font-size: 11.5px;
       font-weight: 700;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
     }
     .hero-banner-content h2 {
-      font-size: clamp(24px, 3.2vw, 34px);
+      font-size: clamp(26px, 3.6vw, 40px);
       font-weight: 800;
       letter-spacing: -0.03em;
-      line-height: 1.15;
+      line-height: 1.12;
       color: #ffffff;
+      text-shadow: 0 2px 18px rgba(0, 0, 0, 0.45);
     }
     .hero-banner-content p {
-      font-size: 14px;
+      font-size: clamp(13.5px, 1.5vw, 15px);
       line-height: 1.6;
       color: #cbd5e1;
+      max-width: 520px;
     }
     .cta-wrap {
       margin-top: 6px;
@@ -2397,10 +2404,85 @@ $__pfMobLabel = 'Download Mobile App' . ($__pfMobApp['version'] !== '' ? (' (v' 
     }
     .btn-kick-cancel:hover { background: rgba(255, 255, 255, 0.09); color: #fff; }
 
+    /* Comprehensive User Panel Responsive Rules (Desktop, Tablet, Mobile & Small Phones) */
+    #dashboardView {
+      overflow-x: hidden;
+      max-width: 100vw;
+    }
+    @media (max-width: 960px) {
+      .dash-stats-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .dash-stats-grid > .dash-stat-card:last-child { grid-column: 1 / -1; }
+      .dash-steps-grid { grid-template-columns: 1fr; }
+      .dash-main { padding: 20px 16px 84px; gap: 16px; }
+      .hero-banner {
+        padding: 28px 24px;
+        min-height: 310px;
+        background-position: 78% center;
+      }
+      .topbar { padding: 12px 16px; gap: 10px; }
+    }
     @media (max-width: 640px) {
-      .hero-banner { padding: 32px 24px; min-height: 320px; }
-      .topbar { padding: 14px 16px; }
-      .dropdown { right: 16px; }
+      .topbar { padding: 10px 12px; gap: 8px; }
+      .topbar-brand { font-size: 14.5px; gap: 8px; }
+      .topbar-brand img { width: 26px; height: 26px; }
+      .topbar-right { gap: 7px; }
+      .topbar-notice { display: none; }
+      .plan-pill { padding: 5px 9px; font-size: 11px; }
+      .avatar-btn { width: 34px; height: 34px; font-size: 12.5px; }
+      .dropdown {
+        top: 56px;
+        right: 12px;
+        left: auto;
+        width: min(290px, calc(100vw - 24px));
+      }
+      .dash-main { padding: 14px 12px 86px; gap: 14px; }
+      .dash-stats-grid { grid-template-columns: 1fr; gap: 10px; }
+      .dash-stats-grid > .dash-stat-card:last-child { grid-column: auto; }
+      .dash-stat-card { padding: 14px 16px; gap: 6px; border-radius: 12px; }
+      .dash-stat-val { font-size: 21px; }
+      .hero-banner {
+        padding: 22px 18px;
+        min-height: 270px;
+        border-radius: 14px;
+        align-items: flex-end;
+        background-position: 74% center;
+      }
+      .hero-banner::before {
+        background:
+          linear-gradient(180deg, rgba(6, 9, 19, 0.36) 0%, rgba(6, 9, 19, 0.78) 52%, rgba(6, 9, 19, 0.94) 100%);
+      }
+      .hero-banner-content { gap: 10px; }
+      .hero-eyebrow { font-size: 10.5px; padding: 4px 10px; }
+      .hero-banner-content h2 { font-size: 24px; }
+      .hero-banner-content p { font-size: 13px; line-height: 1.55; }
+      .cta-wrap {
+        flex-direction: column;
+        align-items: stretch;
+        gap: 9px;
+        margin-top: 6px;
+        width: 100%;
+      }
+      .btn-generate,
+      .btn-ext-sec {
+        width: 100%;
+        justify-content: center;
+        min-height: 44px;
+        padding: 11px 16px;
+        font-size: 13.5px;
+      }
+      .dash-step { padding: 14px; gap: 11px; }
+      .modal-backdrop { padding: 12px; }
+      .modal-card {
+        padding: 18px 16px;
+        max-height: 90vh;
+        overflow-y: auto;
+        border-radius: 14px;
+      }
+      .settings-wrap { padding: 16px 12px 72px; }
+      .settings-header { flex-direction: column; align-items: flex-start; gap: 10px; }
+      .settings-grid { grid-template-columns: 1fr; }
+      .settings-card.danger { flex-direction: column; align-items: stretch; gap: 12px; }
+      .settings-card.danger .btn-danger { width: 100%; }
     }
 
     /* ── Option B Theme: Electric Purple 3D Hero + Alternating Light/Dark SaaS + Responsive Hamburger ── */
@@ -3336,7 +3418,7 @@ $__pfMobLabel = 'Download Mobile App' . ($__pfMobApp['version'] !== '' ? (' (v' 
           </div>
           <div class="pf-bento-card">
             <div class="pf-bento-ico">&#10024;</div>
-            <h3>Nano Banana Pro Ready</h3>
+            <h3>Flow Ultra Ready</h3>
             <p>Unlock high-success video generation, multiple aspect ratios, and faster processing queues.</p>
           </div>
           <div class="pf-bento-card">
@@ -3610,7 +3692,7 @@ $__pfMobLabel = 'Download Mobile App' . ($__pfMobApp['version'] !== '' ? (' (v' 
               <span>Which AI models do I get access to?</span>
               <svg class="qa-chevron" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>
             </summary>
-            <div class="qa-ans">PakFlow gives you direct access to Google Flow powered by Veo 3.1 and Nano Banana Pro with 25,000 AI Credits on Pro (20 Days) and 45,000 AI Credits on Max (30 Days).</div>
+            <div class="qa-ans">PakFlow gives you direct access to Google Flow powered by Veo 3.1 and Flow Ultra with 25,000 AI Credits on Pro (20 Days) and 45,000 AI Credits on Max (30 Days).</div>
           </details>
           <details class="qa-item">
             <summary>
@@ -3714,7 +3796,7 @@ $__pfMobLabel = 'Download Mobile App' . ($__pfMobApp['version'] !== '' ? (' (v' 
     <div class="pf-subhero">
       <div class="pf-hero-eyebrow">&#10022; About PakFlow Studio</div>
       <h1>Built for Modern AI Creators.</h1>
-      <p>Direct, effortless access to Google Flow (Veo 3.1) &amp; Nano Banana Pro with our 1-Click Chrome Extension and Cloud Project Vault.</p>
+      <p>Direct, effortless access to Google Flow (Veo 3.1) &amp; Flow Ultra with our 1-Click Chrome Extension and Cloud Project Vault.</p>
     </div>
 
     <div class="pf-white-band">
@@ -3823,7 +3905,7 @@ $__pfMobLabel = 'Download Mobile App' . ($__pfMobApp['version'] !== '' ? (' (v' 
           </div>
           <div class="auth-split-copy">
             <h2>Create Cinematic <em>AI Videos</em> in Seconds.</h2>
-            <p>Access Google Flow (Veo 3.1) and Nano Banana Pro directly from one clean workspace.</p>
+            <p>Access Google Flow (Veo 3.1) and Flow Ultra directly from one clean workspace.</p>
             <div class="auth-split-list">
               <div class="auth-split-item"><span class="auth-split-dot">&#9889;</span><span>25,000 (Pro) &amp; 45,000 (Max) AI Credits</span></div>
               <div class="auth-split-item"><span class="auth-split-dot">&#128268;</span><span>1-Click Chrome Extension session sync</span></div>
@@ -4018,8 +4100,11 @@ $__pfMobLabel = 'Download Mobile App' . ($__pfMobApp['version'] !== '' ? (' (v' 
       </div>
 
       <!-- Studio Launch Hero Card -->
-      <div class="hero-banner" aria-label="Google Flow AI Video Studio">
+      <div class="hero-banner" aria-label="Google Flow Ultra AI Video Studio">
         <div class="hero-banner-content">
+          <div class="hero-eyebrow">✦ Flow Ultra Studio</div>
+          <h2>Flow Ultra is Here!</h2>
+          <p>Welcome to PakFlow &mdash; Access Google Flow Ultra &amp; Veo 3.1 directly with up to 45,000 AI Credits.</p>
           <div class="cta-wrap">
             <a href="https://flow.google.com" target="_blank" rel="noopener noreferrer" class="btn-generate" id="generateVideoBtn">
               <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><polygon points="6 4 20 12 6 20 6 4"/></svg>
