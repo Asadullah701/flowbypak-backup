@@ -648,6 +648,7 @@ if (chrome.downloads && chrome.downloads.onDeterminingFilename) {
           message: msgTxt,
           latestVersion: reqVer,
           currentVersion: curVer,
+          savedAt: Date.now(),
           downloadUrl: cleanBase + "/downloads/latest",
           dashboardUrl: cleanBase + "/dashboard"
         }
@@ -711,12 +712,22 @@ if (chrome.downloads && chrome.downloads.onDeterminingFilename) {
       }
       if (st.pf_outdated_ext_notice && typeof st.pf_outdated_ext_notice === "object" && st.pf_outdated_ext_notice.message) {
         const notice = st.pf_outdated_ext_notice;
-        await wipeFlowCookies();
-        await setFlowLockState(true, "outdated_extension", String(notice.message), portalBase, {
-          latestVersion: String(notice.latestVersion || ""),
-          currentVersion: String(notice.currentVersion || getExtVersion())
-        });
-        return false;
+        const curNorm = normalizeSemver(getExtVersion());
+        const noticeVerNorm = normalizeSemver(notice.currentVersion || "");
+        const savedAt = Number(notice.savedAt || 0);
+        const isDifferentVer = Boolean(noticeVerNorm && curNorm && noticeVerNorm !== curNorm);
+        const isStaleNotice = !savedAt || (Date.now() - savedAt) > 25000;
+        if (isDifferentVer || isStaleNotice) {
+          // Stale lock from an older extension version or before Admin updated Min-Max range -> clear & let server re-verify!
+          await bgStorageSet({ pf_outdated_ext_notice: null });
+        } else {
+          await wipeFlowCookies();
+          await setFlowLockState(true, "outdated_extension", String(notice.message), portalBase, {
+            latestVersion: String(notice.latestVersion || ""),
+            currentVersion: String(notice.currentVersion || getExtVersion())
+          });
+          return false;
+        }
       }
 
       const loggedIn = st.isLoggedIn === true || st.isLoggedIn === "true";
@@ -1943,6 +1954,7 @@ if (chrome.downloads && chrome.downloads.onDeterminingFilename) {
                       message: msgTxt,
                       latestVersion: errBody.latestVersion || errBody.minVersion || "",
                       currentVersion: extVer,
+                      savedAt: Date.now(),
                       downloadUrl: base + (errBody.downloadUrl || "/downloads/latest"),
                       dashboardUrl: base + "/dashboard"
                     }
