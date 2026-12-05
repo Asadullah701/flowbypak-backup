@@ -821,11 +821,23 @@ tinue<!DOCTYPE html>
                 <div id="liveCountdownMeta" style="font-size:12.25px;color:var(--text-muted);">Epoch #1 · Enable timer to automatically rotate users across active sessions</div>
               </div>
               <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                <button id="assignEqualBtn" type="button" class="btn btn-emerald" title="Assign all users equally across all active Google Flow servers as their default server">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3v18M3 7h18M5 7l-2 6h4l-2-6zm14 0l-2 6h4l-2-6z"/></svg>
+                  <span>Assign Servers Equally</span>
+                </button>
                 <button id="reshuffleNowBtn" type="button" class="btn btn-amber">
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="16 3 21 3 21 8"/><line x1="4" y1="20" x2="21" y2="3"/><polyline points="21 16 21 21 16 21"/><line x1="15" y1="15" x2="21" y2="21"/><line x1="4" y1="4" x2="9" y2="9"/></svg>
                   <span>Reshuffle All Users Now</span>
                 </button>
               </div>
+            </div>
+
+            <div id="equalDistSummaryBox" class="hidden" style="margin:12px 0;padding:11px 14px;border-radius:11px;border:1px solid rgba(16,185,129,0.38);background:linear-gradient(135deg,rgba(16,185,129,0.11),rgba(99,102,241,0.08));">
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:6px;">
+                <strong id="equalDistTitle" style="font-size:12.5px;color:#6ee7b7;">⚖️ Equal Default Server Split Active</strong>
+                <button id="clearEqualModeBtn" type="button" class="btn btn-ghost btn-xs">Reset to Single Default</button>
+              </div>
+              <div id="equalDistChips" style="display:flex;gap:6px;flex-wrap:wrap;"></div>
             </div>
 
             <div class="toggle-row">
@@ -2225,6 +2237,36 @@ tinue<!DOCTYPE html>
               <div id="tplPreviewBox" class="preview-box"></div>
             </div>
           </div>
+
+          <div class="grid-2" style="margin-top:16px;">
+            <div class="card" style="border-color:rgba(139,92,246,0.32);">
+              <div class="card-head">
+                <div>
+                  <h3 class="card-title">🤝 Reseller Welcome Message Template</h3>
+                  <p class="card-desc">Auto-opens with 1-click Copy &amp; WhatsApp whenever you add a new Reseller or click <strong>Copy Login</strong> in the Resellers table.</p>
+                </div>
+              </div>
+              <div id="resellerTplChips" class="chips"></div>
+              <div class="field">
+                <label for="resellerTplTextarea">Reseller Template Body</label>
+                <textarea id="resellerTplTextarea" class="textarea" style="min-height:220px;"></textarea>
+              </div>
+              <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                <button id="saveResellerTplBtn" type="button" class="btn btn-primary">Save Reseller Template</button>
+                <button id="resetResellerTplBtn" type="button" class="btn btn-ghost">Reset Default</button>
+              </div>
+            </div>
+
+            <div class="card" style="border-color:rgba(139,92,246,0.32);">
+              <div class="card-head">
+                <div>
+                  <h3 class="card-title">Live Reseller Message Preview</h3>
+                  <p class="card-desc">Preview with sample reseller credentials, quota, rates &amp; portal link.</p>
+                </div>
+              </div>
+              <div id="resellerTplPreviewBox" class="preview-box"></div>
+            </div>
+          </div>
         </section>
 
         <!-- VIEW 9: SETTINGS & BROADCAST -->
@@ -2803,6 +2845,18 @@ tinue<!DOCTYPE html>
       'Sign in on the portal, download the latest Chrome extension from the top bar, and launch Google Flow in 1 click.\n' +
       'Support: {{whatsapp}}';
     const PLACEHOLDERS = ['{{site_link}}', '{{email}}', '{{password}}', '{{name}}', '{{plan}}', '{{days}}', '{{whatsapp}}'];
+    const DEFAULT_RESELLER_TEMPLATE =
+      '🤝 Welcome to PakFlow Reseller Program!\n' +
+      'Your reseller account is ready:\n\n' +
+      '🌐 Reseller Portal: {{reseller_link}}\n' +
+      '👤 Name: {{name}}\n' +
+      '📧 Email: {{email}}\n' +
+      '🔑 Password: {{password}}\n' +
+      '👥 User Quota: {{quota}} Users\n' +
+      '💰 Rates: Pro Rs. {{pro_rate}} | Max Rs. {{max_rate}}\n' +
+      '📞 Support WhatsApp: {{whatsapp}}\n\n' +
+      'Login to your Reseller Panel to create & manage your clients anytime!';
+    const RESELLER_PLACEHOLDERS = ['{{reseller_link}}', '{{name}}', '{{email}}', '{{password}}', '{{quota}}', '{{pro_rate}}', '{{max_rate}}', '{{whatsapp}}'];
 
     const VIEW_META = {
       users: ['Users & Approvals', 'Manage accounts, quick extend, reset limits & device locks'],
@@ -2967,6 +3021,50 @@ tinue<!DOCTYPE html>
       $('welcomeCopySub').textContent = (user.email || '') + ' · ' + String(user.plan || 'pro').toUpperCase() + ' (' + (isDemo ? durationLabel : ((user.days ?? user.daysRemaining ?? 0) + ' days')) + ')';
       $('welcomeCopyText').value = msg;
       $('welcomeWaLink').href = 'https://wa.me/?text=' + encodeURIComponent(msg);
+      $('welcomeCopyModal').classList.remove('hidden');
+    }
+
+    function fillResellerTemplate(tpl, vars) {
+      let out = String(tpl || DEFAULT_RESELLER_TEMPLATE);
+      const map = {
+        '{{reseller_link}}': vars.reseller_link || (window.location.origin + '/reseller'),
+        '{{site_link}}': vars.reseller_link || (window.location.origin + '/reseller'),
+        '{{name}}': vars.name || vars.email || 'Reseller',
+        '{{email}}': vars.email || '',
+        '{{password}}': vars.password || '(Use your saved password)',
+        '{{quota}}': String(vars.quota ?? 50),
+        '{{pro_rate}}': String(vars.pro_rate ?? 500),
+        '{{max_rate}}': String(vars.max_rate ?? 800),
+        '{{whatsapp}}': vars.whatsapp || 'Contact Support',
+      };
+      Object.entries(map).forEach(([k, v]) => { out = out.split(k).join(String(v)); });
+      return out;
+    }
+
+    function openShareResellerModal(reseller, headingText) {
+      const tpl = (state.controls && state.controls.resellerMessageTemplate) || DEFAULT_RESELLER_TEMPLATE;
+      const supportWa = (state.settings && (state.settings.whatsappSupport || state.settings.whatsappNumber || state.settings.whatsappPhone)) || '';
+      const defRates = (state.settings && state.settings.resellerRates) || {};
+      const effProRate = Math.round(Number(reseller.proRate ?? (reseller.rates && reseller.rates.pro) ?? defRates.pro ?? 500));
+      const effMaxRate = Math.round(Number(reseller.maxRate ?? (reseller.rates && reseller.rates.max) ?? defRates.max ?? 800));
+      const msg = fillResellerTemplate(tpl, {
+        reseller_link: window.location.origin + '/reseller',
+        name: reseller.name || (reseller.email || '').split('@')[0],
+        email: reseller.email || '',
+        password: reseller.password || '(Use your saved password)',
+        quota: reseller.allowedUsers ?? 50,
+        pro_rate: effProRate,
+        max_rate: effMaxRate,
+        whatsapp: supportWa,
+      });
+      const rPhoneDigits = String(reseller.whatsapp || '').replace(/[^\d]/g, '');
+      const waTarget = rPhoneDigits
+        ? ('https://wa.me/' + rPhoneDigits + '?text=' + encodeURIComponent(msg))
+        : ('https://wa.me/?text=' + encodeURIComponent(msg));
+      $('welcomeModalHeading').textContent = headingText || 'Share Reseller Login';
+      $('welcomeCopySub').textContent = (reseller.name || 'Reseller') + ' · ' + (reseller.email || '') + ' · Quota: ' + (reseller.allowedUsers ?? 50) + ' users';
+      $('welcomeCopyText').value = msg;
+      $('welcomeWaLink').href = waTarget;
       $('welcomeCopyModal').classList.remove('hidden');
     }
 
@@ -3919,14 +4017,89 @@ tinue<!DOCTYPE html>
       finally { btn.disabled = false; }
     });
 
+    if ($('assignEqualBtn')) {
+      $('assignEqualBtn').addEventListener('click', async () => {
+        const btn = $('assignEqualBtn');
+        const checked = Array.from(document.querySelectorAll('input[name="sessionPoolCb"]:checked')).map((i) => Number(i.value));
+        btn.disabled = true;
+        const origHtml = btn.innerHTML;
+        btn.textContent = 'Assigning Equally...';
+        try {
+          const res = await api('/api/admin/controls/assign-servers-equally', {
+            method: 'POST',
+            body: JSON.stringify(checked.length ? { poolSlots: checked } : {}),
+          });
+          if (res.serverShuffle) syncCountdown(res.serverShuffle);
+          showToast(res.message || 'Servers assigned equally to all users!');
+          await loadControlsOnly();
+        } catch (err) { showToast(err.message || 'Failed to assign servers equally', true); }
+        finally {
+          btn.disabled = false;
+          btn.innerHTML = origHtml;
+        }
+      });
+    }
+
+    if ($('clearEqualModeBtn')) {
+      $('clearEqualModeBtn').addEventListener('click', async () => {
+        const btn = $('clearEqualModeBtn');
+        btn.disabled = true;
+        try {
+          const res = await api('/api/admin/controls/server-shuffle', {
+            method: 'PUT',
+            body: JSON.stringify({
+              enabled: false,
+              clearEqualMode: true,
+              defaultSlot: parseInt($('defaultSlotSelect').value, 10) || 1,
+            }),
+          });
+          if (res.serverShuffle) syncCountdown(res.serverShuffle);
+          showToast('Reset to single default server');
+          await loadControlsOnly();
+        } catch (err) { showToast(err.message, true); }
+        finally { btn.disabled = false; }
+      });
+    }
+
     // ── Render: Controls ──
     function renderControls(cfg) {
       if (!cfg) return;
       const sh = cfg.serverShuffle || {};
       $('shuffleEnabledToggle').checked = Boolean(sh.enabled);
       $('shuffleIntervalInput').value = sh.intervalMinutes || 60;
-      $('defaultSlotSelect').value = String(sh.defaultSlot || 1);
+
+      // Dynamically populate Default Fallback Session dropdown with all Google Flow slots (up to 250)
+      const defSel = $('defaultSlotSelect');
+      if (defSel && Array.isArray(cfg.slots) && cfg.slots.length) {
+        const flowSlots = cfg.slots.filter((s) => !s.isNano && String(s.mode || '') !== 'nano_banana');
+        if (flowSlots.length) {
+          defSel.innerHTML = flowSlots.map((s) =>
+            '<option value="' + Number(s.slotNumber) + '">Session ' + Number(s.slotNumber) + (s.name ? (' · ' + esc(s.name)) : '') + '</option>'
+          ).join('');
+        }
+      }
+      if (defSel) defSel.value = String(sh.defaultSlot || 1);
       syncCountdown(sh);
+
+      // Render Equal Default Server Distribution Breakdown
+      const eqBox = $('equalDistSummaryBox');
+      const eqTitle = $('equalDistTitle');
+      const eqChips = $('equalDistChips');
+      if (eqBox && eqTitle && eqChips) {
+        const summary = Array.isArray(sh.equalSummary) ? sh.equalSummary : [];
+        if (sh.equalMode && !sh.enabled && summary.length) {
+          const totalU = summary.reduce((acc, item) => acc + Number(item.count || 0), 0);
+          const avg = summary.length ? (totalU / summary.length).toFixed(1).replace(/\.0$/, '') : '0';
+          eqTitle.textContent = '⚖️ Equal Default Split Active · ' + totalU + ' users across ' + summary.length + ' active servers (~' + avg + '/server)' +
+            (sh.equalAssignedAt ? (' · Updated ' + new Date(sh.equalAssignedAt).toLocaleString()) : '');
+          eqChips.innerHTML = summary.map((item) =>
+            '<span class="badge badge-emerald" style="font-family:var(--font-mono);font-size:11px;">#' + Number(item.slotNumber) + ' (' + esc(item.name || ('Server ' + item.slotNumber)) + '): ' + Number(item.count || 0) + ' users</span>'
+          ).join('');
+          eqBox.classList.remove('hidden');
+        } else {
+          eqBox.classList.add('hidden');
+        }
+      }
 
       const ext = cfg.extension || {};
       const ver = String(ext.version || '1.7');
@@ -3975,6 +4148,12 @@ tinue<!DOCTYPE html>
       const tpl = cfg.messageTemplate || DEFAULT_TEMPLATE;
       $('tplTextarea').value = tpl;
       updateTplPreview();
+
+      const rtpl = cfg.resellerMessageTemplate || DEFAULT_RESELLER_TEMPLATE;
+      if ($('resellerTplTextarea')) {
+        $('resellerTplTextarea').value = rtpl;
+        updateResellerTplPreview();
+      }
     }
 
     // Master Full Chrome Extension Cutoff Kill Switch
@@ -4571,6 +4750,61 @@ tinue<!DOCTYPE html>
       finally { btn.disabled = false; }
     });
 
+    // Reseller Welcome Template Editor
+    function updateResellerTplPreview() {
+      const ta = $('resellerTplTextarea');
+      const box = $('resellerTplPreviewBox');
+      if (!ta || !box) return;
+      box.textContent = fillResellerTemplate(ta.value, {
+        reseller_link: window.location.origin + '/reseller',
+        name: 'Usman Traders',
+        email: 'usman@reseller.com',
+        password: 'Reseller@123',
+        quota: 50,
+        pro_rate: 500,
+        max_rate: 800,
+        whatsapp: (state.settings && state.settings.whatsappPhone) || '+92 300 0000000',
+      });
+    }
+    if ($('resellerTplChips')) {
+      RESELLER_PLACEHOLDERS.forEach((ph) => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'chip';
+        b.textContent = ph;
+        b.addEventListener('click', () => {
+          const ta = $('resellerTplTextarea');
+          if (!ta) return;
+          const st = ta.selectionStart ?? ta.value.length;
+          const en = ta.selectionEnd ?? ta.value.length;
+          ta.value = ta.value.slice(0, st) + ph + ta.value.slice(en);
+          ta.focus();
+          ta.setSelectionRange(st + ph.length, st + ph.length);
+          updateResellerTplPreview();
+        });
+        $('resellerTplChips').appendChild(b);
+      });
+    }
+    if ($('resellerTplTextarea')) $('resellerTplTextarea').addEventListener('input', updateResellerTplPreview);
+    if ($('resetResellerTplBtn')) $('resetResellerTplBtn').addEventListener('click', () => {
+      if ($('resellerTplTextarea')) $('resellerTplTextarea').value = DEFAULT_RESELLER_TEMPLATE;
+      updateResellerTplPreview();
+    });
+    if ($('saveResellerTplBtn')) {
+      $('saveResellerTplBtn').addEventListener('click', async () => {
+        const btn = $('saveResellerTplBtn');
+        const rtpl = ($('resellerTplTextarea') ? $('resellerTplTextarea').value.trim() : '');
+        if (!rtpl) return showToast('Reseller template cannot be empty', true);
+        btn.disabled = true;
+        try {
+          await api('/api/admin/controls/message-template', { method: 'PUT', body: JSON.stringify({ resellerTemplate: rtpl }) });
+          if (state.controls) state.controls.resellerMessageTemplate = rtpl;
+          showToast('Reseller welcome template saved');
+        } catch (err) { showToast(err.message, true); }
+        finally { btn.disabled = false; }
+      });
+    }
+
     // ── Resellers, Analytics, Receipts & Config ──
     let activeResellerUsersState = { resellerId: 0, reseller: null, billing: null, users: [] };
 
@@ -4662,6 +4896,7 @@ tinue<!DOCTYPE html>
             '</td>' +
             '<td>' + statusBadge + '</td>' +
             '<td><div class="actions-cell">' +
+              '<button type="button" class="btn btn-emerald btn-xs" data-r-act="share" data-id="' + r.id + '" title="Copy welcome login template for this reseller">Copy Login</button>' +
               '<button type="button" class="btn btn-ghost btn-xs" data-r-act="users" data-id="' + r.id + '">Users</button>' +
               '<button type="button" class="btn ' + (due > 0 ? 'btn-amber' : 'btn-ghost') + ' btn-xs" data-r-act="dues" data-id="' + r.id + '">' + (due > 0 ? 'Clear Dues' : 'Dues') + '</button>' +
               '<button type="button" class="btn btn-ghost btn-xs" data-r-act="edit" data-id="' + r.id + '">Edit</button>' +
@@ -5148,7 +5383,9 @@ tinue<!DOCTYPE html>
       const r = state.resellers.find((x) => Number(x.id) === id);
       if (!r) return;
 
-      if (act === 'users') {
+      if (act === 'share') {
+        openShareResellerModal(r, 'Share Reseller Login');
+      } else if (act === 'users') {
         openResellerUsersModal(id);
       } else if (act === 'multi-users') {
         openResellerUsersModal(id, 'multi');
@@ -5214,12 +5451,15 @@ tinue<!DOCTYPE html>
         if (editId) {
           await api('/api/admin/resellers/' + editId, { method: 'PUT', body: JSON.stringify(payload) });
           showToast('Reseller updated');
+          $('resellerModal').classList.add('hidden');
+          await loadAll();
         } else {
           await api('/api/admin/resellers', { method: 'POST', body: JSON.stringify(payload) });
           showToast('Reseller created');
+          $('resellerModal').classList.add('hidden');
+          await loadAll();
+          openShareResellerModal(payload, 'Reseller Created — Copy Login!');
         }
-        $('resellerModal').classList.add('hidden');
-        await loadAll();
       } catch (err) { showToast(err.message, true); }
       finally { btn.disabled = false; }
     });

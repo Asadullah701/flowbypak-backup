@@ -2872,6 +2872,8 @@ public const ADMIN_PASSWORD = 'admin@123';
             ];
         }
 
+        $equalMode = !empty($cfg['equalMode']);
+        $equalMap = is_array($cfg['equalAssignments'] ?? null) ? $cfg['equalAssignments'] : [];
         $assigned = $fallbackDefault;
         if ($enabled && !empty($pool)) {
             $baseKey = $user
@@ -2882,6 +2884,19 @@ public const ADMIN_PASSWORD = 'admin@123';
             // rotates EVERY user to a different active session while keeping load evenly balanced.
             $idx = ($baseOffset + $epoch + $bucket) % count($pool);
             $assigned = $pool[$idx];
+        } elseif ($equalMode && !empty($pool)) {
+            // Static Equal Split: each user keeps their exact equally-distributed default server (no timer kicks!)
+            $uidKey = $user && isset($user['id']) ? (string)$user['id'] : '';
+            $mappedSlot = ($uidKey !== '' && isset($equalMap[$uidKey])) ? (int)$equalMap[$uidKey] : 0;
+            if ($mappedSlot >= 1 && in_array($mappedSlot, $pool, true)) {
+                $assigned = $mappedSlot;
+            } else {
+                // Brand-new users added after Equal Split auto-balance evenly across the active pool
+                $numId = ($user && isset($user['id']) && is_numeric($user['id']))
+                    ? abs((int)$user['id'])
+                    : (int)sprintf('%u', crc32($user ? strtolower(trim((string)($user['email'] ?? ''))) : self::getClientIp()));
+                $assigned = $pool[($numId + $epoch) % count($pool)];
+            }
         } elseif (!in_array($assigned, $activeNums, true) && !empty($activeNums)) {
             $assigned = $activeNums[0];
         }
@@ -2890,6 +2905,7 @@ public const ADMIN_PASSWORD = 'admin@123';
             'defaultSlot' => $assigned,
             'defaultSlotId' => 'slot_' . $assigned,
             'shuffleEnabled' => $enabled,
+            'equalMode' => $equalMode,
             'shuffleIntervalMinutes' => $intervalMin,
             'shuffleEpoch' => $epoch,
             'shufflePeriod' => (string)$period,

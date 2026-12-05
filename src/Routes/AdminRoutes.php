@@ -498,25 +498,53 @@ final class AdminRoutes
             self::adminReshuffleNow();
             return true;
         }
+        if ($method === 'POST' && $path === '/admin/controls/assign-servers-equally') {
+            Helpers::requireAdmin();
+            self::adminAssignServersEqually();
+            return true;
+        }
         if ($method === 'GET' && $path === '/admin/controls/message-template') {
             Helpers::requireAdmin();
             $settings = Db::readSettings();
+            $defaults = Db::defaultSettings();
             Http::json([
                 'success' => true,
-                'template' => (string)($settings['welcomeMessageTemplate'] ?? Db::defaultSettings()['welcomeMessageTemplate']),
+                'template' => (string)($settings['welcomeMessageTemplate'] ?? $defaults['welcomeMessageTemplate']),
+                'resellerTemplate' => (string)($settings['resellerWelcomeTemplate'] ?? $defaults['resellerWelcomeTemplate']),
             ]);
         }
         if ($method === 'PUT' && $path === '/admin/controls/message-template') {
             Helpers::requireAdmin();
             $body = Http::body();
-            $tpl = trim((string)($body['template'] ?? ''));
-            if ($tpl === '') {
+            $settings = Db::readSettings();
+            $savedAny = false;
+            if (array_key_exists('template', $body)) {
+                $tpl = trim((string)$body['template']);
+                if ($tpl === '' || mb_strlen($tpl) > 4000) {
+                    Http::json(['success' => false, 'message' => 'Template text cannot be empty'], 400);
+                }
+                $settings['welcomeMessageTemplate'] = $tpl;
+                $savedAny = true;
+            }
+            if (array_key_exists('resellerTemplate', $body)) {
+                $rtpl = trim((string)$body['resellerTemplate']);
+                if ($rtpl === '' || mb_strlen($rtpl) > 4000) {
+                    Http::json(['success' => false, 'message' => 'Reseller template text cannot be empty'], 400);
+                }
+                $settings['resellerWelcomeTemplate'] = $rtpl;
+                $savedAny = true;
+            }
+            if (!$savedAny) {
                 Http::json(['success' => false, 'message' => 'Template text cannot be empty'], 400);
             }
-            $settings = Db::readSettings();
-            $settings['welcomeMessageTemplate'] = $tpl;
             Db::writeSettings($settings);
-            Http::json(['success' => true, 'message' => 'Message template saved successfully!', 'template' => $tpl]);
+            $defaults = Db::defaultSettings();
+            Http::json([
+                'success' => true,
+                'message' => 'Message template saved successfully!',
+                'template' => (string)($settings['welcomeMessageTemplate'] ?? $defaults['welcomeMessageTemplate']),
+                'resellerTemplate' => (string)($settings['resellerWelcomeTemplate'] ?? $defaults['resellerWelcomeTemplate']),
+            ]);
         }
         if ($method === 'POST' && $path === '/admin/upload-extension') {
             Helpers::requireAdmin();
@@ -1845,7 +1873,10 @@ final class AdminRoutes
             'minExtVersion' => $extRange['min'],
             'maxExtVersion' => $extRange['max'],
             'accessPolicy' => array_merge($defaults['accessPolicy'], is_array($settings['accessPolicy'] ?? null) ? $settings['accessPolicy'] : []),
-            'serverShuffle' => array_merge($defaults['serverShuffle'], is_array($settings['serverShuffle'] ?? null) ? $settings['serverShuffle'] : []),
+            'serverShuffle' => array_diff_key(
+                array_merge($defaults['serverShuffle'], is_array($settings['serverShuffle'] ?? null) ? $settings['serverShuffle'] : []),
+                ['equalAssignments' => true, 'equalSummary' => true]
+            ),
             'maintenance' => $settings['maintenance'] ?? $defaults['maintenance'],
         ]);
     }
@@ -1878,6 +1909,7 @@ final class AdminRoutes
         $shuffleCfg['nextShuffleTs'] = $nextShuffleTs;
         $shuffleCfg['remainingSeconds'] = max(0, $nextShuffleTs - $now);
         $shuffleCfg['nextShuffleAt'] = gmdate('Y-m-d\TH:i:s', $nextShuffleTs) . '.000Z';
+        unset($shuffleCfg['equalAssignments']);
 
         $extRange = Helpers::getAllowedExtVersionRange($settings);
         Http::json([
@@ -1891,6 +1923,7 @@ final class AdminRoutes
             'accessPolicy' => array_merge($defaults['accessPolicy'], is_array($settings['accessPolicy'] ?? null) ? $settings['accessPolicy'] : []),
             'serverShuffle' => $shuffleCfg,
             'messageTemplate' => (string)($settings['welcomeMessageTemplate'] ?? $defaults['welcomeMessageTemplate']),
+            'resellerMessageTemplate' => (string)($settings['resellerWelcomeTemplate'] ?? $defaults['resellerWelcomeTemplate']),
             'slots' => $slotSummary,
         ]);
     }
@@ -1975,6 +2008,7 @@ final class AdminRoutes
         $bucket = (int)floor(max(0, $now - $anchor) / $intervalSec);
         $nextShuffleTs = $anchor + (($bucket + 1) * $intervalSec);
 
+        $clearEqual = !empty($body['clearEqualMode']) || $nextEnabled;
         $next = [
             'enabled' => $nextEnabled,
             'intervalMinutes' => $nextInterval,
@@ -1983,6 +2017,10 @@ final class AdminRoutes
             'defaultSlot' => array_key_exists('defaultSlot', $body) ? max(1, min(Db::MAX_SLOT_NUMBER, (int)$body['defaultSlot'])) : (int)($cur['defaultSlot'] ?? 1),
             'poolSlots' => $pool,
             'lastShuffledAt' => $cur['lastShuffledAt'] ?? null,
+            'equalMode' => $clearEqual ? false : !empty($cur['equalMode']),
+            'equalAssignments' => $clearEqual ? [] : (is_array($cur['equalAssignments'] ?? null) ? $cur['equalAssignments'] : []),
+            'equalSummary' => $clearEqual ? [] : (is_array($cur['equalSummary'] ?? null) ? $cur['equalSummary'] : []),
+            'equalAssignedAt' => $clearEqual ? null : ($cur['equalAssignedAt'] ?? null),
             'updatedAt' => Db::isoNow(),
         ];
         $settings['serverShuffle'] = $next;
@@ -1992,6 +2030,103 @@ final class AdminRoutes
         $next['remainingSeconds'] = max(0, $nextShuffleTs - $now);
         $next['nextShuffleAt'] = gmdate('Y-m-d\TH:i:s', $nextShuffleTs) . '.000Z';
         Http::json(['success' => true, 'message' => 'Session shuffle & default settings saved!', 'serverShuffle' => $next]);
+    }
+
+    private static function adminAssignServersEqually(): void
+    {
+        $body = Http::body();
+        $settings = Db::readSettings();
+        $defaults = Db::defaultSettings()['serverShuffle'];
+        $cur = array_merge($defaults, is_array($settings['serverShuffle'] ?? null) ? $settings['serverShuffle'] : []);
+        $slots = Db::readSlots();
+
+        // Build eligible ACTIVE Google Flow servers (with >= 3 cookies, fallback > 0)
+        $slotNames = [];
+        $activeNums = [];
+        foreach ($slots as $s) {
+            $num = (int)($s['slotNumber'] ?? 0);
+            $cnt = (int)($s['cookieCount'] ?? count($s['cookies'] ?? []));
+            $slotNames[$num] = (string)($s['name'] ?? ("Server {$num}"));
+            if ($num >= 1 && $num <= Db::MAX_SLOT_NUMBER && !Db::isNanoSlot($s) && ($s['status'] ?? '') === 'ACTIVE' && $cnt >= 3) {
+                $activeNums[] = $num;
+            }
+        }
+        if (empty($activeNums)) {
+            foreach ($slots as $s) {
+                $num = (int)($s['slotNumber'] ?? 0);
+                $cnt = (int)($s['cookieCount'] ?? count($s['cookies'] ?? []));
+                if ($num >= 1 && $num <= Db::MAX_SLOT_NUMBER && !Db::isNanoSlot($s) && ($s['status'] ?? '') === 'ACTIVE' && $cnt > 0) {
+                    $activeNums[] = $num;
+                }
+            }
+        }
+        sort($activeNums);
+
+        $requestedPool = (isset($body['poolSlots']) && is_array($body['poolSlots']))
+            ? array_values(array_unique(array_filter(array_map('intval', $body['poolSlots']), static fn(int $n): bool => $n >= 1 && $n <= Db::MAX_SLOT_NUMBER)))
+            : (is_array($cur['poolSlots'] ?? null) ? array_values(array_unique(array_filter(array_map('intval', $cur['poolSlots']), static fn(int $n): bool => $n >= 1 && $n <= Db::MAX_SLOT_NUMBER))) : []);
+        $pool = !empty($requestedPool) ? array_values(array_intersect($requestedPool, $activeNums)) : $activeNums;
+        if (empty($pool)) {
+            $pool = $activeNums;
+        }
+        if (empty($pool)) {
+            Http::json(['success' => false, 'message' => 'No ACTIVE Google Flow servers with cookies found. Activate at least 1 server first.'], 400);
+        }
+
+        // Fetch all users and distribute strictly round-robin so every server gets an exact equal share (diff <= 1)
+        $users = Db::readUsers();
+        usort($users, static fn(array $a, array $b): int => (int)($a['id'] ?? 0) <=> (int)($b['id'] ?? 0));
+        $poolCount = count($pool);
+        $assignments = [];
+        $countsBySlot = array_fill_keys($pool, 0);
+        $idx = 0;
+        foreach ($users as $u) {
+            if (($u['role'] ?? '') === 'admin') {
+                continue;
+            }
+            $uid = (string)($u['id'] ?? '');
+            if ($uid === '') {
+                continue;
+            }
+            $assignedSlot = $pool[$idx % $poolCount];
+            $assignments[$uid] = $assignedSlot;
+            $countsBySlot[$assignedSlot] = ($countsBySlot[$assignedSlot] ?? 0) + 1;
+            $idx++;
+        }
+
+        $summary = [];
+        foreach ($pool as $sn) {
+            $summary[] = [
+                'slotNumber' => $sn,
+                'name' => $slotNames[$sn] ?? ("Server {$sn}"),
+                'count' => (int)($countsBySlot[$sn] ?? 0),
+            ];
+        }
+
+        $now = time();
+        $nowIso = Db::isoNow();
+        $cur['enabled'] = false; // Static equal default (no automatic timer kicks unless Admin turns Timer ON)
+        $cur['equalMode'] = true;
+        $cur['equalAssignments'] = $assignments;
+        $cur['equalSummary'] = $summary;
+        $cur['equalAssignedAt'] = $nowIso;
+        $cur['poolSlots'] = $pool;
+        $cur['defaultSlot'] = $pool[0];
+        $cur['shuffleEpoch'] = max(1, (int)($cur['shuffleEpoch'] ?? 1)) + 1;
+        $cur['lastShuffledAt'] = $nowIso;
+        $cur['updatedAt'] = $nowIso;
+        $settings['serverShuffle'] = $cur;
+        Db::writeSettings($settings);
+
+        $perAvg = $poolCount > 0 ? round($idx / $poolCount, 1) : 0;
+        Http::json([
+            'success' => true,
+            'message' => "Assigned {$idx} users equally across {$poolCount} active servers (~{$perAvg} users/server)!",
+            'totalUsers' => $idx,
+            'serverCount' => $poolCount,
+            'perServer' => $summary,
+            'serverShuffle' => array_merge($cur, ['equalAssignments' => []]),
+        ]);
     }
 
     private static function adminReshuffleNow(): void

@@ -526,8 +526,9 @@ if ($method === 'GET' && in_array($reqPath, ['/api/slots/version', '/api/cookies
             $sh = is_array($st['serverShuffle'] ?? null) ? $st['serverShuffle'] : [];
             $rawShuffle = [
                 'enabled' => !empty($sh['enabled']),
+                'equalMode' => !empty($sh['equalMode']),
                 'intervalMinutes' => max(5, min(43200, (int)($sh['intervalMinutes'] ?? 180))),
-                'defaultSlot' => max(1, min(10, (int)($sh['defaultSlot'] ?? 1))),
+                'defaultSlot' => max(1, min(250, (int)($sh['defaultSlot'] ?? 1))),
                 'shuffleEpoch' => max(1, (int)($sh['shuffleEpoch'] ?? 1)),
                 'shuffleAnchorTs' => (int)($sh['shuffleAnchorTs'] ?? 0),
                 'lastShuffledAt' => $sh['lastShuffledAt'] ?? null,

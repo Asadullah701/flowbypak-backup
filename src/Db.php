@@ -1326,8 +1326,13 @@ final class Db
                 'defaultSlot' => 1,
                 'poolSlots' => [],
                 'lastShuffledAt' => null,
+                'equalMode' => false,
+                'equalAssignments' => [],
+                'equalSummary' => [],
+                'equalAssignedAt' => null,
             ],
             'welcomeMessageTemplate' => "🎉 Welcome to PakFlow!\nYour account is ready:\n\n🌐 Website: {{site_link}}\n📧 Email: {{email}}\n🔑 Password: {{password}}\n📦 Plan: {{plan}} ({{days}} Days)\n\nDownload the extension from your dashboard and start creating!",
+            'resellerWelcomeTemplate' => "🤝 Welcome to PakFlow Reseller Program!\nYour reseller account is ready:\n\n🌐 Reseller Portal: {{reseller_link}}\n👤 Name: {{name}}\n📧 Email: {{email}}\n🔑 Password: {{password}}\n👥 User Quota: {{quota}} Users\n💰 Rates: Pro Rs. {{pro_rate}} | Max Rs. {{max_rate}}\n📞 Support WhatsApp: {{whatsapp}}\n\nLogin to your Reseller Panel to create & manage your clients anytime!",
         ];
     }
 
