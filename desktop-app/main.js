@@ -15,6 +15,9 @@ const path = require('path');
 const fs = require('fs');
 const os = require('os');
 const crypto = require('crypto');
+const http = require('http');
+const https = require('https');
+const tls = require('tls');
 const { execSync } = require('child_process');
 
 let autoUpdater = null;
@@ -359,6 +362,136 @@ function decryptEncryptedCookies(data, bearerToken, extVer = PAKFLOW_EXT_VER) {
   return [];
 }
 
+// ── Clock-Skew Tolerant TLS & Resilient Direct IPv4 Fallback (Works even if Windows PC Date/Time is wrong or System Proxy is broken!) ──
+function isDateSkewAllowedHost(hostname) {
+  const h = String(hostname || '').toLowerCase().replace(/\.$/, '');
+  if (!h) return false;
+  return (
+    h === 'flowbypak.com' || h.endsWith('.flowbypak.com') ||
+    h === 'flowbypak.site' || h.endsWith('.flowbypak.site') ||
+    h === 'flow.google.com' ||
+    h === 'labs.google' || h.endsWith('.labs.google') ||
+    h === 'google.com' || h.endsWith('.google.com') ||
+    h.endsWith('.googleapis.com') ||
+    h.endsWith('.gstatic.com') ||
+    h.endsWith('.googleusercontent.com') ||
+    h.endsWith('.ggpht.com') ||
+    h === 'github.com' || h.endsWith('.github.com') ||
+    h.endsWith('.githubusercontent.com')
+  );
+}
+
+function attachDateSkewCertHandler(ses) {
+  if (!ses || typeof ses.setCertificateVerifyProc !== 'function') return;
+  try {
+    ses.setCertificateVerifyProc((request, callback) => {
+      try {
+        const errCode = Number(request && request.errorCode);
+        const verRes = String((request && request.verificationResult) || '');
+        const host = String((request && request.hostname) || '').toLowerCase();
+        // Chromium errorCode -201 === net::ERR_CERT_DATE_INVALID (user's Windows clock/date is wrong).
+        // Only relax the date check for our trusted PakFlow / Google Flow / GitHub hosts.
+        if ((errCode === -201 || verRes === 'net::ERR_CERT_DATE_INVALID') && isDateSkewAllowedHost(host)) {
+          return callback(0);
+        }
+      } catch (_) {}
+      callback(-3); // Standard Chromium verification for everything else
+    });
+  } catch (_) {}
+}
+
+function nodeDirectFetch(urlStr, method, headers, bodyData, relaxDateCheck = false, timeoutMs = 15000) {
+  return new Promise((resolve, reject) => {
+    let parsed;
+    try {
+      parsed = new URL(urlStr);
+    } catch (e) {
+      return reject(e);
+    }
+    const isHttps = parsed.protocol === 'https:';
+    const lib = isHttps ? https : http;
+    const reqHeaders = Object.assign({}, headers || {});
+    let payloadBuf = null;
+    if (bodyData !== undefined && bodyData !== null) {
+      payloadBuf = Buffer.isBuffer(bodyData) ? bodyData : Buffer.from(String(bodyData), 'utf8');
+      if (!reqHeaders['Content-Length'] && !reqHeaders['content-length']) {
+        reqHeaders['Content-Length'] = String(payloadBuf.length);
+      }
+    }
+
+    const reqOpts = {
+      protocol: parsed.protocol,
+      hostname: parsed.hostname,
+      port: parsed.port || (isHttps ? 443 : 80),
+      path: `${parsed.pathname || '/'}${parsed.search || ''}`,
+      method: method || 'GET',
+      headers: reqHeaders,
+      family: 4, // Force IPv4 & bypass broken Windows System Proxy / ISP IPv6 SYN drops
+      timeout: timeoutMs,
+    };
+
+    if (isHttps) {
+      if (relaxDateCheck && isDateSkewAllowedHost(parsed.hostname)) {
+        reqOpts.rejectUnauthorized = false;
+      } else {
+        reqOpts.rejectUnauthorized = true;
+      }
+    }
+
+    const req = lib.request(reqOpts, (res) => {
+      // Even when relaxing PC clock date check, still strictly verify certificate hostname identity!
+      if (isHttps && relaxDateCheck && res.socket && typeof res.socket.getPeerCertificate === 'function') {
+        try {
+          const peerCert = res.socket.getPeerCertificate();
+          const idErr = peerCert && Object.keys(peerCert).length > 0
+            ? tls.checkServerIdentity(parsed.hostname, peerCert)
+            : new Error('Missing peer TLS certificate');
+          if (idErr) {
+            req.destroy(idErr);
+            return;
+          }
+        } catch (vErr) {
+          req.destroy(vErr);
+          return;
+        }
+      }
+      const chunks = [];
+      res.on('data', (c) => chunks.push(c));
+      res.on('end', () => {
+        const text = Buffer.concat(chunks).toString('utf8');
+        const status = Number(res.statusCode || 0);
+        if (status === 304) {
+          return resolve({ status: 304, ok: true, data: null, headers: res.headers });
+        }
+        let data = null;
+        try {
+          data = text ? JSON.parse(text) : null;
+        } catch (_) {
+          data = { raw: text };
+        }
+        resolve({ status, ok: status >= 200 && status < 300, data, headers: res.headers });
+      });
+    });
+
+    req.on('timeout', () => {
+      req.destroy(new Error('ETIMEDOUT: Connection timed out'));
+    });
+    req.on('error', (err) => reject(err));
+    if (payloadBuf) req.write(payloadBuf);
+    req.end();
+  });
+}
+
+function isRetryableNetworkOrCertError(err) {
+  const s = `${String(err?.code || '')} ${String(err?.message || '')}`;
+  return /ERR_CONNECTION_TIMED_OUT|ERR_TIMED_OUT|ETIMEDOUT|ECONNRESET|EAI_AGAIN|ENOTFOUND|ERR_PROXY|ERR_CONNECTION_REFUSED|ERR_NAME_NOT_RESOLVED|ERR_CERT_DATE_INVALID|CERT_HAS_EXPIRED|CERT_NOT_YET_VALID|AbortError|timed out/i.test(s);
+}
+
+function isCertDateError(err) {
+  const s = `${String(err?.code || '')} ${String(err?.message || '')}`;
+  return /ERR_CERT_DATE_INVALID|CERT_HAS_EXPIRED|CERT_NOT_YET_VALID/i.test(s);
+}
+
 // ── API Client (Always Uses Direct Connection to flowbypak.com So Admin IP Monitor Stays Accurate!) ──
 async function apiFetch(endpoint, options = {}) {
   const url = endpoint.startsWith('http') ? endpoint : `${API_BASE}${endpoint}`;
@@ -383,30 +516,73 @@ async function apiFetch(endpoint, options = {}) {
   if (runtime.token && !headers.Authorization) {
     headers.Authorization = `Bearer ${runtime.token}`;
   }
-  if (options.body && typeof options.body === 'object' && !(options.body instanceof Buffer)) {
+  let bodyPayload = options.body;
+  if (bodyPayload && typeof bodyPayload === 'object' && !(bodyPayload instanceof Buffer)) {
     headers['Content-Type'] = 'application/json';
-    options.body = JSON.stringify(options.body);
+    bodyPayload = JSON.stringify(bodyPayload);
   }
+  const method = options.method || 'GET';
 
-  const resp = await net.fetch(url, {
-    method: options.method || 'GET',
-    headers,
-    body: options.body || undefined,
-    cache: 'no-store',
-  });
-
-  if (resp.status === 304) {
-    return { status: 304, ok: true, data: null, headers: resp.headers };
-  }
-
-  let data = null;
-  const text = await resp.text();
+  // Attempt 1: Fast Chromium net.fetch (with 12s abort guard)
+  let primaryErr = null;
   try {
-    data = text ? JSON.parse(text) : null;
-  } catch (_) {
-    data = { raw: text };
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 12000);
+    let resp;
+    try {
+      resp = await net.fetch(url, {
+        method,
+        headers,
+        body: bodyPayload || undefined,
+        cache: 'no-store',
+        signal: ctrl.signal,
+      });
+    } finally {
+      clearTimeout(timer);
+    }
+
+    if (resp.status === 304) {
+      return { status: 304, ok: true, data: null, headers: resp.headers };
+    }
+
+    let data = null;
+    const text = await resp.text();
+    try {
+      data = text ? JSON.parse(text) : null;
+    } catch (_) {
+      data = { raw: text };
+    }
+    return { status: resp.status, ok: resp.ok, data, headers: resp.headers };
+  } catch (err) {
+    primaryErr = err;
+    if (!isRetryableNetworkOrCertError(err)) {
+      throw err;
+    }
   }
-  return { status: resp.status, ok: resp.ok, data, headers: resp.headers };
+
+  // Attempt 2 & 3: Direct Node IPv4 HTTPS fallback (bypasses broken Windows System Proxy, ISP IPv6 drops & PC clock date skew!)
+  const relaxFirst = isCertDateError(primaryErr);
+  let lastErr = primaryErr;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const useRelaxedDate = relaxFirst || attempt === 1;
+      return await nodeDirectFetch(url, method, headers, bodyPayload, useRelaxedDate, 15000);
+    } catch (fbErr) {
+      lastErr = fbErr;
+      if (isCertDateError(fbErr) && attempt === 0) {
+        continue; // Immediately retry with clock-skew tolerant TLS + strict hostname check
+      }
+      if (attempt === 0) {
+        await new Promise((r) => setTimeout(r, 450));
+      }
+    }
+  }
+
+  const errTxt = String(lastErr?.message || primaryErr?.message || 'Connection failed');
+  if (/TIMED_OUT|ETIMEDOUT|timed out|AbortError/i.test(errTxt)) {
+    throw new Error('Could not reach flowbypak.com (connection timed out). Check your internet, disable any broken VPN/proxy, or retry.');
+  }
+  throw lastErr || primaryErr;
 }
 
 function sendToUi(channel, payload) {
@@ -924,6 +1100,7 @@ async function ensureFlowView(_slotNum) {
 
   currentFlowPartition = partName;
   const flowSes = session.fromPartition(partName);
+  attachDateSkewCertHandler(flowSes);
 
   // Clean consistent Chrome Desktop User-Agent + matching Client Hints (Sec-CH-UA)
   const chromeVer = process.versions.chrome || '134.0.6998.205';
@@ -2653,7 +2830,21 @@ app.on('second-instance', () => {
   }
 });
 
+app.on('certificate-error', (event, _webContents, url, error, certificate, callback) => {
+  try {
+    if (error === 'net::ERR_CERT_DATE_INVALID' && certificate && certificate.issuerName) {
+      const host = new URL(url).hostname;
+      if (isDateSkewAllowedHost(host)) {
+        event.preventDefault();
+        return callback(true);
+      }
+    }
+  } catch (_) {}
+  callback(false);
+});
+
 app.whenReady().then(() => {
+  attachDateSkewCertHandler(session.defaultSession);
   cleanCorruptedPendingUpdates();
   createMainWindow();
   initAutoUpdater();

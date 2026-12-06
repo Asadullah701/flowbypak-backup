@@ -1,6 +1,6 @@
 {
   "name": "pakflow-desktop",
-  "version": "2.0.1",
+  "version": "2.0.2",
   "description": "PakFlow — Official High-Speed Desktop Studio for Google Flow AI",
   "author": "Flow by Pak",
   "main": "main.js",
@@ -40,7 +40,9 @@
       "target": [
         {
           "target": "nsis",
-          "arch": ["x64"]
+          "arch": [
+            "x64"
+          ]
         }
       ],
       "icon": "assets/icon.png",
@@ -57,7 +59,10 @@
       "runAfterFinish": true
     },
     "mac": {
-      "target": ["dmg", "zip"],
+      "target": [
+        "dmg",
+        "zip"
+      ],
       "category": "public.app-category.video",
       "icon": "assets/icon.png",
       "artifactName": "PakFlow-${version}-${arch}.${ext}"
