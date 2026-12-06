@@ -293,23 +293,29 @@
         img.removeAttribute('srcset');
       }
     }
-    // Also replace letter-only Google profile circles (accounts with no photo)
-    const controls = document.querySelectorAll('a[aria-label*="Google Account" i],button[aria-label*="Google Account" i],a[aria-label*="Tài khoản Google" i],button[aria-label*="Tài khoản Google" i],button[aria-label*="@"],a[aria-label*="@"],[data-pakflow-top-profile="true"]');
+    // Also replace letter-only Google profile circles (accounts with no photo — BOTH top bar AND inside opened Google Account dialog!)
+    const controls = document.querySelectorAll('a[aria-label*="Google Account" i],button[aria-label*="Google Account" i],a[aria-label*="Tài khoản Google" i],button[aria-label*="Tài khoản Google" i],button[aria-label*="@"],a[aria-label*="@"],[data-pakflow-top-profile="true"],[role="dialog"],.cdk-overlay-pane');
     for (const ctrl of controls) {
       if (ctrl.closest && ctrl.closest('#pakflow-my-projects-root,#pakflow-home-ultra-root')) continue;
-      if (ctrl.querySelector('img[data-pakflow-avatar="true"]')) continue;
-      const circles = [ctrl, ...ctrl.querySelectorAll('div,span')];
+      const isDialogRoot = Boolean(ctrl.matches && ctrl.matches('[role="dialog"],.cdk-overlay-pane'));
+      if (isDialogRoot) {
+        const dTxt = ctrl.textContent || '';
+        if (!/@|PakFlow|Google Flow credits|Visible watermarking|Manage your Google Account/i.test(dTxt)) continue;
+      } else if (ctrl.querySelector('img[data-pakflow-avatar="true"]')) {
+        continue;
+      }
+      const circles = isDialogRoot ? Array.from(ctrl.querySelectorAll('div,span')) : [ctrl, ...ctrl.querySelectorAll('div,span')];
       for (const el of circles) {
+        if (el.getAttribute('data-pakflow-avatar-host') === 'true') break;
+        if (el.closest && el.closest('button[aria-label*="close" i],button[mat-dialog-close]')) continue;
         const txt = normalizeText(el.textContent);
-        if (!txt || txt.length > 2) continue;
+        if (!txt || txt.length > 2 || !/^[A-Za-z0-9]{1,2}$/.test(txt)) continue;
         const r = el.getBoundingClientRect ? el.getBoundingClientRect() : null;
-        if (!r || r.width < 22 || r.width > 64 || r.height < 22 || r.height > 64 || Math.abs(r.width - r.height) > 8) continue;
+        if (!r || r.width < 22 || r.width > 96 || r.height < 22 || r.height > 96 || Math.abs(r.width - r.height) > 10) continue;
         const cs = window.getComputedStyle(el);
         const rad = parseFloat(cs.borderTopLeftRadius || '0') || 0;
         if (rad >= r.width * 0.35 || cs.borderRadius.includes('50%') || cs.borderRadius.includes('999')) {
-          if (el.getAttribute('data-pakflow-avatar-host') !== 'true') {
-            el.setAttribute('data-pakflow-avatar-host', 'true');
-          }
+          el.setAttribute('data-pakflow-avatar-host', 'true');
           break;
         }
       }
@@ -412,8 +418,12 @@
         }
         if (dialogRelevant) break;
       } else if (m.type === 'attributes') {
-        dialogRelevant = true;
-        break;
+        const tgt = m.target;
+        const attrVal = tgt && tgt.getAttribute ? String(tgt.getAttribute(m.attributeName || '') || '') : '';
+        if (attrVal.includes('@') || /Google Account|Tài khoản Google/i.test(attrVal) || (tgt && tgt.closest && tgt.closest('[role="dialog"],.cdk-overlay-pane'))) {
+          dialogRelevant = true;
+          break;
+        }
       }
     }
     // Synchronous pre-paint mask for account popovers/dialogs so original Google info NEVER flashes even for 1ms!

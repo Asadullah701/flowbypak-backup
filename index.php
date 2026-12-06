@@ -604,10 +604,15 @@ if ($method === 'GET' && in_array($reqPath, ['/api/slots/version', '/api/cookies
     $downloadVerOut = $cachedSnap['latestExtVersion'] ?? $enforcedMinExt;
     $reqProto = trim(Http::header('x-pakflow-proto'));
     $reqUa = Http::header('user-agent');
-    $isNewProtoOrDesktop = ($reqProto === '3') || (stripos($reqUa, 'PakFlowDesktop/') !== false);
-    // When "Kill Old Extensions" is ON, immediately push the new release version floor to legacy extensions
-    // (which lack X-PakFlow-Proto: 3) so they wipe cached cookies & show the Update Required overlay within 1 tick!
-    if (!empty($cachedSnap['enforceNewExtProto']) && !$isNewProtoOrDesktop) {
+    $isNativeApp = (stripos($reqUa, 'PakFlowDesktop/') !== false) || (stripos($reqUa, 'Pakflow-Android/') !== false);
+    $isNewProtoOrDesktop = ($reqProto === '3') || $isNativeApp;
+    // Master Full Extension Cutoff: force minExtVersion=99.0 on /api/slots/version for ALL non-native clients
+    // so even legacy v1.x / v2.0 extensions (which don't understand disableAllExtensions) immediately wipe cookies & lock Flow!
+    if (is_array($policyMeta) && !empty($policyMeta['disableAllExtensions']) && !$isNativeApp) {
+        $enforcedMinExt = '99.0';
+    } elseif (!empty($cachedSnap['enforceNewExtProto']) && !$isNewProtoOrDesktop) {
+        // When "Kill Old Extensions" is ON, immediately push the new release version floor to legacy extensions
+        // (which lack X-PakFlow-Proto: 3) so they wipe cached cookies & show the Update Required overlay within 1 tick!
         $bannerTargetVer = is_array($policyMeta) ? ltrim(trim((string)($policyMeta['softUpdateBannerVersion'] ?? '')), 'vV') : '';
         $killVer = $downloadVerOut ?: ($bannerTargetVer ?: '2.0');
         if ($bannerTargetVer !== '' && version_compare($bannerTargetVer, $killVer, '>')) {

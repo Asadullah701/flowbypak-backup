@@ -910,11 +910,11 @@ public const ADMIN_PASSWORD = 'admin@123';
                 $prevClientType = is_array($existing) ? (string)($existing['client_type'] ?? '') : '';
                 $prevDeskVer = is_array($existing) ? (string)($existing['desktop_version'] ?? '') : '';
 
-                $finalExtVer = $extVer !== '' ? $extVer : $prevExtVer;
-                $finalClientType = ($clientType === 'desktop' || $clientType === 'extension')
+                $finalExtVer = $extVer !== '' ? $extVer : ($clientType === 'web' && self::isAllExtensionsDisabled() ? '' : $prevExtVer);
+                $finalClientType = ($clientType === 'desktop' || $clientType === 'android' || $clientType === 'extension')
                     ? $clientType
-                    : ($prevClientType !== '' ? $prevClientType : $clientType);
-                $finalDeskVer = $desktopVer !== '' ? $desktopVer : ($finalClientType === 'desktop' ? $prevDeskVer : '');
+                    : (($clientType === 'web' && self::isAllExtensionsDisabled()) ? 'web' : ($prevClientType !== '' ? $prevClientType : $clientType));
+                $finalDeskVer = $desktopVer !== '' ? $desktopVer : (($finalClientType === 'desktop' || $finalClientType === 'android') ? $prevDeskVer : '');
                 $finalDevId = $deviceId !== '' ? $deviceId : (is_array($existing) ? (string)($existing['device_id'] ?? '') : '');
                 $finalExtOriginId = $extOriginId !== '' ? $extOriginId : (is_array($existing) ? (string)($existing['ext_origin_id'] ?? '') : '');
                 $finalDevicePlatform = $devicePlatform !== '' ? $devicePlatform : (is_array($existing) ? (string)($existing['device_platform'] ?? '') : '');
@@ -1742,8 +1742,23 @@ public const ADMIN_PASSWORD = 'admin@123';
         }
         $rawCr = $cfg['credits'] ?? ($demoPlan['credits'] ?? ($settings['resellerPlanCredits']['demo'] ?? 2000));
         $credits = is_numeric($rawCr) ? max(50, min(1000000, (int)$rawCr)) : 2000;
+        $rawSlots = [];
+        if (isset($cfg['assignedSlots']) && is_array($cfg['assignedSlots'])) {
+            foreach ($cfg['assignedSlots'] as $rs) {
+                $n = (int)$rs;
+                if ($n >= 1 && $n <= Db::MAX_SLOT_NUMBER) {
+                    $rawSlots[] = $n;
+                }
+            }
+            $rawSlots = array_values(array_unique($rawSlots));
+            sort($rawSlots);
+        }
         $rawSlot = $cfg['assignedSlot'] ?? 0;
-        $assignedSlot = (is_numeric($rawSlot) && (int)$rawSlot >= 1 && (int)$rawSlot <= Db::MAX_SLOT_NUMBER) ? (int)$rawSlot : 0;
+        $legacySlot = (is_numeric($rawSlot) && (int)$rawSlot >= 1 && (int)$rawSlot <= Db::MAX_SLOT_NUMBER) ? (int)$rawSlot : 0;
+        if (empty($rawSlots) && $legacySlot >= 1) {
+            $rawSlots = [$legacySlot];
+        }
+        $assignedSlot = !empty($rawSlots) ? $rawSlots[0] : 0;
 
         return [
             'enabled' => $enabled,
@@ -1753,6 +1768,8 @@ public const ADMIN_PASSWORD = 'admin@123';
             'durationLabel' => $label,
             'credits' => $credits,
             'assignedSlot' => $assignedSlot,
+            'assignedSlots' => $rawSlots,
+            'includeResellerDemos' => !empty($cfg['includeResellerDemos']),
             'onePerIp' => !array_key_exists('onePerIp', $cfg) || !empty($cfg['onePerIp']),
             'onePerDevice' => !array_key_exists('onePerDevice', $cfg) || !empty($cfg['onePerDevice']),
         ];
@@ -1773,14 +1790,35 @@ public const ADMIN_PASSWORD = 'admin@123';
         return empty($user['resellerId']);
     }
 
-    public static function getSiteTrialAssignedSlot(?array $user, ?array $settings = null): int
+    public static function getSiteTrialAssignedSlots(?array $user, ?array $settings = null): array
     {
-        if (!self::isSiteTrialUser($user)) {
-            return 0;
+        if (!is_array($user) || !self::isDemoUser($user)) {
+            return [];
         }
         $dc = self::getDemoConfig($settings);
-        $slot = (int)($dc['assignedSlot'] ?? 0);
-        return ($slot >= 1 && $slot <= Db::MAX_SLOT_NUMBER) ? $slot : 0;
+        if (!self::isSiteTrialUser($user) && empty($dc['includeResellerDemos'])) {
+            return [];
+        }
+        $slots = is_array($dc['assignedSlots'] ?? null) ? $dc['assignedSlots'] : [];
+        if (empty($slots) && !empty($dc['assignedSlot'])) {
+            $slots = [(int)$dc['assignedSlot']];
+        }
+        return array_values(array_unique(array_filter(array_map('intval', $slots), static fn(int $n): bool => $n >= 1 && $n <= Db::MAX_SLOT_NUMBER)));
+    }
+
+    public static function getSiteTrialAssignedSlot(?array $user, ?array $settings = null): int
+    {
+        $allowed = self::getSiteTrialAssignedSlots($user, $settings);
+        if (empty($allowed)) {
+            return 0;
+        }
+        if (count($allowed) === 1) {
+            return $allowed[0];
+        }
+        // Equally divide Demo/Trial users deterministically across all selected Demo Slots
+        $key = ((string)($user['id'] ?? '')) . ':' . strtolower(trim((string)($user['email'] ?? '')));
+        $idx = ((int)sprintf('%u', crc32($key))) % count($allowed);
+        return $allowed[$idx];
     }
 
     public static function isUserPlanExpired(array $user): bool
@@ -2851,6 +2889,7 @@ public const ADMIN_PASSWORD = 'admin@123';
         }
         $period = $enabled ? ($bucket + ($epoch * 100000)) : $epoch;
 
+        $forcedTrialSlots = self::getSiteTrialAssignedSlots($user, $settings);
         $forcedTrialSlot = self::getSiteTrialAssignedSlot($user, $settings);
         if ($forcedTrialSlot >= 1 && $forcedTrialSlot <= Db::MAX_SLOT_NUMBER) {
             return [
@@ -2859,15 +2898,15 @@ public const ADMIN_PASSWORD = 'admin@123';
                 'shuffleEnabled' => false,
                 'shuffleIntervalMinutes' => $intervalMin,
                 'shuffleEpoch' => $epoch,
-                'shufflePeriod' => 'trial-' . $forcedTrialSlot,
+                'shufflePeriod' => 'trial-' . implode('-', $forcedTrialSlots),
                 'shuffleAnchorTs' => $now,
                 'serverTime' => $now,
                 'nextShuffleTs' => $nextShuffleTs,
                 'remainingSeconds' => 0,
                 'nextShuffleAt' => null,
                 'lastShuffledAt' => $cfg['lastShuffledAt'] ?? null,
-                'poolSlots' => [$forcedTrialSlot],
-                'activePoolCount' => 1,
+                'poolSlots' => $forcedTrialSlots,
+                'activePoolCount' => count($forcedTrialSlots),
                 'lockedToTrialSlot' => true,
             ];
         }

@@ -491,10 +491,11 @@ final class CookieSlotRoutes
             $scopedSlots = array_values(array_filter($scopedSlots, static fn($s): bool => (int)($s['slotNumber'] ?? 0) <= 10));
         }
 
-        // Lock Site Free Trial users to ONLY their assigned Cookie Slot (zero extension changes needed)
+        // Lock Demo / Site Trial users to ONLY their assigned Cookie Slot(s) (supports single OR multiple slots!)
+        $forcedTrialSlots = !$isNanoMode ? Helpers::getSiteTrialAssignedSlots($access['user'] ?? null) : [];
         $forcedTrialSlot = !$isNanoMode ? Helpers::getSiteTrialAssignedSlot($access['user'] ?? null) : 0;
-        if ($forcedTrialSlot >= 1 && $forcedTrialSlot <= Db::MAX_SLOT_NUMBER) {
-            $scopedSlots = array_values(array_filter($scopedSlots, fn($s) => (int)$s['slotNumber'] === $forcedTrialSlot));
+        if (!empty($forcedTrialSlots)) {
+            $scopedSlots = array_values(array_filter($scopedSlots, fn($s) => in_array((int)$s['slotNumber'], $forcedTrialSlots, true)));
         }
 
         $settings = Db::readSettings();
@@ -855,11 +856,14 @@ final class CookieSlotRoutes
 
         $activeSlot = null;
         $assignedIndex = 0;
+        $forcedTrialSlots = !$isNanoMode ? Helpers::getSiteTrialAssignedSlots($access['user'] ?? null) : [];
         $forcedTrialSlot = !$isNanoMode ? Helpers::getSiteTrialAssignedSlot($access['user'] ?? null) : 0;
-        if ($forcedTrialSlot >= 1 && $forcedTrialSlot <= Db::MAX_SLOT_NUMBER) {
-            $requestedNum = $forcedTrialSlot;
+        if (!empty($forcedTrialSlots)) {
+            if ($requestedNum === null || !in_array((int)$requestedNum, $forcedTrialSlots, true)) {
+                $requestedNum = $forcedTrialSlot;
+            }
             $forceRotate = false;
-            $activeSlots = array_values(array_filter($poolSlots, fn($s) => (int)$s['slotNumber'] === $forcedTrialSlot));
+            $activeSlots = array_values(array_filter($poolSlots, fn($s) => in_array((int)$s['slotNumber'], $forcedTrialSlots, true) && !empty($s['cookies'])));
         }
         if (!$forceRotate && $requestedNum !== null) {
             foreach ($poolSlots as $s) {
@@ -1017,8 +1021,9 @@ final class CookieSlotRoutes
         $num = str_starts_with($id, 'slot_') ? (int)substr($id, 5) : (ctype_digit($id) ? (int)$id : 0);
         $initialTarget = ($num >= 1 && $num <= Db::MAX_SLOT_NUMBER) ? Db::readSlotByNumber($num) : null;
         if ($initialTarget && !Db::isNanoSlot($initialTarget)) {
+            $forcedTrialSlots = Helpers::getSiteTrialAssignedSlots($access['user'] ?? null);
             $forcedTrialSlot = Helpers::getSiteTrialAssignedSlot($access['user'] ?? null);
-            if ($forcedTrialSlot >= 1 && $forcedTrialSlot <= Db::MAX_SLOT_NUMBER) {
+            if (!empty($forcedTrialSlots) && !in_array($num, $forcedTrialSlots, true) && $forcedTrialSlot >= 1) {
                 $num = $forcedTrialSlot;
                 $initialTarget = Db::readSlotByNumber($num);
             }

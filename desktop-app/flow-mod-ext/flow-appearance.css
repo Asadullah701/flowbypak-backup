@@ -45,14 +45,14 @@ html[data-pakflow-flow-home="true"] body>*:not(#pakflow-my-projects-root):not(#p
 
 html[data-pakflow-flow-home="true"] body>.cdk-overlay-container,
 html[data-pakflow-flow-home="true"] body>[data-radix-popper-content-wrapper],
-html[data-pakflow-flow-home="true"] body [role="dialog"]:not(#pakflow-home-ultra-popover) {
+html[data-pakflow-flow-home="true"] body [role="dialog"]:not(#pakflow-home-ultra-popover):not(#pakflow-fp-drawer) {
   visibility: visible !important;
   z-index: 2147483645 !important;
 }
 
 html[data-pakflow-flow-home="true"] body>.cdk-overlay-container *,
 html[data-pakflow-flow-home="true"] body>[data-radix-popper-content-wrapper] *,
-html[data-pakflow-flow-home="true"] body [role="dialog"]:not(#pakflow-home-ultra-popover) * {
+html[data-pakflow-flow-home="true"] body [role="dialog"]:not(#pakflow-home-ultra-popover):not(#pakflow-fp-drawer) * {
   visibility: visible !important;
 }
 
@@ -66,8 +66,8 @@ html[data-pakflow-flow-home="true"] body>.cdk-overlay-container a,
 html[data-pakflow-flow-home="true"] body>.cdk-overlay-container button,
 html[data-pakflow-flow-home="true"] body>[data-radix-popper-content-wrapper] a,
 html[data-pakflow-flow-home="true"] body>[data-radix-popper-content-wrapper] button,
-html[data-pakflow-flow-home="true"] body [role="dialog"]:not(#pakflow-home-ultra-popover) a,
-html[data-pakflow-flow-home="true"] body [role="dialog"]:not(#pakflow-home-ultra-popover) button {
+html[data-pakflow-flow-home="true"] body [role="dialog"]:not(#pakflow-home-ultra-popover):not(#pakflow-fp-drawer) a,
+html[data-pakflow-flow-home="true"] body [role="dialog"]:not(#pakflow-home-ultra-popover):not(#pakflow-fp-drawer) button {
   pointer-events: none !important;
   cursor: default !important;
 }

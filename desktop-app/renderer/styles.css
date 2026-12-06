@@ -527,15 +527,22 @@ html, body {
 /* TOAST */
 .toast {
   position: fixed;
-  right: 16px;
-  bottom: 16px;
-  z-index: 100;
-  padding: 10px 14px;
+  top: 8px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 200;
+  padding: 8px 16px;
   border-radius: 10px;
   font-size: 12.5px;
   font-weight: 700;
   background: #17172a;
-  border: 1px solid rgba(139,92,246,0.5);
+  border: 1px solid rgba(139,92,246,0.55);
+  box-shadow: 0 8px 24px rgba(0,0,0,0.65);
+  white-space: nowrap;
+  max-width: 90vw;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
   color: #fff;
   box-shadow: 0 12px 30px rgba(0,0,0,0.5);
 }

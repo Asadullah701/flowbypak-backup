@@ -26,13 +26,18 @@ function renderState(st) {
   renderVerBadge(st.updateState, st.appVersion);
 
   if (!st.authenticated) {
+    lastAutoPopupUpdateKey = '';
     $('topBar').classList.add('hidden');
     $('flowLoadingPane').classList.add('hidden');
     $('loginView').classList.remove('hidden');
+    if ($('updateModal') && !$('updateModal').classList.contains('hidden')) {
+      closeUpdateModal();
+    }
     if ($('zoomResetBtn') && Number.isFinite(Number(st.zoomFactor))) {
-    $('zoomResetBtn').textContent = Math.round(Number(st.zoomFactor) * 100) + '%';
-  }
-  renderUpdatePill(st.updateState);
+      $('zoomResetBtn').textContent = Math.round(Number(st.zoomFactor) * 100) + '%';
+    }
+    // Keep Login screen clean — never trigger update download or popup while on login page
+    renderVerBadge({ status: 'idle' }, st.appVersion);
     return;
   }
 
@@ -59,6 +64,9 @@ function renderState(st) {
         return `<option value="${s.slotNumber}"${selected}${disabled}>Server ${s.slotNumber}${statusTag}</option>`;
       })
       .join('');
+  } else if (sel && !sel.options.length) {
+    const curSlot = Number(st.activeSlot || 1);
+    sel.innerHTML = `<option value="${curSlot}" selected>Server ${curSlot}</option>`;
   }
 
   // Hide Mod UI badge completely for normal users; show ONLY in debug (--pakflow-dev) mode
@@ -200,30 +208,21 @@ function renderVerBadge(upd, appVer) {
   }
 
   if (loginTag) {
-    if ((st.status === 'available' || st.status === 'downloaded') && updVer) {
-      loginTag.textContent = `v${curVer} · ✨ v${updVer} Launched!`;
-      loginTag.style.color = '#fbbf24';
-      loginTag.style.fontWeight = '800';
-      loginTag.style.cursor = 'pointer';
-      loginTag.onclick = () => openUpdateModal();
-    } else if (st.status === 'downloading' && updVer) {
-      loginTag.textContent = `v${curVer} · Updating v${updVer} (${st.percent || 0}%)`;
-      loginTag.style.color = '#a78bfa';
-      loginTag.style.fontWeight = '700';
-      loginTag.style.cursor = 'pointer';
-      loginTag.onclick = () => openUpdateModal();
-    } else {
-      loginTag.textContent = 'v' + curVer;
-      loginTag.style.color = '';
-      loginTag.style.fontWeight = '';
-      loginTag.style.cursor = '';
-      loginTag.onclick = null;
-    }
+    // Keep Login screen clean — update popups & auto-download only run after user logs in
+    loginTag.textContent = 'v' + curVer;
+    loginTag.style.color = '';
+    loginTag.style.fontWeight = '';
+    loginTag.style.cursor = '';
+    loginTag.onclick = null;
   }
 }
 
 function renderUpdatePill(upd) {
   const btn = $('updateReadyBtn');
+  if (!appState?.authenticated) {
+    renderVerBadge({ status: 'idle' }, appState?.appVersion);
+    return;
+  }
   renderVerBadge(upd, appState?.appVersion);
   if (!upd) return;
   if (btn) {
@@ -232,10 +231,11 @@ function renderUpdatePill(upd) {
   }
   renderUpdateModalContent(upd);
 
-  // Auto-open update popup once when a new version becomes available or downloaded
-  if ((upd.status === 'available' || upd.status === 'downloaded') && upd.version) {
-    const popupKey = `${upd.status}:${upd.version}`;
-    if (popupKey !== lastAutoPopupUpdateKey && appState?.authenticated) {
+  // Auto-open update popup automatically once user enters Studio whenever a new update is found, downloading, or ready!
+  if ((upd.status === 'available' || upd.status === 'downloading' || upd.status === 'downloaded') && upd.version) {
+    const stageKey = upd.status === 'downloaded' ? 'downloaded' : 'notify';
+    const popupKey = `${stageKey}:${upd.version}`;
+    if (popupKey !== lastAutoPopupUpdateKey) {
       lastAutoPopupUpdateKey = popupKey;
       openUpdateModal();
     }
@@ -303,16 +303,36 @@ $('loginForm').addEventListener('submit', async (e) => {
 });
 
 // ── Top Bar Actions ──
-$('modeFlowBtn').addEventListener('click', async () => {
-  const res = await api.switchSlot(null, 'google_flow');
-  if (!res.ok) showToast(res.error || 'Failed to switch mode', 'error');
-  else if (res.state) renderState(res.state);
-});
-$('modeNanoBtn').addEventListener('click', async () => {
-  const res = await api.switchSlot(null, 'nano_banana');
-  if (!res.ok) showToast(res.error || 'Failed to switch to Nano Banana', 'error');
-  else if (res.state) renderState(res.state);
-});
+let modeSwitchInFlight = false;
+async function handleModeSwitch(targetMode) {
+  if (modeSwitchInFlight) return;
+  modeSwitchInFlight = true;
+  const flowBtn = $('modeFlowBtn');
+  const nanoBtn = $('modeNanoBtn');
+  // Instant visual highlight (<1ms) so topbar feels snappy immediately
+  flowBtn.classList.toggle('active', targetMode !== 'nano_banana');
+  nanoBtn.classList.toggle('active', targetMode === 'nano_banana');
+  flowBtn.disabled = true;
+  nanoBtn.disabled = true;
+  try {
+    const res = await api.switchSlot(null, targetMode);
+    if (!res.ok) {
+      if (appState) renderState(appState);
+      showToast(res.error || 'Could not switch mode. Please try again.', 'error');
+    } else if (res.state) {
+      renderState(res.state);
+    }
+  } catch (_) {
+    if (appState) renderState(appState);
+    showToast('Could not switch mode. Please try again.', 'error');
+  } finally {
+    modeSwitchInFlight = false;
+    flowBtn.disabled = false;
+    nanoBtn.disabled = false;
+  }
+}
+$('modeFlowBtn').addEventListener('click', () => handleModeSwitch('google_flow'));
+$('modeNanoBtn').addEventListener('click', () => handleModeSwitch('nano_banana'));
 $('slotSelect').addEventListener('change', async () => {
   const num = Number($('slotSelect').value);
   if (!num) return;
@@ -511,7 +531,7 @@ api.onUpdateState((upd) => {
 api.onToast((t) => showToast(t.text || '', t.type || 'info'));
 api.onFlowStatus((st) => {
   if (st.message) $('flowLoadingTitle').textContent = st.message;
-  if (st.error) showToast('Flow load error: ' + st.error, 'error');
+  if (st.error) showToast(st.error, 'error');
   if (st.modUi && $('modUiPill')) {
     const p = $('modUiPill');
     if (!appState?.isDev) {

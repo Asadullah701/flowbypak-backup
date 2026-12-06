@@ -133,17 +133,18 @@
     void chrome.runtime?.lastError;
     if (!state) return;
     let changed = false;
+    let coreChanged = false;
     const rawSlot = (typeof state.lastInjectedSlot === 'string' && state.lastInjectedSlot.trim() && state.lastInjectedSlot !== 'active')
       ? state.lastInjectedSlot
       : state.activeSlot;
     const slot = typeof rawSlot === 'string' && rawSlot.trim() && rawSlot !== 'active'
       ? normalizeSlot(rawSlot)
       : 'slot_' + ((Number.isInteger(state.sessionLoopIndex) && state.sessionLoopIndex >= 0 ? state.sessionLoopIndex : 0) + 1);
-    if (slot !== currentSlot) { currentSlot = slot; changed = true; }
+    if (slot !== currentSlot) { currentSlot = slot; changed = true; coreChanged = true; }
     const nextEmail = String(state.userEmail || state.user?.email || state.pakflow_user?.email || state.pf_projects_owner_email || '').trim().toLowerCase();
-    if (nextEmail !== currentOwnerEmail) { currentOwnerEmail = nextEmail; changed = true; }
+    if (nextEmail !== currentOwnerEmail) { currentOwnerEmail = nextEmail; changed = true; coreChanged = true; }
     const nextAccHash = String(state.pf_active_account_hash || '').trim();
-    if (nextAccHash !== currentAccountHash) { currentAccountHash = nextAccHash; changed = true; }
+    if (nextAccHash !== currentAccountHash) { currentAccountHash = nextAccHash; changed = true; coreChanged = true; }
     if (state.pf_slot_account_hashes && typeof state.pf_slot_account_hashes === 'object') {
       const nextMapJson = JSON.stringify(state.pf_slot_account_hashes);
       if (nextMapJson !== JSON.stringify(slotAccountHashes)) {
@@ -152,15 +153,21 @@
       }
     }
     const nextLogged = !(state.isLoggedIn === false || state.isLoggedIn === 'false' || state.flowSessionDetached === true);
-    if (nextLogged !== isUserLoggedIn) { isUserLoggedIn = nextLogged; changed = true; }
+    if (nextLogged !== isUserLoggedIn) { isUserLoggedIn = nextLogged; changed = true; coreChanged = true; }
     cachedAllStoredProjects = extractAllStoredProjects(state);
     lastSessionTabMeta = {
       activeSlot: normalizeSlot(currentSlot || 'slot_1'),
-      tabs: computeSessionBadges(normalizeSlot(currentSlot || 'slot_1'), lastSessionTabMeta.activeSlot === normalizeSlot(currentSlot || 'slot_1') ? undefined : 0),
+      tabs: computeSessionBadges(normalizeSlot(currentSlot || 'slot_1'), lastSessionTabMeta.activeSlot === normalizeSlot(currentSlot || 'slot_1') ? lastSessionTabMeta.activeCount : 0),
       activeCount: lastSessionTabMeta.activeCount || 0
     };
     renderSessionTabs();
-    if (changed) { refreshProjects?.(); schedule(); }
+    if (coreChanged) {
+      clearTimeout(updateServer._rt);
+      updateServer._rt = setTimeout(() => { try { refreshProjects?.(); } catch {} }, 120);
+      schedule();
+    } else if (changed) {
+      schedule();
+    }
   }
   const serverStorageKeys = ['activeSlot', 'lastInjectedSlot', 'pf_active_account_hash', 'pf_slot_account_hashes', 'sessionLoopIndex', 'userEmail', 'user', 'pakflow_user', 'pf_projects_owner_email', 'isLoggedIn', 'flowSessionDetached', 'myProjectsUnified', 'myProjectsByIp'];
   try {
@@ -367,6 +374,7 @@
       info.addEventListener('click', triggerVerifiedOpen, true);
       if (!open.dataset.pfSwitchBound) {
         open.dataset.pfSwitchBound = '1';
+        open.onclick = null;
         open.addEventListener('click', triggerVerifiedOpen, true);
       }
       rename.className = 'pakflow-project-rename'; rename.setAttribute('aria-label', 'Rename ' + title.textContent);

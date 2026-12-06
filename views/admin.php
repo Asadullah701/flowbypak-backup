@@ -832,6 +832,40 @@ tinue<!DOCTYPE html>
               </div>
             </div>
 
+            <div style="margin:12px 0;padding:12px 14px;border-radius:11px;border:1px solid rgba(148,163,184,0.16);background:rgba(15,23,42,0.45);">
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:10px;">
+                <strong style="font-size:12.5px;color:#e2e8f0;">⚖️ Smart Equal Server Distribution (Filter Users &amp; Choose Servers)</strong>
+                <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                  <button id="eqSelectAllActiveBtn" type="button" class="btn btn-ghost btn-xs">Select All Active</button>
+                  <button id="eqClearSlotsBtn" type="button" class="btn btn-ghost btn-xs">Clear</button>
+                </div>
+              </div>
+              <div class="grid-2" style="gap:10px;margin-bottom:10px;">
+                <div class="field" style="margin-bottom:0;">
+                  <label for="equalUserFilter">Which Users to Assign</label>
+                  <select id="equalUserFilter" class="select">
+                    <option value="live_now">Live / Online Right Now (Last 10m)</option>
+                    <option value="active_plan" selected>Active Plan Users (Paid &amp; Active)</option>
+                    <option value="active_24h">Active Today (Last 24h)</option>
+                    <option value="all">All Registered Users (Overall)</option>
+                  </select>
+                </div>
+                <div class="field" style="margin-bottom:0;">
+                  <label for="equalPlanFilter">Plan Filter</label>
+                  <select id="equalPlanFilter" class="select">
+                    <option value="paid" selected>Paid Plans Only (Excl. Demo)</option>
+                    <option value="all">All Plans (Incl. Demo)</option>
+                    <option value="pro">PRO Plan Only</option>
+                    <option value="max">MAX Plan Only</option>
+                    <option value="ultra">ULTRA Plan Only</option>
+                    <option value="demo">DEMO Plan Only</option>
+                  </select>
+                </div>
+              </div>
+              <div style="font-size:11.5px;color:var(--text-muted);margin-bottom:6px;">Choose servers to divide selected users equally across (empty/standby servers are disabled):</div>
+              <div id="equalSlotPickerGrid" style="display:flex;gap:6px;flex-wrap:wrap;"></div>
+            </div>
+
             <div id="equalDistSummaryBox" class="hidden" style="margin:12px 0;padding:11px 14px;border-radius:11px;border:1px solid rgba(16,185,129,0.38);background:linear-gradient(135deg,rgba(16,185,129,0.11),rgba(99,102,241,0.08));">
               <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:6px;">
                 <strong id="equalDistTitle" style="font-size:12.5px;color:#6ee7b7;">⚖️ Equal Default Server Split Active</strong>
@@ -1761,20 +1795,21 @@ tinue<!DOCTYPE html>
               </div>
             </div>
             <div class="field" style="margin-bottom:12px;">
-              <label for="demoAssignedSlot">Dedicated Cookie Session Slot (Site Trial Users ONLY)</label>
-              <select id="demoAssignedSlot" class="select">
-                <option value="0">Auto / Normal Server Pool (No Lock)</option>
-                <option value="1">Lock Site Trial Users to Slot 1 ONLY</option>
-                <option value="2">Lock Site Trial Users to Slot 2 ONLY</option>
-                <option value="3">Lock Site Trial Users to Slot 3 ONLY</option>
-                <option value="4">Lock Site Trial Users to Slot 4 ONLY</option>
-                <option value="5">Lock Site Trial Users to Slot 5 ONLY</option>
-                <option value="6">Lock Site Trial Users to Slot 6 ONLY</option>
-                <option value="7">Lock Site Trial Users to Slot 7 ONLY</option>
-                <option value="8">Lock Site Trial Users to Slot 8 ONLY</option>
-                <option value="9">Lock Site Trial Users to Slot 9 ONLY</option>
-                <option value="10">Lock Site Trial Users to Slot 10 ONLY</option>
-              </select>
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:6px;">
+                <label style="margin-bottom:0;">Dedicated Cookie Session Slots (Demo / Site Trial Users)</label>
+                <div style="display:flex;gap:6px;">
+                  <button id="demoClearSlotsBtn" type="button" class="btn btn-ghost btn-xs">No Lock (Auto)</button>
+                </div>
+              </div>
+              <div style="font-size:11.5px;color:var(--text-muted);margin-bottom:8px;">Select 1 or multiple slots (e.g. Slot 8, 9, 10). Demo users will be locked ONLY to selected slots and divided equally across them. Leave all unchecked for Auto/Normal pool.</div>
+              <div id="demoAssignedSlotsPicker" style="display:flex;gap:6px;flex-wrap:wrap;"></div>
+              <div class="toggle-row" style="margin-top:10px;margin-bottom:0;">
+                <div>
+                  <strong>Also Lock Reseller Demo Users to Selected Slots</strong>
+                  <span>When ON, both Site Free Trials AND Reseller Demos stay locked to the selected demo slot(s).</span>
+                </div>
+                <input id="demoIncludeResellerToggle" type="checkbox" class="switch" />
+              </div>
             </div>
             <div class="grid-2" style="margin-top:4px;">
               <div class="toggle-row" style="margin-bottom:0;">
@@ -3786,15 +3821,55 @@ tinue<!DOCTYPE html>
         }).join('');
         defSel.value = flowSlots.some((s) => String(s.slotNumber) === String(curVal)) ? String(curVal) : String(flowSlots[0].slotNumber);
       }
-      const demoSel = $('demoAssignedSlot');
-      if (demoSel && Array.isArray(flowSlots) && flowSlots.length) {
-        const curDemo = demoSel.value || String((state.settings && state.settings.demoConfig && state.settings.demoConfig.assignedSlot) || 0);
-        demoSel.innerHTML = '<option value="0">Auto / Normal Server Pool (No Lock)</option>' + flowSlots.map((s) => {
+      const eqPicker = $('equalSlotPickerGrid');
+      if (eqPicker && Array.isArray(flowSlots) && flowSlots.length) {
+        const prevChecked = new Set(Array.from(document.querySelectorAll('input[name="equalSlotCb"]:checked')).map((el) => Number(el.value)));
+        const savedPool = (state.controls && state.controls.serverShuffle && Array.isArray(state.controls.serverShuffle.poolSlots))
+          ? new Set(state.controls.serverShuffle.poolSlots.map(Number))
+          : new Set();
+        const usePrev = prevChecked.size > 0;
+        eqPicker.innerHTML = flowSlots.map((s) => {
           const n = Number(s.slotNumber);
-          return '<option value="' + n + '">Lock Site Trial Users to Slot ' + n + ' ONLY</option>';
+          const cnt = Number(s.cookieCount || 0);
+          const active = String(s.status || '').toUpperCase() === 'ACTIVE' && cnt > 0;
+          const isChecked = active && (usePrev ? prevChecked.has(n) : (savedPool.size ? savedPool.has(n) : true));
+          const style = active
+            ? 'display:inline-flex;align-items:center;gap:6px;padding:6px 10px;border-radius:8px;border:1px solid rgba(16,185,129,0.38);background:rgba(16,185,129,0.09);font-size:12px;font-weight:600;color:#e2e8f0;cursor:pointer;'
+            : 'display:inline-flex;align-items:center;gap:6px;padding:6px 10px;border-radius:8px;border:1px solid rgba(148,163,184,0.16);background:rgba(15,23,42,0.4);font-size:12px;color:#64748b;opacity:0.6;cursor:not-allowed;';
+          return '<label style="' + style + '">' +
+            '<input type="checkbox" name="equalSlotCb" value="' + n + '"' + (isChecked ? ' checked' : '') + (active ? '' : ' disabled') + ' />' +
+            '<span>S' + n + (active ? (' · Active (' + cnt + ')') : ' · Empty') + '</span>' +
+          '</label>';
         }).join('');
-        demoSel.value = (curDemo === '0' || flowSlots.some((s) => String(s.slotNumber) === String(curDemo))) ? String(curDemo) : '0';
       }
+      renderDemoSlotsPicker(flowSlots);
+    }
+
+    function renderDemoSlotsPicker(flowSlotsInput) {
+      const picker = $('demoAssignedSlotsPicker');
+      if (!picker) return;
+      const flowSlots = Array.isArray(flowSlotsInput) && flowSlotsInput.length
+        ? flowSlotsInput
+        : (Array.isArray(state.slots) ? state.slots.filter((s) => !isNanoSlotObj(s)).sort((a, b) => Number(a.slotNumber || 0) - Number(b.slotNumber || 0)) : []);
+      if (!flowSlots.length) return;
+      const dc = (state.settings && state.settings.demoConfig) || {};
+      const selected = new Set(
+        Array.isArray(dc.assignedSlots) && dc.assignedSlots.length
+          ? dc.assignedSlots.map(Number)
+          : (Number(dc.assignedSlot || 0) > 0 ? [Number(dc.assignedSlot)] : [])
+      );
+      picker.innerHTML = flowSlots.map((s) => {
+        const n = Number(s.slotNumber);
+        const cnt = Number(s.cookieCount || 0);
+        const active = String(s.status || '').toUpperCase() === 'ACTIVE' && cnt > 0;
+        const checked = selected.has(n);
+        const borderCol = checked ? 'rgba(99,102,241,0.7)' : (active ? 'rgba(148,163,184,0.28)' : 'rgba(148,163,184,0.14)');
+        const bgCol = checked ? 'rgba(99,102,241,0.18)' : 'rgba(15,23,42,0.5)';
+        return '<label style="display:inline-flex;align-items:center;gap:6px;padding:6px 10px;border-radius:8px;border:1px solid ' + borderCol + ';background:' + bgCol + ';font-size:12px;font-weight:600;color:' + (active ? '#e2e8f0' : '#94a3b8') + ';cursor:pointer;">' +
+          '<input type="checkbox" name="demoAssignedSlotCb" value="' + n + '"' + (checked ? ' checked' : '') + ' />' +
+          '<span>Slot ' + n + (active ? ' · Active' : ' · Empty') + '</span>' +
+        '</label>';
+      }).join('');
     }
 
     function renderSessions() {
@@ -4017,20 +4092,44 @@ tinue<!DOCTYPE html>
       finally { btn.disabled = false; }
     });
 
+    if ($('eqSelectAllActiveBtn')) {
+      $('eqSelectAllActiveBtn').addEventListener('click', () => {
+        document.querySelectorAll('input[name="equalSlotCb"]:not(:disabled)').forEach((cb) => { cb.checked = true; });
+      });
+    }
+    if ($('eqClearSlotsBtn')) {
+      $('eqClearSlotsBtn').addEventListener('click', () => {
+        document.querySelectorAll('input[name="equalSlotCb"]').forEach((cb) => { cb.checked = false; });
+      });
+    }
+    if ($('demoClearSlotsBtn')) {
+      $('demoClearSlotsBtn').addEventListener('click', () => {
+        document.querySelectorAll('input[name="demoAssignedSlotCb"]').forEach((cb) => { cb.checked = false; });
+      });
+    }
+
     if ($('assignEqualBtn')) {
       $('assignEqualBtn').addEventListener('click', async () => {
         const btn = $('assignEqualBtn');
-        const checked = Array.from(document.querySelectorAll('input[name="sessionPoolCb"]:checked')).map((i) => Number(i.value));
+        const picked = Array.from(document.querySelectorAll('input[name="equalSlotCb"]:checked')).map((i) => Number(i.value));
+        const fallbackPool = Array.from(document.querySelectorAll('input[name="sessionPoolCb"]:checked')).map((i) => Number(i.value));
+        const poolSlots = picked.length ? picked : fallbackPool;
+        if (!poolSlots.length) {
+          showToast('Please select at least 1 active server to divide users across.', true);
+          return;
+        }
+        const userFilter = ($('equalUserFilter') && $('equalUserFilter').value) || 'active_plan';
+        const planFilter = ($('equalPlanFilter') && $('equalPlanFilter').value) || 'paid';
         btn.disabled = true;
         const origHtml = btn.innerHTML;
         btn.textContent = 'Assigning Equally...';
         try {
           const res = await api('/api/admin/controls/assign-servers-equally', {
             method: 'POST',
-            body: JSON.stringify(checked.length ? { poolSlots: checked } : {}),
+            body: JSON.stringify({ poolSlots, userFilter, planFilter }),
           });
           if (res.serverShuffle) syncCountdown(res.serverShuffle);
-          showToast(res.message || 'Servers assigned equally to all users!');
+          showToast(res.message || 'Servers assigned equally!');
           await loadControlsOnly();
         } catch (err) { showToast(err.message || 'Failed to assign servers equally', true); }
         finally {
@@ -4076,9 +4175,12 @@ tinue<!DOCTYPE html>
           defSel.innerHTML = flowSlots.map((s) =>
             '<option value="' + Number(s.slotNumber) + '">Session ' + Number(s.slotNumber) + (s.name ? (' · ' + esc(s.name)) : '') + '</option>'
           ).join('');
+          syncDynamicSlotDropdowns(flowSlots);
         }
       }
       if (defSel) defSel.value = String(sh.defaultSlot || 1);
+      if ($('equalUserFilter') && sh.equalFilter) $('equalUserFilter').value = sh.equalFilter;
+      if ($('equalPlanFilter') && sh.equalPlanFilter) $('equalPlanFilter').value = sh.equalPlanFilter;
       syncCountdown(sh);
 
       // Render Equal Default Server Distribution Breakdown
@@ -4090,7 +4192,8 @@ tinue<!DOCTYPE html>
         if (sh.equalMode && !sh.enabled && summary.length) {
           const totalU = summary.reduce((acc, item) => acc + Number(item.count || 0), 0);
           const avg = summary.length ? (totalU / summary.length).toFixed(1).replace(/\.0$/, '') : '0';
-          eqTitle.textContent = '⚖️ Equal Default Split Active · ' + totalU + ' users across ' + summary.length + ' active servers (~' + avg + '/server)' +
+          const fltTag = sh.equalFilterLabel ? (' (' + sh.equalFilterLabel + ')') : '';
+          eqTitle.textContent = '⚖️ Equal Split Active' + fltTag + ' · ' + totalU + ' users across ' + summary.length + ' selected servers (~' + avg + '/server)' +
             (sh.equalAssignedAt ? (' · Updated ' + new Date(sh.equalAssignedAt).toLocaleString()) : '');
           eqChips.innerHTML = summary.map((item) =>
             '<span class="badge badge-emerald" style="font-family:var(--font-mono);font-size:11px;">#' + Number(item.slotNumber) + ' (' + esc(item.name || ('Server ' + item.slotNumber)) + '): ' + Number(item.count || 0) + ' users</span>'
@@ -4167,7 +4270,9 @@ tinue<!DOCTYPE html>
           disableAllExtensionsMessage: msg,
         }),
       });
-      showToast(isEnabled ? 'ALL Chrome Extensions CUT OFF immediately! (Desktop & Mobile stay online)' : 'Chrome Extensions re-enabled!', isEnabled ? false : false);
+      if ($('secDisableAllExtToggle')) $('secDisableAllExtToggle').checked = Boolean(isEnabled);
+      if ($('extCutoffAllToggle')) $('extCutoffAllToggle').checked = Boolean(isEnabled);
+      showToast(isEnabled ? 'ALL Chrome Extensions CUT OFF immediately! (Desktop & Mobile stay online)' : 'Chrome Extensions re-enabled!', false);
       await loadControlsOnly();
       return res;
     }
@@ -5586,13 +5691,18 @@ tinue<!DOCTYPE html>
           ? Math.max(1, Math.min(365, Math.round(Number.isFinite(rawVal) ? rawVal : 1)))
           : Math.max(0.5, Math.min(720, Math.round((Number.isFinite(rawVal) ? rawVal : 2) * 10) / 10));
         const credits = Math.max(50, parseInt($('demoCreditsVal')?.value || '2000', 10) || 2000);
-        const assignedSlot = Math.max(0, Math.min(250, parseInt($('demoAssignedSlot')?.value || '0', 10) || 0));
+        const assignedSlots = Array.from(document.querySelectorAll('input[name="demoAssignedSlotCb"]:checked'))
+          .map((cb) => Number(cb.value))
+          .filter((n) => Number.isFinite(n) && n >= 1 && n <= 250);
+        const assignedSlot = assignedSlots.length ? assignedSlots[0] : 0;
         const demoConfig = {
           enabled: Boolean($('demoEnabledToggle')?.checked),
           durationValue: val,
           durationUnit: unit,
           credits,
           assignedSlot,
+          assignedSlots,
+          includeResellerDemos: Boolean($('demoIncludeResellerToggle')?.checked),
           onePerIp: Boolean($('demoOnePerIp')?.checked),
           onePerDevice: Boolean($('demoOnePerDevice')?.checked),
         };
@@ -5606,7 +5716,8 @@ tinue<!DOCTYPE html>
           syncDemoStatusBadge();
           renderPlansEditor(state.settings || { demoConfig });
           renderUsers();
-          showToast('Site Trial settings saved (' + (demoConfig.enabled ? 'ON' : 'OFF') + ' · ' + val + ' ' + unit + (assignedSlot ? ' · Slot ' + assignedSlot : '') + ')');
+          const slotsTxt = assignedSlots.length ? (' · Slots ' + assignedSlots.map((n) => '#' + n).join(', ')) : ' · Auto Pool';
+          showToast('Demo/Trial settings saved (' + (demoConfig.enabled ? 'ON' : 'OFF') + ' · ' + val + ' ' + unit + slotsTxt + ')');
         } catch (err) { showToast(err.message, true); }
         finally { btn.disabled = false; }
       });
@@ -5620,7 +5731,8 @@ tinue<!DOCTYPE html>
       if ($('demoDurationVal')) $('demoDurationVal').value = dc.durationValue ?? 2;
       if ($('demoDurationUnit')) $('demoDurationUnit').value = dc.durationUnit === 'days' ? 'days' : 'hours';
       if ($('demoCreditsVal')) $('demoCreditsVal').value = dc.credits ?? (plans.demo && plans.demo.credits) ?? 2000;
-      if ($('demoAssignedSlot')) $('demoAssignedSlot').value = String(dc.assignedSlot ?? 0);
+      if ($('demoIncludeResellerToggle')) $('demoIncludeResellerToggle').checked = Boolean(dc.includeResellerDemos);
+      renderDemoSlotsPicker();
       if ($('demoOnePerIp')) $('demoOnePerIp').checked = dc.onePerIp !== false;
       if ($('demoOnePerDevice')) $('demoOnePerDevice').checked = dc.onePerDevice !== false;
       syncDemoStatusBadge();

@@ -294,6 +294,8 @@ final class AdminRoutes
                     'durationUnit' => $dc['durationUnit'],
                     'credits' => $dc['credits'],
                     'assignedSlot' => $dc['assignedSlot'],
+                    'assignedSlots' => $dc['assignedSlots'],
+                    'includeResellerDemos' => $dc['includeResellerDemos'],
                     'onePerIp' => $dc['onePerIp'],
                     'onePerDevice' => $dc['onePerDevice'],
                 ];
@@ -2062,10 +2064,14 @@ final class AdminRoutes
         }
         sort($activeNums);
 
-        $requestedPool = (isset($body['poolSlots']) && is_array($body['poolSlots']))
+        $hasExplicitRequest = isset($body['poolSlots']) && is_array($body['poolSlots']) && !empty($body['poolSlots']);
+        $requestedPool = $hasExplicitRequest
             ? array_values(array_unique(array_filter(array_map('intval', $body['poolSlots']), static fn(int $n): bool => $n >= 1 && $n <= Db::MAX_SLOT_NUMBER)))
             : (is_array($cur['poolSlots'] ?? null) ? array_values(array_unique(array_filter(array_map('intval', $cur['poolSlots']), static fn(int $n): bool => $n >= 1 && $n <= Db::MAX_SLOT_NUMBER))) : []);
         $pool = !empty($requestedPool) ? array_values(array_intersect($requestedPool, $activeNums)) : $activeNums;
+        if ($hasExplicitRequest && empty($pool)) {
+            Http::json(['success' => false, 'message' => 'None of the selected servers are ACTIVE with cookies. Please select at least 1 active server.'], 400);
+        }
         if (empty($pool)) {
             $pool = $activeNums;
         }
@@ -2073,11 +2079,37 @@ final class AdminRoutes
             Http::json(['success' => false, 'message' => 'No ACTIVE Google Flow servers with cookies found. Activate at least 1 server first.'], 400);
         }
 
-        // Fetch all users and distribute strictly round-robin so every server gets an exact equal share (diff <= 1)
+        // User scope & plan filters (Live Online Now / Active Plan / Active 24h / All Users)
+        $userFilter = strtolower(trim((string)($body['userFilter'] ?? 'all')));
+        if (!in_array($userFilter, ['live_now', 'active_plan', 'active_24h', 'all'], true)) {
+            $userFilter = 'all';
+        }
+        $planFilter = strtolower(trim((string)($body['planFilter'] ?? 'all')));
+        if (!in_array($planFilter, ['all', 'paid', 'pro', 'max', 'ultra', 'demo'], true)) {
+            $planFilter = 'all';
+        }
+        $mergeExisting = array_key_exists('mergeExisting', $body)
+            ? !empty($body['mergeExisting'])
+            : ($userFilter !== 'all' || $planFilter !== 'all');
+
+        $liveUserIdSet = null;
+        if ($userFilter === 'live_now' || $userFilter === 'active_24h') {
+            $windowSec = $userFilter === 'live_now' ? 600 : 86400; // 10 min for Live Online, 24h for Active Today
+            $actRows = Helpers::readLiveActivityRows(time() - $windowSec);
+            $liveUserIdSet = [];
+            foreach ($actRows as $r) {
+                $rid = (int)($r['user_id'] ?? 0);
+                if ($rid > 0) {
+                    $liveUserIdSet[(string)$rid] = true;
+                }
+            }
+        }
+
+        // Fetch eligible users and distribute strictly round-robin across selected servers (diff <= 1)
         $users = Db::readUsers();
         usort($users, static fn(array $a, array $b): int => (int)($a['id'] ?? 0) <=> (int)($b['id'] ?? 0));
         $poolCount = count($pool);
-        $assignments = [];
+        $assignments = ($mergeExisting && is_array($cur['equalAssignments'] ?? null)) ? $cur['equalAssignments'] : [];
         $countsBySlot = array_fill_keys($pool, 0);
         $idx = 0;
         foreach ($users as $u) {
@@ -2088,10 +2120,34 @@ final class AdminRoutes
             if ($uid === '') {
                 continue;
             }
+            if ($liveUserIdSet !== null && !isset($liveUserIdSet[$uid])) {
+                continue;
+            }
+            $stLower = strtolower(trim((string)($u['status'] ?? '')));
+            if ($userFilter === 'active_plan') {
+                if (in_array($stLower, ['suspended', 'expired', 'pending', 'rejected'], true) || Helpers::isUserPlanExpired($u)) {
+                    continue;
+                }
+            }
+            $uPlan = strtolower(trim((string)($u['plan'] ?? '')));
+            $isDemo = Helpers::isDemoUser($u);
+            if ($planFilter === 'paid' && $isDemo) {
+                continue;
+            }
+            if ($planFilter === 'demo' && !$isDemo) {
+                continue;
+            }
+            if (in_array($planFilter, ['pro', 'max', 'ultra'], true) && $uPlan !== $planFilter) {
+                continue;
+            }
             $assignedSlot = $pool[$idx % $poolCount];
             $assignments[$uid] = $assignedSlot;
             $countsBySlot[$assignedSlot] = ($countsBySlot[$assignedSlot] ?? 0) + 1;
             $idx++;
+        }
+
+        if ($idx === 0) {
+            Http::json(['success' => false, 'message' => 'No matching users found for the selected filter. Try broadening the user/plan filter.'], 400);
         }
 
         $summary = [];
@@ -2103,12 +2159,26 @@ final class AdminRoutes
             ];
         }
 
+        $filterLabels = [
+            'live_now' => 'Live Online Now',
+            'active_plan' => 'Active Plan Users',
+            'active_24h' => 'Active Today (24h)',
+            'all' => 'All Users',
+        ];
+        $filterLabel = $filterLabels[$userFilter] ?? 'All Users';
+        if ($planFilter !== 'all') {
+            $filterLabel .= ' · ' . strtoupper($planFilter);
+        }
+
         $now = time();
         $nowIso = Db::isoNow();
         $cur['enabled'] = false; // Static equal default (no automatic timer kicks unless Admin turns Timer ON)
         $cur['equalMode'] = true;
         $cur['equalAssignments'] = $assignments;
         $cur['equalSummary'] = $summary;
+        $cur['equalFilter'] = $userFilter;
+        $cur['equalPlanFilter'] = $planFilter;
+        $cur['equalFilterLabel'] = $filterLabel;
         $cur['equalAssignedAt'] = $nowIso;
         $cur['poolSlots'] = $pool;
         $cur['defaultSlot'] = $pool[0];
@@ -2121,9 +2191,10 @@ final class AdminRoutes
         $perAvg = $poolCount > 0 ? round($idx / $poolCount, 1) : 0;
         Http::json([
             'success' => true,
-            'message' => "Assigned {$idx} users equally across {$poolCount} active servers (~{$perAvg} users/server)!",
+            'message' => "Assigned {$idx} ({$filterLabel}) users equally across {$poolCount} selected servers (~{$perAvg}/server)!",
             'totalUsers' => $idx,
             'serverCount' => $poolCount,
+            'filterLabel' => $filterLabel,
             'perServer' => $summary,
             'serverShuffle' => array_merge($cur, ['equalAssignments' => []]),
         ]);

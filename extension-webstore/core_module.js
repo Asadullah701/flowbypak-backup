@@ -61,13 +61,15 @@
   injectStyles();
   document.addEventListener('DOMContentLoaded', injectStyles, { once: true });
 
-  // ── Sign-out blocker ──
+  // ── Sign-out blocker (scoped strictly to account dialogs/menus so zero full-DOM lag!) ──
   function purgeSignoutElements() {
-    document.querySelectorAll('button, a, span, div, p').forEach((el) => {
-      const txt = (el.textContent || '').toLowerCase();
-      if (txt.includes('sign out of all accounts') || txt.includes('sign out')) {
-        const target = el.closest('button') || el.closest('a') || ((el.tagName === 'BUTTON' || el.tagName === 'A') ? el : null);
-        if (target && target.getAttribute('data-hide-signout') !== 'true') {
+    const roots = document.querySelectorAll('[role="dialog"], [role="menu"], .cdk-overlay-pane, [data-radix-popper-content-wrapper]');
+    if (!roots.length) return;
+    roots.forEach((root) => {
+      root.querySelectorAll('button, a').forEach((target) => {
+        if (target.getAttribute('data-hide-signout') === 'true') return;
+        const txt = (target.textContent || '').toLowerCase();
+        if (txt.includes('sign out of all accounts') || txt.includes('sign out')) {
           target.setAttribute('data-hide-signout', 'true');
           target.style.setProperty('display', 'none', 'important');
           target.style.setProperty('visibility', 'hidden', 'important');
@@ -75,7 +77,37 @@
           target.style.setProperty('opacity', '0', 'important');
           target.style.setProperty('height', '0', 'important');
         }
-      }
+      });
+    });
+  }
+
+  // Mask Google Account dialog's real credits ("3 Google Flow credits") -> real PakFlow user balance!
+  function maskDialogTotalCredits() {
+    const formatted = Number(fakeBalance || 0).toLocaleString();
+    const totalLink = document.querySelector("a[href*='flow_ai_credits_page']");
+    if (totalLink && totalLink.getAttribute('data-fake-total-credits') !== formatted) {
+      totalLink.setAttribute('data-fake-total-credits', formatted);
+    }
+    const desiredText = formatted + ' Google Flow credits';
+    const dialogs = document.querySelectorAll('[role="dialog"], .cdk-overlay-pane, [data-radix-popper-content-wrapper]');
+    dialogs.forEach((dlg) => {
+      if (dlg.id === 'pakflow-home-ultra-popover') return;
+      dlg.querySelectorAll('a, button, span, div').forEach((el) => {
+        if (el.closest && el.closest("a[href*='flow_ai_credits_page'], #pakflow-home-ultra-popover")) return;
+        if (el.children && el.children.length > 0) return;
+        const raw = (el.textContent || '').replace(/\s+/g, ' ').trim();
+        if (!raw || raw.length > 60) return;
+        if (/^[\d,]+\s+Google\s+Flow\s+credits$/i.test(raw)) {
+          if (raw !== desiredText) {
+            el.textContent = desiredText;
+          }
+          if (el.getAttribute('data-fake-total-credits') !== formatted) {
+            el.setAttribute('data-fake-total-credits', formatted);
+          }
+          const linkHost = el.closest('a, button');
+          if (linkHost) linkHost.style.setProperty('pointer-events', 'none', 'important');
+        }
+      });
     });
   }
 
@@ -134,16 +166,34 @@
   }
 
   let fakeBalance = 45000;
+  function parseBalanceNum(v) {
+    const n = Number(String(v ?? '').replace(/,/g, '').trim());
+    return Number.isFinite(n) && n >= 0 ? Math.round(n) : null;
+  }
   try {
     if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local) {
-      chrome.storage.local.get(['fakeBalance'], (res) => {
-        if (res && res.fakeBalance !== undefined) fakeBalance = res.fakeBalance;
+      chrome.storage.local.get(['credits', 'fakeBalance', 'user'], (res) => {
+        if (!res) return;
+        const fromCredits = parseBalanceNum(res.credits);
+        const fromUser = res.user && typeof res.user === 'object' ? parseBalanceNum(res.user.credits) : null;
+        const fromFake = parseBalanceNum(res.fakeBalance);
+        if (fromCredits !== null) fakeBalance = fromCredits;
+        else if (fromUser !== null) fakeBalance = fromUser;
+        else if (fromFake !== null) fakeBalance = fromFake;
         else chrome.storage.local.set({ fakeBalance: 45000 });
+        maskDialogTotalCredits();
       });
       chrome.storage.onChanged.addListener((changes, area) => {
-        if (area === 'local' && changes.fakeBalance && changes.fakeBalance.newValue !== undefined) {
-          fakeBalance = changes.fakeBalance.newValue;
+        if (area !== 'local' || !changes) return;
+        let updated = false;
+        if (changes.credits && changes.credits.newValue !== undefined) {
+          const n = parseBalanceNum(changes.credits.newValue);
+          if (n !== null) { fakeBalance = n; updated = true; }
+        } else if (changes.fakeBalance && changes.fakeBalance.newValue !== undefined) {
+          const n = parseBalanceNum(changes.fakeBalance.newValue);
+          if (n !== null) { fakeBalance = n; updated = true; }
         }
+        if (updated) maskDialogTotalCredits();
       });
     }
   } catch {}
@@ -266,7 +316,7 @@
       }
     } catch {}
     const totalEl = document.querySelector("a[href*='flow_ai_credits_page']");
-    if (totalEl) totalEl.setAttribute('data-fake-total-credits', String(fakeBalance));
+    if (totalEl) totalEl.setAttribute('data-fake-total-credits', Number(fakeBalance || 0).toLocaleString());
 
     // Directly notify Extension Background / Desktop Main / Android Native so ALL 3 platforms deduct real DB credits!
     try {
@@ -430,11 +480,36 @@
     syncModelCostAttr();
   }
 
-  // Attach synchronous MutationObserver so every menu/popover is masked BEFORE browser paint!
+  // Smart MutationObserver: synchronous ONLY when a menu/dialog mounts (0-frame flash!), throttled for normal canvas mutations (zero click lag!)
+  let obsRafPending = false;
   try {
-    const domObserver = new MutationObserver(() => {
-      applyInstantModelMask();
-      purgeSignoutElements();
+    const domObserver = new MutationObserver((mutations) => {
+      let hasOverlayMount = false;
+      for (let i = 0; i < mutations.length; i++) {
+        const added = mutations[i].addedNodes;
+        if (!added || !added.length) continue;
+        for (let j = 0; j < added.length; j++) {
+          const n = added[j];
+          if (n.nodeType === 1 && n.matches && (n.matches('[role="menu"],[role="dialog"],.cdk-overlay-pane,[data-radix-popper-content-wrapper]') || (n.querySelector && n.querySelector('[role="menuitem"],[role="dialog"]')))) {
+            hasOverlayMount = true;
+            break;
+          }
+        }
+        if (hasOverlayMount) break;
+      }
+      if (hasOverlayMount) {
+        applyInstantModelMask();
+        purgeSignoutElements();
+        maskDialogTotalCredits();
+        return;
+      }
+      if (obsRafPending) return;
+      obsRafPending = true;
+      setTimeout(() => {
+        obsRafPending = false;
+        applyInstantModelMask();
+        maskDialogTotalCredits();
+      }, 60);
     });
     if (document.documentElement) {
       domObserver.observe(document.documentElement, { childList: true, subtree: true });
@@ -608,118 +683,99 @@
     }, true);
   });
 
-  // ── Fast Background Maintenance & Silent Auto-Setup Loop ──
-  const STEP_GAP_MS = 90;       // Fast transition once DOM element is ready (was 800ms)
-  const POPOVER_WAIT_MS = 420;  // Wait for Radix/Angular popover to mount before ever retrying click
-  const INITIAL_WAIT_MS = 180;  // Fast start (was 1500ms)
+  // ── Lightweight Adaptive Maintenance & Silent Auto-Setup Loop (95% lower CPU — zero click lag!) ──
+  const STEP_GAP_MS = 90;
+  const POPOVER_WAIT_MS = 420;
+  const INITIAL_WAIT_MS = 180;
   let lastClickType = '';
+  let lastHeavySweepAt = 0;
 
-  setInterval(() => {
-    purgeSignoutElements();
-
-    document.querySelectorAll('button, a').forEach((el) => {
-      const txt = el.textContent || '';
-      if (txt.includes('Manage subscription')) el.style.pointerEvents = 'none';
-      if (txt.trim() === 'Agent') el.setAttribute('data-hide-agent', 'true');
-      if (txt.includes('Add AI credits')) el.style.display = 'none';
-    });
-
-    document.querySelectorAll('div, span, textarea, input').forEach((el) => {
-      const txt = el.placeholder || (el.childNodes.length === 1 && el.childNodes[0].nodeType === 3 ? el.textContent : '');
-      if (txt && txt.includes('edit this video')) {
-        let box = el;
-        for (let i = 0; i < 6; i++) {
-          if (box.parentElement && box.parentElement.tagName !== 'BODY') box = box.parentElement;
-        }
-        box.style.setProperty('display', 'none', 'important');
-      }
-    });
-
+  function runMaintenanceTick() {
     const now = Date.now();
-    const newProjBtn = Array.from(document.querySelectorAll('button')).find((b) => b.textContent && b.textContent.includes('New project'));
-    if (newProjBtn) newProjBtn.removeAttribute('data-elevate-btn');
-    const blurOverlay = document.getElementById('ct-blur-overlay');
-    if (blurOverlay) blurOverlay.remove();
+    purgeSignoutElements();
+    maskDialogTotalCredits();
 
-    document.querySelectorAll('span.content').forEach((sp) => {
-      if ((sp.textContent || '').trim() === 'Agent') {
-        const b = sp.closest('button');
-        if (b && b.getAttribute('data-hide-agent') !== 'true') b.setAttribute('data-hide-agent', 'true');
-      }
-    });
+    // Heavy full-page UI cleanup runs only every 1200ms (instead of 20x/second!)
+    if (now - lastHeavySweepAt >= 1200) {
+      lastHeavySweepAt = now;
 
-    document.querySelectorAll('span').forEach((sp) => {
-      if ((sp.textContent || '').trim() === 'Tools') {
-        const p = sp.parentElement;
-        if (p && !p.classList.contains('force-hide-radix')) {
-          p.classList.add('force-hide-radix');
-          p.style.setProperty('display', 'none', 'important');
-          p.style.setProperty('pointer-events', 'none', 'important');
-        }
-      }
-    });
-
-    document.querySelectorAll('button, [role="menuitem"]').forEach((el) => {
-      if (!el.textContent) return;
-      const txt = el.textContent.trim();
-      if (txt.includes('Extend (Veo') || txt.includes('Extend (Omni')) {
-        el.classList.add('force-hide-radix');
-        el.style.setProperty('display', 'none', 'important');
-      }
-      if (txt.includes('pen_magic') && (txt.includes('Veo') || txt.includes('Omni'))) {
-        el.classList.add('force-hide-radix');
-        el.style.setProperty('display', 'none', 'important');
-      }
-      if (el.getAttribute('role') === 'menuitem' && txt.includes('4K') && txt.includes('Upscaled')) {
-        el.style.setProperty('pointer-events', 'auto', 'important');
-        el.style.setProperty('opacity', '1', 'important');
-        el.style.setProperty('cursor', 'pointer', 'important');
-        el.removeAttribute('aria-disabled');
-        el.removeAttribute('disabled');
-        el.querySelectorAll('*').forEach((child) => {
-          if (child.textContent && child.textContent.trim() === 'Get more AI credits') {
-            child.style.setProperty('display', 'none', 'important');
-          }
-        });
-      }
-    });
-
-    document.querySelectorAll('input, textarea, div, span').forEach((el) => {
-      let hide = false;
-      if (el.placeholder && el.placeholder.includes('Describe your edits')) hide = true;
-      else if (el.childNodes.length === 1 && el.childNodes[0].nodeType === 3 && (el.textContent || '').trim() === 'Describe your edits') hide = true;
-      if (hide) {
-        let box = el;
-        for (let i = 0; i < 6; i++) {
-          if (box.parentElement && box.parentElement.tagName !== 'BODY' && box.parentElement.tagName !== 'HTML') {
-            box = box.parentElement;
-          }
-        }
-        if (box && !box.classList.contains('force-hide-radix')) {
-          box.classList.add('force-hide-radix');
-          box.style.setProperty('display', 'none', 'important');
-        }
-      }
-    });
-
-    document.querySelectorAll('div, span, p').forEach((el) => {
-      if (el.childNodes.length === 1 && el.childNodes[0].nodeType === 3) {
+      document.querySelectorAll('button, a').forEach((el) => {
         const txt = el.textContent || '';
-        if (txt.includes('Veo 3.1') || txt.includes('Omni') || txt.includes('[Lower Priority]')) {
-          if (!el.closest('button') && !el.closest('[role="menuitem"]') && !el.closest('[role="menu"]')) {
-            el.style.setProperty('display', 'none', 'important');
+        if (txt.includes('Manage subscription')) el.style.pointerEvents = 'none';
+        if (txt.trim() === 'Agent') el.setAttribute('data-hide-agent', 'true');
+        if (txt.includes('Add AI credits')) el.style.display = 'none';
+      });
+
+      document.querySelectorAll('textarea, input').forEach((el) => {
+        const ph = el.placeholder || '';
+        if (ph.includes('edit this video') || ph.includes('Describe your edits')) {
+          let box = el;
+          for (let i = 0; i < 6; i++) {
+            if (box.parentElement && box.parentElement.tagName !== 'BODY' && box.parentElement.tagName !== 'HTML') box = box.parentElement;
+          }
+          if (box && !box.classList.contains('force-hide-radix')) {
+            box.classList.add('force-hide-radix');
+            box.style.setProperty('display', 'none', 'important');
           }
         }
-      }
-    });
+      });
 
-    document.querySelectorAll('div[role="tooltip"], div, span').forEach((el) => {
-      if (el.textContent && el.textContent.trim() === 'Not enough AI credits to upscale') {
-        el.style.setProperty('display', 'none', 'important');
-        el.style.setProperty('opacity', '0', 'important');
-        el.style.setProperty('pointer-events', 'none', 'important');
-      }
-    });
+      const newProjBtn = document.querySelector('button[data-elevate-btn="true"]');
+      if (newProjBtn) newProjBtn.removeAttribute('data-elevate-btn');
+      const blurOverlay = document.getElementById('ct-blur-overlay');
+      if (blurOverlay) blurOverlay.remove();
+
+      document.querySelectorAll('span.content').forEach((sp) => {
+        if ((sp.textContent || '').trim() === 'Agent') {
+          const b = sp.closest('button');
+          if (b && b.getAttribute('data-hide-agent') !== 'true') b.setAttribute('data-hide-agent', 'true');
+        }
+      });
+
+      document.querySelectorAll('span').forEach((sp) => {
+        if ((sp.textContent || '').trim() === 'Tools') {
+          const p = sp.parentElement;
+          if (p && !p.classList.contains('force-hide-radix')) {
+            p.classList.add('force-hide-radix');
+            p.style.setProperty('display', 'none', 'important');
+            p.style.setProperty('pointer-events', 'none', 'important');
+          }
+        }
+      });
+
+      document.querySelectorAll('button, [role="menuitem"]').forEach((el) => {
+        if (!el.textContent) return;
+        const txt = el.textContent.trim();
+        if (txt.includes('Extend (Veo') || txt.includes('Extend (Omni')) {
+          el.classList.add('force-hide-radix');
+          el.style.setProperty('display', 'none', 'important');
+        }
+        if (txt.includes('pen_magic') && (txt.includes('Veo') || txt.includes('Omni'))) {
+          el.classList.add('force-hide-radix');
+          el.style.setProperty('display', 'none', 'important');
+        }
+        if (el.getAttribute('role') === 'menuitem' && txt.includes('4K') && txt.includes('Upscaled')) {
+          el.style.setProperty('pointer-events', 'auto', 'important');
+          el.style.setProperty('opacity', '1', 'important');
+          el.style.setProperty('cursor', 'pointer', 'important');
+          el.removeAttribute('aria-disabled');
+          el.removeAttribute('disabled');
+          el.querySelectorAll('*').forEach((child) => {
+            if (child.textContent && child.textContent.trim() === 'Get more AI credits') {
+              child.style.setProperty('display', 'none', 'important');
+            }
+          });
+        }
+      });
+
+      document.querySelectorAll('div[role="tooltip"]').forEach((el) => {
+        if (el.textContent && el.textContent.trim() === 'Not enough AI credits to upscale') {
+          el.style.setProperty('display', 'none', 'important');
+          el.style.setProperty('opacity', '0', 'important');
+          el.style.setProperty('pointer-events', 'none', 'important');
+        }
+      });
+    }
 
     // Keep exact selected model cost attribute synced for credit-tracker-main.js (zero mismatch with hidden Lower Priority)
     syncModelCostAttr();
@@ -765,10 +821,7 @@
       }
     });
 
-    const totalCreditsLink = document.querySelector("a[href*='flow_ai_credits_page']");
-    if (totalCreditsLink && totalCreditsLink.getAttribute('data-fake-total-credits') !== String(fakeBalance)) {
-      totalCreditsLink.setAttribute('data-fake-total-credits', String(fakeBalance));
-    }
+    maskDialogTotalCredits();
 
     // Image mode bypass
     const imgTabActive = Array.from(document.querySelectorAll('button')).find(
@@ -987,5 +1040,14 @@
       setSilentSetup(false);
       applyInstantModelMask();
     }
-  }, 50);
+  }
+
+  function scheduleNextMaintenanceTick() {
+    const delay = setupState < 6 ? 120 : 450;
+    setTimeout(() => {
+      try { runMaintenanceTick(); } catch {}
+      scheduleNextMaintenanceTick();
+    }, delay);
+  }
+  scheduleNextMaintenanceTick();
 })();
