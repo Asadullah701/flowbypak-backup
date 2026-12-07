@@ -758,12 +758,15 @@ final class Db
         ]);
     }
 
-    public static function countUsersByResellerMysql(int $resellerId): int
+    public static function countUsersByResellerMysql(int $resellerId, bool $excludeDemo = false): int
     {
         if (!Database::isEnabled() || $resellerId <= 0) {
             return 0;
         }
-        $stmt = Database::pdo()->prepare('SELECT COUNT(*) FROM users WHERE reseller_id = ?');
+        $sql = $excludeDemo
+            ? "SELECT COUNT(*) FROM users WHERE reseller_id = ? AND LOWER(COALESCE(plan, '')) != 'demo' AND (extra_json IS NULL OR extra_json NOT LIKE '%\"isDemo\":true%')"
+            : 'SELECT COUNT(*) FROM users WHERE reseller_id = ?';
+        $stmt = Database::pdo()->prepare($sql);
         $stmt->execute([$resellerId]);
         return (int)$stmt->fetchColumn();
     }

@@ -2814,7 +2814,12 @@
         </div>
       </div>
       <div class="modal-body">
-        <div id="rUsersStatsRow" style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px;"></div>
+        <div id="rUsersStatsRow" style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px;"></div>
+        <div id="rUsersSegmentTabs" class="subtabs" style="margin-bottom:12px;">
+          <button type="button" class="subtab-btn active" data-ru-tab="subscribed">Subscribed Users (<span id="rUsersSubCnt">0</span>)</button>
+          <button type="button" class="subtab-btn" data-ru-tab="demo">Demo Users (<span id="rUsersDemoCnt">0</span>)</button>
+          <button type="button" class="subtab-btn" data-ru-tab="all">All (<span id="rUsersAllCnt">0</span>)</button>
+        </div>
         <div class="toolbar" style="margin-bottom:12px;">
           <div class="search-box">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
@@ -4924,7 +4929,7 @@
     }
 
     // ── Resellers, Analytics, Receipts & Config ──
-    let activeResellerUsersState = { resellerId: 0, reseller: null, billing: null, users: [] };
+    let activeResellerUsersState = { resellerId: 0, reseller: null, billing: null, users: [], tab: 'subscribed' };
 
     function renderResellers() {
       const all = state.resellers || [];
@@ -4970,6 +4975,7 @@
         const charges = Number(r.totalCharges || 0);
         const paidDisp = formatPKRCard(paid);
         const uCount = Number(r.usersCreated || 0);
+        const demoCount = Number(r.demoUsersCount || 0);
         const quota = Number(r.allowedUsers || 50);
         const st = String(r.status || 'active').toLowerCase();
         const dueColor = due > 0 ? (r.isOverdue ? '#f87171' : '#fbbf24') : '#34d399';
@@ -4994,15 +5000,19 @@
         const multiCountBtn = multiDevUsers > 0
           ? '<button type="button" class="btn btn-amber btn-xs" style="padding:2px 6px;font-size:10px;" data-r-act="multi-users" data-id="' + r.id + '" title="Filter multi-device users of this reseller">' + multiDevUsers + ' Multi-Dev (+' + extraDevs + ')</button>'
           : '';
+        const demoCountBtn = demoCount > 0
+          ? '<button type="button" class="btn btn-amber btn-xs" style="padding:2px 7px;font-size:10.5px;" data-r-act="demo-users" data-id="' + r.id + '" title="View demo trial users of this reseller (excluded from subscribed quota)">Demo (' + demoCount + ')</button>'
+          : '';
         return (
           '<tr>' +
             '<td><div class="user-cell-name">' + esc(r.name || 'Reseller') + '</div><div class="user-cell-email">' + esc(r.email) + '</div></td>' +
             '<td>' + wa + '</td>' +
             '<td>' +
               '<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">' +
-                '<button type="button" class="btn btn-ghost btn-xs" data-r-act="users" data-id="' + r.id + '" title="View all users of this reseller">' +
+                '<button type="button" class="btn btn-ghost btn-xs" data-r-act="users" data-id="' + r.id + '" title="View subscribed users of this reseller (excludes Demo)">' +
                   'Users (' + uCount + '/' + quota + ')' +
                 '</button>' +
+                demoCountBtn +
                 multiPermBadge +
               '</div>' +
               '<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:4px;font-size:11px;color:var(--text-muted);font-family:var(--font-mono);">' +
@@ -5236,51 +5246,83 @@
       $('resellerDuesModal').classList.remove('hidden');
     }
 
+    function isResellerRowDemo(u) {
+      return Boolean(u && (u.isDemo || String(u.plan || '').toLowerCase() === 'demo'));
+    }
+
     function renderResellerUsersModalTable() {
-      const rows = activeResellerUsersState.users || [];
+      const allRows = activeResellerUsersState.users || [];
+      const activeTab = activeResellerUsersState.tab || 'subscribed';
+      document.querySelectorAll('#rUsersSegmentTabs .subtab-btn').forEach((b) => {
+        b.classList.toggle('active', b.dataset.ruTab === activeTab);
+      });
+      const tabRows = allRows.filter((u) => {
+        const isD = isResellerRowDemo(u);
+        if (activeTab === 'subscribed') return !isD;
+        if (activeTab === 'demo') return isD;
+        return true;
+      });
       const q = ($('rUsersSearchInput')?.value || '').trim().toLowerCase();
       const pf = $('rUsersPayFilter')?.value || 'all';
-      const filtered = rows.filter((u) => {
+      const filtered = tabRows.filter((u) => {
         if (q) {
           const hay = ((u.name || '') + ' ' + (u.email || '') + ' ' + (u.username || '')).toLowerCase();
           if (!hay.includes(q)) return false;
         }
         if (pf === 'multi' && Number(u.maxDevices || 1) <= 1) return false;
-        if (pf === 'paid' && !u.isPaid) return false;
-        if (pf === 'unpaid' && u.isPaid) return false;
+        if (pf === 'paid' && (!u.isPaid || isResellerRowDemo(u))) return false;
+        if (pf === 'unpaid' && (u.isPaid || isResellerRowDemo(u))) return false;
         if (pf === 'overdue' && !u.isUnpaidOverdue) return false;
-        if (pf === 'expired' && Number(u.daysRemaining || 0) > 0) return false;
+        if (pf === 'expired') {
+          if (isResellerRowDemo(u)) {
+            if (Number(u.remainingSeconds || 0) > 0) return false;
+          } else if (Number(u.daysRemaining || 0) > 0) {
+            return false;
+          }
+        }
         return true;
       });
-      $('rUsersFooterCount').textContent = 'Showing ' + filtered.length + ' of ' + rows.length + ' user(s)';
+      const tabLabel = activeTab === 'demo' ? 'demo user(s)' : (activeTab === 'subscribed' ? 'subscribed user(s)' : 'total user(s)');
+      $('rUsersFooterCount').textContent = 'Showing ' + filtered.length + ' of ' + tabRows.length + ' ' + tabLabel;
       const tb = $('rUsersTableBody');
       if (!filtered.length) {
-        tb.innerHTML = '<tr><td colspan="6" class="empty-state">' + (rows.length ? 'No users match your filter.' : 'This reseller has not created any users yet.') + '</td></tr>';
+        const emptyMsg = tabRows.length
+          ? 'No users match your search or filter.'
+          : (activeTab === 'demo' ? 'This reseller has not created any Demo users.' : 'This reseller has not created any Subscribed users yet.');
+        tb.innerHTML = '<tr><td colspan="6" class="empty-state">' + emptyMsg + '</td></tr>';
         return;
       }
       tb.innerHTML = filtered.map((u) => {
-        const plan = String(u.plan || 'pro').toUpperCase();
+        const isDemo = isResellerRowDemo(u);
+        const plan = isDemo ? 'DEMO' : String(u.plan || 'pro').toUpperCase();
         const days = Number(u.daysRemaining || 0);
+        const remSec = Number(u.remainingSeconds || 0);
         const cred = Number(u.credits || 0);
-        const payBadge = u.isPaid
-          ? '<span class="badge badge-emerald">Paid</span>'
-          : (u.isUnpaidOverdue
-            ? '<span class="badge badge-rose">Overdue · Rs. ' + Math.round(Number(u.amountDue || 0)).toLocaleString() + '</span>'
-            : '<span class="badge badge-amber">Due · Rs. ' + Math.round(Number(u.amountDue || 0)).toLocaleString() + '</span>');
+        const payBadge = isDemo
+          ? '<span class="badge badge-muted">Demo Trial (Free)</span>'
+          : (u.isPaid
+            ? '<span class="badge badge-emerald">Paid</span>'
+            : (u.isUnpaidOverdue
+              ? '<span class="badge badge-rose">Overdue · Rs. ' + Math.round(Number(u.amountDue || 0)).toLocaleString() + '</span>'
+              : '<span class="badge badge-amber">Due · Rs. ' + Math.round(Number(u.amountDue || 0)).toLocaleString() + '</span>'));
         const stLower = String(u.status || 'active').toLowerCase();
         const isRuSusp = (stLower === 'suspended' || stLower === 'admin_suspended' || u.isLocked);
+        const isActiveRow = isDemo ? (remSec > 0) : (days > 0);
         const stBadge = (isRuSusp || stLower === 'unpaid_suspended')
           ? '<span class="badge badge-rose">' + (stLower === 'unpaid_suspended' ? 'Unpaid Lock' : 'Suspended by Admin') + '</span>'
-          : (days > 0 ? '<span class="badge badge-emerald">Active</span>' : '<span class="badge badge-amber">Expired</span>');
+          : (isActiveRow ? '<span class="badge badge-emerald">Active</span>' : '<span class="badge badge-amber">Expired</span>');
         const uMaxDev = Math.max(1, Number(u.maxDevices || 1));
         const devBadge = uMaxDev > 1
           ? ' <span class="badge badge-amber" style="font-size:10px;padding:1px 6px;">' + uMaxDev + ' Devs</span>'
           : ' <span class="badge badge-muted" style="font-size:10px;padding:1px 6px;">1 Dev</span>';
+        const timeLeftCell = isDemo
+          ? (remSec > 0 ? (remSec >= 3600 ? (Math.floor(remSec / 3600) + 'h ' + Math.floor((remSec % 3600) / 60) + 'm') : (Math.max(1, Math.ceil(remSec / 60)) + 'm')) : 'Expired')
+          : (days + 'd');
         return (
           '<tr>' +
             '<td><div class="user-cell-name">' + esc(u.name || u.username || 'User') + '</div><div class="user-cell-email">' + esc(u.email) + '</div></td>' +
-            '<td><span class="badge badge-blue">' + esc(plan) + '</span>' + devBadge + '<div style="font-size:11px;color:var(--text-muted);font-family:var(--font-mono);margin-top:3px;">' + cred.toLocaleString() + ' cr</div></td>' +
-            '<td style="font-family:var(--font-mono);font-weight:600;">' + days + 'd</td>' +
+            '<td><span class="badge ' + (isDemo ? 'badge-amber' : 'badge-blue') + '">' + esc(plan) + '</span>' + devBadge + '<div style="font-size:11px;color:var(--text-muted);font-family:var(--font-mono);margin-top:3px;">' + cred.toLocaleString() + ' cr</div></td>' +
+            '<td style="font-family:var(--font-mono);font-weight:600;">' + esc(timeLeftCell) + '</td>' +
             '<td>' + payBadge + '</td>' +
             '<td>' + stBadge + '</td>' +
             '<td><div class="actions-cell">' +
@@ -5296,8 +5338,9 @@
       }).join('');
     }
 
-    async function openResellerUsersModal(resellerId, initialFilter) {
-      activeResellerUsersState = { resellerId, reseller: null, billing: null, users: [] };
+    async function openResellerUsersModal(resellerId, initialFilter, initialTab) {
+      const startTab = initialTab || 'subscribed';
+      activeResellerUsersState = { resellerId, reseller: null, billing: null, users: [], tab: startTab };
       $('rUsersModalTitle').textContent = 'Loading reseller users...';
       $('rUsersModalSub').textContent = '';
       $('rUsersStatsRow').innerHTML = '';
@@ -5312,16 +5355,23 @@
           reseller: data.reseller || null,
           billing: data.billing || null,
           users: Array.isArray(data.users) ? data.users : [],
+          tab: startTab,
         };
         const r = activeResellerUsersState.reseller || {};
         const b = activeResellerUsersState.billing || {};
-        const multiCnt = activeResellerUsersState.users.filter((u) => Number(u.maxDevices || 1) > 1).length;
-        const totDevCnt = activeResellerUsersState.users.reduce((acc, u) => acc + Math.max(1, Number(u.maxDevices || 1)), 0);
-        $('rUsersModalTitle').textContent = (r.name || 'Reseller') + ' · Users (' + activeResellerUsersState.users.length + ')';
+        const subUsers = activeResellerUsersState.users.filter((u) => !isResellerRowDemo(u));
+        const demoUsers = activeResellerUsersState.users.filter((u) => isResellerRowDemo(u));
+        const multiCnt = subUsers.filter((u) => Number(u.maxDevices || 1) > 1).length;
+        const totDevCnt = subUsers.reduce((acc, u) => acc + Math.max(1, Number(u.maxDevices || 1)), 0);
+        if ($('rUsersSubCnt')) $('rUsersSubCnt').textContent = String(subUsers.length);
+        if ($('rUsersDemoCnt')) $('rUsersDemoCnt').textContent = String(demoUsers.length);
+        if ($('rUsersAllCnt')) $('rUsersAllCnt').textContent = String(activeResellerUsersState.users.length);
+        $('rUsersModalTitle').textContent = (r.name || 'Reseller') + ' · Subscribed (' + subUsers.length + ')' + (demoUsers.length ? (' · Demo (' + demoUsers.length + ')') : '');
         $('rUsersModalSub').textContent = (r.email || '') + (r.whatsapp ? (' · WhatsApp: ' + r.whatsapp) : '');
         const due = Math.round(Number(b.balanceDue || 0));
         $('rUsersStatsRow').innerHTML =
-          '<span class="badge badge-blue">Quota: ' + activeResellerUsersState.users.length + ' / ' + Number(r.allowedUsers || 50) + '</span>' +
+          '<span class="badge badge-blue">Subscribed Quota: ' + subUsers.length + ' / ' + Number(r.allowedUsers || 50) + '</span>' +
+          '<span class="badge ' + (demoUsers.length > 0 ? 'badge-amber' : 'badge-muted') + '">Demo Users: ' + demoUsers.length + '</span>' +
           '<span class="badge ' + (r.allowMultiDevice ? 'badge-emerald' : 'badge-muted') + '">' + (r.allowMultiDevice ? 'Multi-Dev ON' : '1 Dev Only') + '</span>' +
           '<span class="badge ' + (multiCnt > 0 ? 'badge-amber' : 'badge-muted') + '">Devices: ' + totDevCnt + (multiCnt > 0 ? (' (' + multiCnt + ' multi-dev)') : '') + '</span>' +
           '<span class="badge ' + (due > 0 ? 'badge-amber' : 'badge-emerald') + '">Balance Due: Rs. ' + due.toLocaleString() + '</span>' +
@@ -5334,6 +5384,13 @@
         showToast(err.message, true);
       }
     }
+
+    $('rUsersSegmentTabs')?.addEventListener('click', (e) => {
+      const btn = e.target.closest('button[data-ru-tab]');
+      if (!btn) return;
+      activeResellerUsersState.tab = btn.dataset.ruTab || 'subscribed';
+      renderResellerUsersModalTable();
+    });
 
     $('rUsersSearchInput').addEventListener('input', renderResellerUsersModalTable);
     $('rUsersPayFilter').addEventListener('change', renderResellerUsersModalTable);
@@ -5368,7 +5425,7 @@
             })
           });
           showToast(res.message || (isUnsusp ? 'User unsuspended' : 'User suspended'));
-          await openResellerUsersModal(activeResellerUsersState.resellerId);
+          await openResellerUsersModal(activeResellerUsersState.resellerId, $('rUsersPayFilter')?.value || 'all', activeResellerUsersState.tab);
           await loadUsersPage(state.usersPage);
         } catch (err) { showToast(err.message, true); }
         finally { btn.disabled = false; }
@@ -5377,7 +5434,7 @@
         try {
           const res = await api('/api/admin/users/' + uid + '/reset-device-lock', { method: 'POST', body: '{}' });
           showToast(res.message || 'Device lock reset');
-          await openResellerUsersModal(activeResellerUsersState.resellerId);
+          await openResellerUsersModal(activeResellerUsersState.resellerId, $('rUsersPayFilter')?.value || 'all', activeResellerUsersState.tab);
         } catch (err) { showToast(err.message, true); }
         finally { btn.disabled = false; }
       } else if (act === 'del') {
@@ -5387,7 +5444,7 @@
           await api('/api/admin/users/' + uid, { method: 'DELETE' });
           showToast('User deleted');
           await loadAll();
-          await openResellerUsersModal(activeResellerUsersState.resellerId);
+          await openResellerUsersModal(activeResellerUsersState.resellerId, $('rUsersPayFilter')?.value || 'all', activeResellerUsersState.tab);
         } catch (err) { showToast(err.message, true); }
         finally { btn.disabled = false; }
       }
@@ -5534,9 +5591,11 @@
       if (act === 'share') {
         openShareResellerModal(r, 'Share Reseller Login');
       } else if (act === 'users') {
-        openResellerUsersModal(id);
+        openResellerUsersModal(id, 'all', 'subscribed');
+      } else if (act === 'demo-users') {
+        openResellerUsersModal(id, 'all', 'demo');
       } else if (act === 'multi-users') {
-        openResellerUsersModal(id, 'multi');
+        openResellerUsersModal(id, 'multi', 'subscribed');
       } else if (act === 'dues') {
         openResellerDuesModal(r);
       } else if (act === 'edit') {

@@ -361,12 +361,22 @@ final class ResellerRoutes
         $activeUsers = 0;
         $activeDemoUsers = 0;
         $expiredUsers = 0;
+        $subscribedCount = 0;
+        $demoCount = 0;
         $multiDeviceUsers = 0;
         $totalDevicesAllocated = 0;
         foreach ($myUsers as $u) {
             $exp = !empty($u['planExpiresAt']) ? (strtotime((string)$u['planExpiresAt']) ?: 0) : 0;
             $bu = $billedMap[$u['id']] ?? null;
             $isDm = Helpers::isDemoUser($u);
+            if ($isDm) {
+                $demoCount++;
+                if ($exp > $now) {
+                    $activeDemoUsers++;
+                }
+                continue;
+            }
+            $subscribedCount++;
             $uMaxDev = max(1, (int)($u['maxDevices'] ?? 1));
             $totalDevicesAllocated += $uMaxDev;
             if ($uMaxDev > 1) {
@@ -376,14 +386,11 @@ final class ResellerRoutes
                 $expiredUsers++;
             } elseif (!$bu || empty($bu['isUnpaidOverdue'])) {
                 $activeUsers++;
-                if ($isDm) {
-                    $activeDemoUsers++;
-                }
             }
         }
 
         $allowed = (int)($r['allowedUsers'] ?? 50);
-        $rem = max(0, $allowed - count($myUsers));
+        $rem = max(0, $allowed - $subscribedCount);
 
         Http::json([
             'success' => true,
@@ -392,7 +399,8 @@ final class ResellerRoutes
                 'name' => $r['name'],
                 'email' => $r['email'],
                 'allowedUsers' => $allowed,
-                'usersCreated' => count($myUsers),
+                'usersCreated' => $subscribedCount,
+                'demoUsersCount' => $demoCount,
                 'remainingUsers' => $rem,
                 'creditsQuota' => $r['creditsQuota'] ?? 1000000,
                 'whatsapp' => $r['whatsapp'] ?? '',
@@ -408,12 +416,15 @@ final class ResellerRoutes
                 'maxCredits' => $r['maxCredits'] ?? null,
             ],
             'metrics' => [
-                'totalUsers' => count($myUsers),
+                'totalUsers' => $subscribedCount,
+                'subscribedUsers' => $subscribedCount,
+                'demoUsersCount' => $demoCount,
+                'totalAllUsers' => count($myUsers),
                 'activeUsers' => $activeUsers,
                 'activeDemoUsers' => $activeDemoUsers,
                 'multiDeviceUsers' => $multiDeviceUsers,
                 'totalDevicesAllocated' => $totalDevicesAllocated,
-                'demoPlans' => $planCounts['demo'] ?? 0,
+                'demoPlans' => $demoCount,
                 'pendingUsers' => 0,
                 'expiredUsers' => $expiredUsers,
                 'graceUsersCount' => $billingInfo['graceUsersCount'],
@@ -653,12 +664,17 @@ final class ResellerRoutes
         });
 
         $allowed = (int)($reqReseller['allowedUsers'] ?? 50);
+        $subscribedTotal = count(array_filter($formatted, static fn($x) => empty($x['isDemo'])));
+        $demoTotal = count($formatted) - $subscribedTotal;
         Http::json([
             'success' => true,
             'users' => $formatted,
-            'total' => count($formatted),
+            'total' => $subscribedTotal,
+            'subscribedTotal' => $subscribedTotal,
+            'demoTotal' => $demoTotal,
+            'totalAll' => count($formatted),
             'allowedUsers' => $allowed,
-            'remainingUsers' => max(0, $allowed - count($formatted)),
+            'remainingUsers' => max(0, $allowed - $subscribedTotal),
             'isOverdue' => (bool)($billing && $billing['isOverdue']),
             'balanceDue' => $billing ? $billing['balanceDue'] : 0,
             'planCredits' => $planCredits,
@@ -702,24 +718,29 @@ final class ResellerRoutes
             Http::json(['error' => 'ResellerSuspended', 'message' => 'Your reseller account has been suspended by administrator.'], 403);
         }
 
-        $allowed = (int)($freshResellerMeta['allowedUsers'] ?? 50);
-        $currentUsersCount = $useMysqlFast
-            ? Db::countUsersByResellerMysql($resellerId)
-            : count(Db::getUserIndexes(Db::readUsers())['byResellerId'][(string)$resellerId] ?? []);
-        if (($currentUsersCount + $count) > $allowed) {
-            $left = max(0, $allowed - $currentUsersCount);
-            Http::json([
-                'error' => 'QuotaExceeded',
-                'message' => "Cannot generate {$count} users — only {$left} quota slot(s) remaining out of {$allowed}. Contact Admin to increase quota.",
-            ], 403);
-        }
-
         $planCredits = Helpers::getResellerPlanCredits($freshResellerMeta, $settings);
         $rawPlanLow = strtolower(trim($plan));
         $isDemoPlan = ($rawPlanLow === 'demo');
         $chosenPlan = $isDemoPlan ? 'demo' : ($rawPlanLow === 'max' ? 'max' : 'pro');
         $demoHours = null;
         $nowIso = Db::isoNow();
+
+        $allowed = (int)($freshResellerMeta['allowedUsers'] ?? 50);
+        if (!$isDemoPlan) {
+            $currentUsersCount = $useMysqlFast
+                ? Db::countUsersByResellerMysql($resellerId, true)
+                : count(array_filter(
+                    Db::getUserIndexes(Db::readUsers())['byResellerId'][(string)$resellerId] ?? [],
+                    static fn($u) => !Helpers::isDemoUser($u)
+                ));
+            if (($currentUsersCount + $count) > $allowed) {
+                $left = max(0, $allowed - $currentUsersCount);
+                Http::json([
+                    'error' => 'QuotaExceeded',
+                    'message' => "Cannot generate {$count} subscribed users — only {$left} quota slot(s) remaining out of {$allowed}. Contact Admin to increase quota.",
+                ], 403);
+            }
+        }
 
         if ($isDemoPlan) {
             $rawDemoHrs = $body['demoHours'] ?? ($body['hours'] ?? 2);
@@ -969,12 +990,14 @@ final class ResellerRoutes
                 ], 409);
             }
 
-            $myUsersCount = Db::countUsersByResellerMysql($resellerId);
-            if ($myUsersCount >= $allowed) {
-                Http::json([
-                    'error' => 'QuotaExceeded',
-                    'message' => "Your account creation quota ($allowed users) is full. Please contact Flow by Pak admin to increase your quota.",
-                ], 403);
+            if (!$isDemoPlan) {
+                $myUsersCount = Db::countUsersByResellerMysql($resellerId, true);
+                if ($myUsersCount >= $allowed) {
+                    Http::json([
+                        'error' => 'QuotaExceeded',
+                        'message' => "Your subscribed users quota ($allowed users) is full. Please contact Flow by Pak admin to increase your quota.",
+                    ], 403);
+                }
             }
 
             Db::unmarkUserDeleted($cleanEmail);
@@ -1036,12 +1059,14 @@ final class ResellerRoutes
             ], 409);
         }
 
-        $myUsersCount = count(array_filter($users, fn($u) => ($u['resellerId'] ?? null) === $reqReseller['id']));
-        if ($myUsersCount >= $allowed && ($existingIdx === -1 || ($users[$existingIdx]['resellerId'] ?? null) !== $reqReseller['id'])) {
-            Http::json([
-                'error' => 'QuotaExceeded',
-                'message' => "Your account creation quota ($allowed users) is full. Please contact Flow by Pak admin to increase your quota.",
-            ], 403);
+        if (!$isDemoPlan) {
+            $myUsersCount = count(array_filter($users, static fn($u) => ($u['resellerId'] ?? null) === $reqReseller['id'] && !Helpers::isDemoUser($u)));
+            if ($myUsersCount >= $allowed && ($existingIdx === -1 || ($users[$existingIdx]['resellerId'] ?? null) !== $reqReseller['id'])) {
+                Http::json([
+                    'error' => 'QuotaExceeded',
+                    'message' => "Your subscribed users quota ($allowed users) is full. Please contact Flow by Pak admin to increase your quota.",
+                ], 403);
+            }
         }
 
         $resellers = Db::readResellers();
@@ -1508,9 +1533,13 @@ final class ResellerRoutes
                 'graceUsersCount' => $billing['graceUsersCount'],
                 'overdueUsersCount' => $billing['overdueUsersCount'],
                 'usersCount' => $billing['usersCount'],
+                'subscribedUsersCount' => $billing['subscribedUsersCount'] ?? $billing['usersCount'],
+                'demoUsersCount' => $billing['demoUsersCount'] ?? 0,
             ],
             'users' => $usersOut,
-            'total' => count($usersOut),
+            'total' => $billing['usersCount'],
+            'demoTotal' => $billing['demoUsersCount'] ?? 0,
+            'totalAll' => count($usersOut),
         ]);
     }
 
@@ -1668,6 +1697,9 @@ final class ResellerRoutes
                 if ((int)($uItem['resellerId'] ?? 0) !== $ridInt) {
                     continue;
                 }
+                if (Helpers::isDemoUser($uItem)) {
+                    continue;
+                }
                 $uMax = max(1, (int)($uItem['maxDevices'] ?? 1));
                 $totalDevicesAlloc += $uMax;
                 if ($uMax > 1) {
@@ -1683,6 +1715,8 @@ final class ResellerRoutes
                 'plainPasswordHint' => $r['plainPasswordHint'] ?? null,
                 'allowedUsers' => $allowed,
                 'usersCreated' => $info['usersCount'],
+                'demoUsersCount' => $info['demoUsersCount'] ?? 0,
+                'totalAllUsersCount' => $info['totalAllUsersCount'] ?? $info['usersCount'],
                 'remainingUsers' => max(0, $allowed - $info['usersCount']),
                 'allowMultiDevice' => !empty($r['allowMultiDevice']),
                 'multiDeviceUsers' => $multiDevUsers,

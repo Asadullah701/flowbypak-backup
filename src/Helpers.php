@@ -2687,10 +2687,13 @@ public const ADMIN_PASSWORD = 'admin@123';
         }
 
         $usersToday = 0;
+        $demosToday = 0;
         $usersThisWeek = 0;
         $graceUsersCount = 0;
         $overdueUsersCount = 0;
         $paidUsersCount = 0;
+        $subscribedUsersCount = 0;
+        $demoUsersCount = 0;
         $usersFormatted = [];
 
         foreach ($myUsers as $u) {
@@ -2701,14 +2704,22 @@ public const ADMIN_PASSWORD = 'admin@123';
             $hoursLeftInGrace = max(0, (int)ceil(($graceMs - $ageMs) / (60 * 60 * 1000)));
             $daysSinceCreation = (int)floor($ageMs / (24 * 60 * 60 * 1000));
 
-            if ($createdTime >= $todayStartTime) {
-                $usersToday++;
-            }
-            if ($createdTime >= $weekStartTime) {
-                $usersThisWeek++;
+            $isDemoU = self::isDemoUser($u);
+            if ($isDemoU) {
+                $demoUsersCount++;
+                if ($createdTime >= $todayStartTime) {
+                    $demosToday++;
+                }
+            } else {
+                $subscribedUsersCount++;
+                if ($createdTime >= $todayStartTime) {
+                    $usersToday++;
+                }
+                if ($createdTime >= $weekStartTime) {
+                    $usersThisWeek++;
+                }
             }
 
-            $isDemoU = self::isDemoUser($u);
             $maxDevs = self::getUserMaxDevices($u);
             $payInfo = $paidMap[$u['id']] ?? ['isPaid' => $isDemoU, 'amountDue' => $isDemoU ? 0 : 500, 'rate' => $isDemoU ? 0 : 500, 'baseRate' => $isDemoU ? 0 : 500, 'billedDevices' => $maxDevs];
             $isPaid = (bool)$payInfo['isPaid'];
@@ -2716,12 +2727,14 @@ public const ADMIN_PASSWORD = 'admin@123';
             $isPastGrace = !$isPaid && $rawPastGrace;
             $isUnpaidOverdue = $isPastGrace;
 
-            if ($isPaid) {
-                $paidUsersCount++;
-            } elseif ($inGracePeriod) {
-                $graceUsersCount++;
-            } else {
-                $overdueUsersCount++;
+            if (!$isDemoU) {
+                if ($isPaid) {
+                    $paidUsersCount++;
+                } elseif ($inGracePeriod) {
+                    $graceUsersCount++;
+                } else {
+                    $overdueUsersCount++;
+                }
             }
 
             $expTsU = !empty($u['planExpiresAt']) ? (strtotime((string)$u['planExpiresAt']) ?: 0) : 0;
@@ -2772,9 +2785,13 @@ public const ADMIN_PASSWORD = 'admin@123';
             'rates' => $rates,
             'planCredits' => $planCredits,
             'myUsers' => $usersFormatted,
-            'usersCount' => count($myUsers),
+            'usersCount' => $subscribedUsersCount,
+            'subscribedUsersCount' => $subscribedUsersCount,
+            'demoUsersCount' => $demoUsersCount,
+            'totalAllUsersCount' => count($myUsers),
             'paidUsersCount' => $paidUsersCount,
             'usersToday' => $usersToday,
+            'demosToday' => $demosToday,
             'usersThisWeek' => $usersThisWeek,
             'graceUsersCount' => $graceUsersCount,
             'overdueUsersCount' => $overdueUsersCount,

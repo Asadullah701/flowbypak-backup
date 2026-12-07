@@ -752,10 +752,11 @@ $resellerTitle = 'PakFlow Reseller Portal';
           <div class="toolbar-grid">
             <input id="userSearchInput" class="input" type="search" placeholder="Search email, name, or password..." />
             <select id="userPlanFilter" class="select" aria-label="Filter by plan">
-              <option value="all">All Plans</option>
+              <option value="subscribed">Subscribed Only (Pro / Max)</option>
+              <option value="all">All Accounts (Incl. Demo)</option>
               <option value="pro">PRO Plan</option>
               <option value="max">MAX Plan</option>
-              <option value="demo">DEMO Plan</option>
+              <option value="demo">Demo Trials Only</option>
             </select>
           </div>
 
@@ -1302,7 +1303,8 @@ $resellerTitle = 'PakFlow Reseller Portal';
       const wallet = Math.round(Number(b.walletBalance || 0));
       const due = Math.round(Number(b.balanceDue || 0));
       const paid = Math.round(Number(b.totalPaid || 0));
-      const totalUsers = Number(mt.totalUsers || 0);
+      const totalUsers = Number(mt.subscribedUsers ?? mt.totalUsers ?? 0);
+      const demoUsers = Number(mt.demoUsersCount ?? mt.demoPlans ?? 0);
       const allowedUsers = Math.max(1, Number(r.allowedUsers || 50));
       const quotaPct = Math.min(100, Math.round((totalUsers / allowedUsers) * 100));
 
@@ -1310,7 +1312,7 @@ $resellerTitle = 'PakFlow Reseller Portal';
       $('topResellerEmail').textContent = r.email || '';
       $('topWalletBadge').textContent = 'Wallet: ' + fmtMoney(wallet);
       $('topQuotaBadge').textContent = 'Quota: ' + totalUsers + ' / ' + allowedUsers;
-      if ($('tabUsersCount')) $('tabUsersCount').textContent = String(state.users.length);
+      if ($('tabUsersCount')) $('tabUsersCount').textContent = String(totalUsers);
 
       $('kpiWallet').textContent = fmtMoney(wallet);
       $('kpiDue').textContent = fmtMoney(due);
@@ -1318,7 +1320,7 @@ $resellerTitle = 'PakFlow Reseller Portal';
       $('kpiPaidSub').textContent = 'Paid: ' + fmtMoney(paid) + ' · Charges: ' + fmtMoney(b.totalCharges || 0);
       $('kpiUsers').textContent = totalUsers + ' / ' + allowedUsers;
       if ($('kpiQuotaFill')) $('kpiQuotaFill').style.width = quotaPct + '%';
-      $('kpiActiveSub').textContent = 'Active: ' + (mt.activeUsers || 0) + ' · Expired: ' + (mt.expiredUsers || 0);
+      $('kpiActiveSub').textContent = 'Active: ' + (mt.activeUsers || 0) + ' · Expired: ' + (mt.expiredUsers || 0) + (demoUsers > 0 ? (' · Demo: ' + demoUsers) : '');
       $('kpiRates').textContent = 'Pro ' + fmtMoney(rates.pro || 500) + ' · Max ' + fmtMoney(rates.max || 800);
       $('kpiCreditsSub').textContent = '1$ = ' + getUsdRate() + ' PKR · Pro ' + Math.round((pc.pro || 25000) / 1000) + 'k · Max ' + Math.round((pc.max || 45000) / 1000) + 'k Cr';
       syncCurrencyUI();
@@ -1393,16 +1395,19 @@ $resellerTitle = 'PakFlow Reseller Portal';
 
     function renderUsers() {
       const q = ($('userSearchInput')?.value || '').trim().toLowerCase();
-      const pf = $('userPlanFilter')?.value || 'all';
+      const pf = $('userPlanFilter')?.value || 'subscribed';
+      const subCount = state.users.filter((u) => !(u.isDemo || String(u.plan || '').toLowerCase() === 'demo')).length;
       const list = state.users.filter((u) => {
-        if (pf !== 'all' && String(u.plan || '').toLowerCase() !== pf) return false;
+        const isD = Boolean(u.isDemo || String(u.plan || '').toLowerCase() === 'demo');
+        if (pf === 'subscribed' && isD) return false;
+        if (pf !== 'all' && pf !== 'subscribed' && String(u.plan || '').toLowerCase() !== pf) return false;
         if (q) {
           const hay = ((u.email || '') + ' ' + (u.name || '') + ' ' + (u.plainPasswordHint || '')).toLowerCase();
           if (!hay.includes(q)) return false;
         }
         return true;
       });
-      if ($('tabUsersCount')) $('tabUsersCount').textContent = String(state.users.length);
+      if ($('tabUsersCount')) $('tabUsersCount').textContent = String(subCount);
 
       const tb = $('usersTableBody');
       const ml = $('usersMobileList');
@@ -1415,9 +1420,12 @@ $resellerTitle = 'PakFlow Reseller Portal';
       tb.innerHTML = list.map((u) => {
         const pLow = String(u.plan || 'pro').toLowerCase();
         const planBadge = pLow === 'max' ? 'badge-purple' : (pLow === 'demo' ? 'badge-amber' : 'badge-emerald');
-        const payBadge = u.isPaid
-          ? '<span class="badge badge-emerald">Paid</span>'
-          : (u.isUnpaidOverdue ? '<span class="badge badge-rose">Overdue</span>' : '<span class="badge badge-amber">Grace</span>');
+        const isD = Boolean(u.isDemo || pLow === 'demo');
+        const payBadge = isD
+          ? '<span class="badge badge-muted">Demo Trial</span>'
+          : (u.isPaid
+            ? '<span class="badge badge-emerald">Paid</span>'
+            : (u.isUnpaidOverdue ? '<span class="badge badge-rose">Overdue</span>' : '<span class="badge badge-amber">Grace</span>'));
         const exp = u.planExpiresAt ? new Date(u.planExpiresAt).toLocaleDateString() : '-';
         const daysTxt = Number(u.daysRemaining || 0) > 0 ? (u.daysRemaining + 'd left') : 'Expired';
         const daysColor = Number(u.daysRemaining || 0) > 0 ? 'var(--text)' : '#fca5a5';
@@ -1440,9 +1448,12 @@ $resellerTitle = 'PakFlow Reseller Portal';
       ml.innerHTML = list.map((u) => {
         const pLow = String(u.plan || 'pro').toLowerCase();
         const planBadge = pLow === 'max' ? 'badge-purple' : (pLow === 'demo' ? 'badge-amber' : 'badge-emerald');
-        const payBadge = u.isPaid
-          ? '<span class="badge badge-emerald">Paid</span>'
-          : (u.isUnpaidOverdue ? '<span class="badge badge-rose">Overdue</span>' : '<span class="badge badge-amber">Grace</span>');
+        const isD = Boolean(u.isDemo || pLow === 'demo');
+        const payBadge = isD
+          ? '<span class="badge badge-muted">Demo Trial</span>'
+          : (u.isPaid
+            ? '<span class="badge badge-emerald">Paid</span>'
+            : (u.isUnpaidOverdue ? '<span class="badge badge-rose">Overdue</span>' : '<span class="badge badge-amber">Grace</span>'));
         const daysTxt = Number(u.daysRemaining || 0) > 0 ? (u.daysRemaining + 'd left') : 'Expired';
         return (
           '<article class="m-item">' +
