@@ -1990,9 +1990,16 @@ public const ADMIN_PASSWORD = 'admin@123';
     public static function requireUser(string $apiPath): array
     {
         $origin = Http::header('origin');
+        $uaHeader = Http::header('user-agent');
+        $clientHeader = strtolower(trim(Http::header('x-pakflow-client')));
         $isExtMeReq = $apiPath === '/user/me'
             || str_contains($apiPath, '/user/me')
             || str_starts_with($origin, 'chrome-extension://');
+        $isStudioAppReq = $isExtMeReq
+            || $clientHeader === 'desktop'
+            || $clientHeader === 'android'
+            || str_contains($uaHeader, 'PakFlowDesktop/')
+            || str_contains($uaHeader, 'Pakflow-Android/');
 
         $auth = Http::header('authorization');
         if ($auth === '' || !str_starts_with($auth, 'Bearer ')) {
@@ -2047,7 +2054,7 @@ public const ADMIN_PASSWORD = 'admin@123';
 
         $isDemo = self::isDemoUser($user);
         $isExpired = self::isUserPlanExpired($user);
-        if ($isExpired && ($isExtMeReq || $isDemo)) {
+        if ($isExpired && ($isStudioAppReq || $isDemo)) {
             if ($isDemo && ($user['status'] ?? '') !== 'expired') {
                 $user['status'] = 'expired';
                 $user['updatedAt'] = Db::isoNow();
@@ -2069,6 +2076,36 @@ public const ADMIN_PASSWORD = 'admin@123';
                 'demoExpired' => $isDemo,
                 'error' => $expMsg,
                 'message' => $expMsg,
+            ], 401);
+        }
+
+        // Server-side Minimum Desktop Version enforcement (blocks outdated / tampered v2.0.0–v2.0.3 modded apps!)
+        $isDesktopClientReq = $clientHeader === 'desktop' || str_contains($uaHeader, 'PakFlowDesktop/');
+        if ($isDesktopClientReq && !str_contains($apiPath, '/auth/signout') && !str_contains($apiPath, '/desktop/config')) {
+            $deskCheck = self::checkMinDesktopVersion();
+            if ($deskCheck !== null) {
+                Http::json($deskCheck, 403);
+            }
+        }
+
+        // Instant server-side 0-credits lock for Desktop, Android & Extension studio clients (stops video generation immediately!)
+        $planLow = strtolower(trim((string)($user['plan'] ?? 'basic')));
+        if (
+            $isStudioAppReq
+            && ($user['role'] ?? '') !== 'admin'
+            && $planLow !== 'basic'
+            && array_key_exists('credits', $user)
+            && (int)$user['credits'] <= 0
+            && !str_contains($apiPath, '/auth/signout')
+        ) {
+            Http::json([
+                'authenticated' => false,
+                'locked' => true,
+                'forceLogout' => true,
+                'creditsExhausted' => true,
+                'credits' => 0,
+                'error' => 'InsufficientCredits',
+                'message' => 'Your AI credits have reached 0. Please renew or refill your plan to continue.',
             ], 401);
         }
 
@@ -2265,6 +2302,42 @@ public const ADMIN_PASSWORD = 'admin@123';
      * Single-query access check for high-traffic /api/cookies/* & /api/slots endpoints.
      * Avoids duplicate SELECTs on users and avoids writing sessions_by_ip on every cookie poll.
      */
+    public static function checkMinDesktopVersion(?array $settings = null): ?array
+    {
+        $ua = Http::header('user-agent');
+        $clientHdr = strtolower(trim(Http::header('x-pakflow-client')));
+        $verHdr = trim(Http::header('x-pakflow-desktop-version'));
+        if ($verHdr === '' && preg_match('#PakFlowDesktop/([0-9]+(?:\.[0-9]+){1,3})#i', $ua, $m)) {
+            $verHdr = $m[1];
+        }
+        if ($clientHdr !== 'desktop' && !str_contains($ua, 'PakFlowDesktop/')) {
+            return null;
+        }
+        $settings = $settings ?? Db::readSettings();
+        $dApp = is_array($settings['desktopApp'] ?? null) ? $settings['desktopApp'] : [];
+        $minVer = trim((string)($dApp['minVersion'] ?? ''));
+        $minVer = ltrim($minVer, 'vV');
+        if ($minVer === '' || version_compare($minVer, '1.0.0', '<=')) {
+            return null;
+        }
+        $curVer = ltrim($verHdr, 'vV');
+        if ($curVer === '' || version_compare($curVer, $minVer, '<')) {
+            $shownCur = $curVer !== '' ? "v{$curVer}" : 'outdated version';
+            return [
+                'success' => false,
+                'authenticated' => false,
+                'locked' => true,
+                'flowLocked' => true,
+                'forceLogout' => true,
+                'desktopUpdateRequired' => true,
+                'minDesktopVersion' => $minVer,
+                'error' => 'DesktopUpdateRequired',
+                'message' => "Your PakFlow Desktop App ({$shownCur}) is outdated or unsupported. Please download the official v{$minVer} update from flowbypak.com.",
+            ];
+        }
+        return null;
+    }
+
     public static function resolveSlotRequestAccess(bool $checkForcedLogout = true, bool $forRawCookies = false): array
     {
         $token = self::getBearerToken();
@@ -2340,6 +2413,14 @@ public const ADMIN_PASSWORD = 'admin@123';
                         'user' => $user,
                     ];
                 }
+            }
+            $deskOutdated = self::checkMinDesktopVersion();
+            if ($deskOutdated !== null) {
+                return [
+                    'forcedLogout' => $deskOutdated,
+                    'flowLocked' => true,
+                    'user' => $user,
+                ];
             }
             $isBasicPlan = self::isPlanBasicOrLocked($user['plan'] ?? 'basic');
             $isSuspended = (($user['status'] ?? 'active') === 'suspended');
@@ -2573,6 +2654,7 @@ public const ADMIN_PASSWORD = 'admin@123';
         $totalCharges = max(0, $rawTotalCharges - $totalDiscount);
         $totalPaid = (float)($reseller['totalPaid'] ?? 0);
         $balanceDue = max(0, $totalCharges - $totalPaid);
+        $walletBalance = max(0, $totalPaid - $totalCharges);
 
         $sortedOldestFirst = $myUsers;
         usort($sortedOldestFirst, function ($a, $b) {
@@ -2705,6 +2787,7 @@ public const ADMIN_PASSWORD = 'admin@123';
             'totalCharges' => $totalCharges,
             'totalPaid' => $totalPaid,
             'balanceDue' => $balanceDue,
+            'walletBalance' => $walletBalance,
             'isOverdue' => $isOverdue,
             'isSuspended' => $isSuspended,
         ];

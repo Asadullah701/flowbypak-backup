@@ -869,9 +869,16 @@ if (
     }
 }
 
-// SPA fallback strictly for /reseller* (legacy React SPA); all other unknown routes show clean 404 linking to new /
+// Serve modern responsive PakFlow Reseller Portal for /reseller* (with bulk user generator & prepaid top-up wallet)
 if ($method === 'GET' || $method === 'HEAD') {
     if ($normalizedRoute === '/reseller' || str_starts_with($normalizedRoute, '/reseller/')) {
+        $resellerView = __DIR__ . '/views/reseller.php';
+        if (is_file($resellerView) && is_readable($resellerView)) {
+            header('Content-Type: text/html; charset=utf-8');
+            header('Cache-Control: no-cache, no-store, must-revalidate');
+            require $resellerView;
+            exit;
+        }
         $indexPath = $distDir . DIRECTORY_SEPARATOR . 'index.html';
         if (is_file($indexPath) && is_readable($indexPath)) {
             Http::sendFile($indexPath, 'text/html; charset=utf-8', null, 'no-cache');

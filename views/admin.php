@@ -1868,10 +1868,14 @@ tinue<!DOCTYPE html>
               </div>
               <input id="deskAppForceUpdate" type="checkbox" class="switch" />
             </div>
-            <div class="grid-2" style="margin-bottom:10px;">
+            <div class="grid-3" style="margin-bottom:10px;gap:10px;">
               <div class="field">
-                <label for="deskAppVersion">Desktop App Version (e.g. 1.0.0)</label>
-                <input id="deskAppVersion" class="input" type="text" placeholder="1.0.0" value="1.0.0" />
+                <label for="deskAppVersion">Latest Version (e.g. 2.0.4)</label>
+                <input id="deskAppVersion" class="input" type="text" placeholder="2.0.4" value="2.0.4" />
+              </div>
+              <div class="field">
+                <label for="deskAppMinVersion">Min Allowed Version (Blocks Older/Modded)</label>
+                <input id="deskAppMinVersion" class="input" type="text" placeholder="1.0.0" value="1.0.0" />
               </div>
               <div class="field">
                 <label for="deskAppFile">Upload Release File (.exe, latest.yml, .blockmap)</label>
@@ -4462,6 +4466,7 @@ tinue<!DOCTYPE html>
       if ($('deskAppForceUpdate')) $('deskAppForceUpdate').checked = Boolean(da && da.forceUpdate);
       if ($('deskAllowCustomProxy')) $('deskAllowCustomProxy').checked = Boolean(da && da.allowCustomProxy);
       if ($('deskAppVersion')) $('deskAppVersion').value = ver;
+      if ($('deskAppMinVersion')) $('deskAppMinVersion').value = (da && da.minVersion) ? String(da.minVersion) : '1.0.0';
       if ($('deskAppUrl')) $('deskAppUrl').value = url;
       if ($('deskAppFeedUrl')) $('deskAppFeedUrl').value = feedUrl;
       renderDeskProxiesList(Array.isArray(da && da.proxies) ? da.proxies : []);
@@ -4671,6 +4676,7 @@ tinue<!DOCTYPE html>
             forceUpdate: Boolean($('deskAppForceUpdate')?.checked),
             allowCustomProxy: Boolean($('deskAllowCustomProxy')?.checked),
             version: ($('deskAppVersion')?.value || '1.0.0').trim() || '1.0.0',
+            minVersion: ($('deskAppMinVersion')?.value || '1.0.0').trim() || '1.0.0',
             downloadUrl: ($('deskAppUrl')?.value || '').trim(),
             updateFeedUrl: ($('deskAppFeedUrl')?.value || 'https://flowbypak.com/downloads/desktop/').trim(),
             updatedAt: new Date().toISOString(),
@@ -4952,6 +4958,7 @@ tinue<!DOCTYPE html>
       tb.innerHTML = filtered.map((r) => {
         const wa = r.whatsapp ? '<span class="badge badge-emerald">' + esc(r.whatsapp) + '</span>' : '<span class="badge badge-muted">Not set</span>';
         const due = Number(r.balanceDue || 0);
+        const wallet = Number(r.walletBalance || 0);
         const paid = Number(r.totalPaid || 0);
         const charges = Number(r.totalCharges || 0);
         const paidDisp = formatPKRCard(paid);
@@ -4965,7 +4972,9 @@ tinue<!DOCTYPE html>
             ? '<span class="badge badge-rose">Overdue (' + Number(r.overdueUsersCount || 0) + ')</span>'
             : (due > 0
               ? '<span class="badge badge-amber">Due</span>'
-              : '<span class="badge badge-emerald">Cleared</span>'));
+              : (wallet > 0
+                ? '<span class="badge badge-emerald">Wallet Rs. ' + Math.round(wallet).toLocaleString() + '</span>'
+                : '<span class="badge badge-emerald">Cleared</span>')));
         const effProRate = Math.round(Number((r.rates && r.rates.pro) ?? r.proRate ?? 500));
         const effMaxRate = Math.round(Number((r.rates && r.rates.max) ?? r.maxRate ?? 800));
         const hasCustomRate = r.proRate != null || r.maxRate != null;
@@ -4995,7 +5004,9 @@ tinue<!DOCTYPE html>
               '</div>' +
             '</td>' +
             '<td>' +
-              '<div style="font-family:var(--font-mono);font-weight:700;color:' + dueColor + ';">Due: Rs. ' + Math.round(due).toLocaleString() + '</div>' +
+              (wallet > 0
+                ? '<div style="font-family:var(--font-mono);font-weight:700;color:#34d399;">Wallet: Rs. ' + Math.round(wallet).toLocaleString() + '</div>'
+                : '<div style="font-family:var(--font-mono);font-weight:700;color:' + dueColor + ';">Due: Rs. ' + Math.round(due).toLocaleString() + '</div>') +
               '<div style="font-size:11px;color:var(--text-muted);font-family:var(--font-mono);" title="Paid ' + esc(paidDisp.exact) + ' / Total Rs. ' + Math.round(charges).toLocaleString() + '">Paid ' + esc(paidDisp.text) + ' / Rs. ' + Math.round(charges).toLocaleString() + '</div>' +
               '<div style="font-size:10.5px;color:' + (hasCustomRate ? '#c084fc' : 'var(--text-muted)') + ';font-family:var(--font-mono);margin-top:2px;">Pro: Rs. ' + effProRate.toLocaleString() + ' · Max: Rs. ' + effMaxRate.toLocaleString() + (hasCustomRate ? ' (Custom)' : '') + '</div>' +
             '</td>' +
@@ -5003,7 +5014,7 @@ tinue<!DOCTYPE html>
             '<td><div class="actions-cell">' +
               '<button type="button" class="btn btn-emerald btn-xs" data-r-act="share" data-id="' + r.id + '" title="Copy welcome login template for this reseller">Copy Login</button>' +
               '<button type="button" class="btn btn-ghost btn-xs" data-r-act="users" data-id="' + r.id + '">Users</button>' +
-              '<button type="button" class="btn ' + (due > 0 ? 'btn-amber' : 'btn-ghost') + ' btn-xs" data-r-act="dues" data-id="' + r.id + '">' + (due > 0 ? 'Clear Dues' : 'Dues') + '</button>' +
+              '<button type="button" class="btn ' + (due > 0 ? 'btn-amber' : 'btn-primary') + ' btn-xs" data-r-act="dues" data-id="' + r.id + '" title="Clear dues or add Prepaid Wallet Top-Up">' + (due > 0 ? 'Clear / Top-Up' : '+ Top-Up') + '</button>' +
               '<button type="button" class="btn btn-ghost btn-xs" data-r-act="edit" data-id="' + r.id + '">Edit</button>' +
               '<button type="button" class="btn btn-danger btn-xs" data-r-act="del" data-id="' + r.id + '">Delete</button>' +
             '</div></td>' +
@@ -5411,9 +5422,11 @@ tinue<!DOCTYPE html>
           ? '<button type="button" class="btn btn-emerald btn-xs" data-p-act="approve" data-id="' + p.id + '">Approve</button>' +
             '<button type="button" class="btn btn-danger btn-xs" data-p-act="reject" data-id="' + p.id + '">Reject</button>'
           : '<span style="font-size:11.5px;color:var(--text-muted);">Resolved</span>';
+        const isTopup = String(p.type || '').toLowerCase() === 'topup' || String(p.note || '').includes('[WALLET TOP-UP]');
+        const typeTag = isTopup ? ' <span class="badge badge-emerald" style="font-size:10px;padding:2px 6px;">TOP-UP</span>' : '';
         return (
           '<tr>' +
-            '<td><div class="user-cell-name">' + esc(p.resellerName || ('#' + p.resellerId)) + '</div><div class="user-cell-email">' + esc(p.resellerEmail || '') + '</div></td>' +
+            '<td><div class="user-cell-name">' + esc(p.resellerName || ('#' + p.resellerId)) + typeTag + '</div><div class="user-cell-email">' + esc(p.resellerEmail || '') + '</div></td>' +
             '<td style="font-family:var(--font-mono);font-weight:700;">Rs. ' + Number(p.amount || 0).toLocaleString() + '</td>' +
             '<td>' + proofCell + '</td>' +
             '<td>' + esc(p.note || p.method || p.reference || '-') + '</td>' +

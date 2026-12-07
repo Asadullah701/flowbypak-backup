@@ -78,6 +78,11 @@ final class ResellerRoutes
             self::resellerCreateUser($r);
             return true;
         }
+        if ($method === 'POST' && $path === '/reseller/users/bulk') {
+            $r = Helpers::requireReseller();
+            self::resellerBulkCreateUsers($r);
+            return true;
+        }
         if ($method === 'PUT' && preg_match('#^/reseller/users/(\d+)$#', $path, $m)) {
             $r = Helpers::requireReseller();
             self::resellerUpdateUser($r, (int)$m[1]);
@@ -428,6 +433,7 @@ final class ResellerRoutes
                 'totalCharges' => $billingInfo['totalCharges'],
                 'totalPaid' => $billingInfo['totalPaid'],
                 'balanceDue' => $billingInfo['balanceDue'],
+                'walletBalance' => $billingInfo['walletBalance'],
                 'isOverdue' => $billingInfo['isOverdue'],
                 'currency' => 'PKR',
                 'usdtRate' => 280,
@@ -499,13 +505,20 @@ final class ResellerRoutes
             $proofUrl = $proof;
         }
 
+        $payType = strtolower(trim((string)($body['type'] ?? 'dues'))) === 'topup' ? 'topup' : 'dues';
+        $rawNote = !empty($body['note']) ? trim((string)$body['note']) : '';
+        $finalNote = $payType === 'topup'
+            ? ($rawNote !== '' ? "[WALLET TOP-UP] {$rawNote}" : '[WALLET TOP-UP] Advance prepaid wallet top-up')
+            : $rawNote;
+
         $newPayment = [
             'id' => $nextId,
             'resellerId' => $reqReseller['id'],
             'resellerName' => $reqReseller['name'],
             'resellerEmail' => $reqReseller['email'],
             'amount' => $paidAmount,
-            'note' => !empty($body['note']) ? trim((string)$body['note']) : '',
+            'type' => $payType,
+            'note' => $finalNote,
             'proof' => $proofUrl,
             'status' => 'pending',
             'createdAt' => Db::isoNow(),
@@ -515,7 +528,9 @@ final class ResellerRoutes
         Db::writeResellerPayments($payments);
         Http::json([
             'success' => true,
-            'message' => 'Payment submitted successfully. Admin will verify and update your balance.',
+            'message' => $payType === 'topup'
+                ? 'Wallet Top-Up request submitted! Once Admin approves, balance will be added to your wallet and auto-deducted as you create users.'
+                : 'Payment submitted successfully. Admin will verify and update your balance.',
             'payment' => $newPayment,
         ], 201);
     }
@@ -642,6 +657,233 @@ final class ResellerRoutes
             'planDurations' => Helpers::getPlanDurations($settings),
             'rates' => $billing ? $billing['rates'] : null,
         ]);
+    }
+
+    private static function generateRandomToken(int $len, string $alphabet): string
+    {
+        $out = '';
+        $max = strlen($alphabet) - 1;
+        for ($i = 0; $i < $len; $i++) {
+            $out .= $alphabet[random_int(0, $max)];
+        }
+        return $out;
+    }
+
+    private static function resellerBulkCreateUsers(array $reqReseller): void
+    {
+        $body = Http::body();
+        $count = max(1, min(50, (int)($body['count'] ?? 5)));
+        $plan = (string)($body['plan'] ?? 'pro');
+        $rawPrefix = preg_replace('/[^a-zA-Z0-9._-]/', '', strtolower(trim((string)($body['emailPrefix'] ?? ''))));
+        if ($rawPrefix === '') {
+            $rSlug = preg_replace('/[^a-z0-9]/', '', strtolower((string)($reqReseller['name'] ?? 'pf')));
+            $rawPrefix = substr($rSlug !== '' ? $rSlug : 'pf', 0, 8);
+        } else {
+            $rawPrefix = substr($rawPrefix, 0, 14);
+        }
+        $rawDomain = strtolower(trim((string)($body['emailDomain'] ?? 'gmail.com')));
+        $rawDomain = preg_replace('/[^a-z0-9.-]/', '', $rawDomain);
+        if ($rawDomain === '' || !str_contains($rawDomain, '.')) {
+            $rawDomain = 'gmail.com';
+        }
+        $useMysqlFast = \App\Database::isEnabled();
+        $resellerId = (int)$reqReseller['id'];
+        $settings = Db::readSettings();
+        $freshResellerMeta = $useMysqlFast ? (Db::findResellerByIdMysql($resellerId) ?: $reqReseller) : $reqReseller;
+        if (($freshResellerMeta['status'] ?? '') === 'suspended') {
+            Http::json(['error' => 'ResellerSuspended', 'message' => 'Your reseller account has been suspended by administrator.'], 403);
+        }
+
+        $allowed = (int)($freshResellerMeta['allowedUsers'] ?? 50);
+        $currentUsersCount = $useMysqlFast
+            ? Db::countUsersByResellerMysql($resellerId)
+            : count(Db::getUserIndexes(Db::readUsers())['byResellerId'][(string)$resellerId] ?? []);
+        if (($currentUsersCount + $count) > $allowed) {
+            $left = max(0, $allowed - $currentUsersCount);
+            Http::json([
+                'error' => 'QuotaExceeded',
+                'message' => "Cannot generate {$count} users — only {$left} quota slot(s) remaining out of {$allowed}. Contact Admin to increase quota.",
+            ], 403);
+        }
+
+        $planCredits = Helpers::getResellerPlanCredits($freshResellerMeta, $settings);
+        $rawPlanLow = strtolower(trim($plan));
+        $isDemoPlan = ($rawPlanLow === 'demo');
+        $chosenPlan = $isDemoPlan ? 'demo' : ($rawPlanLow === 'max' ? 'max' : 'pro');
+        $demoHours = null;
+        $nowIso = Db::isoNow();
+
+        if ($isDemoPlan) {
+            $rawDemoHrs = $body['demoHours'] ?? ($body['hours'] ?? 2);
+            $demoHours = is_numeric($rawDemoHrs) ? max(0.0005, min(2.0, (float)$rawDemoHrs)) : 2.0;
+            $demoSeconds = max(2, (int)round($demoHours * 3600));
+            $durationDays = 1;
+            $expiresAt = Db::isoNow($demoSeconds);
+            $assignedCredits = (int)($planCredits['demo'] ?? 2000);
+            $maxDevices = 1;
+            $billedDevices = 1;
+        } else {
+            $durationDays = Helpers::getPlanDurationDays($chosenPlan, $settings);
+            $expiresAt = Db::isoNow($durationDays * 86400);
+            $assignedCredits = $chosenPlan === 'max' ? (int)$planCredits['max'] : (int)$planCredits['pro'];
+            $allowMultiDev = !empty($freshResellerMeta['allowMultiDevice']);
+            $rawMaxDev = $body['maxDevices'] ?? ($body['devices'] ?? 1);
+            $reqDevices = is_numeric($rawMaxDev) ? max(1, min(5, (int)$rawMaxDev)) : 1;
+            if (!$allowMultiDev && $reqDevices > 1) {
+                Http::json([
+                    'error' => 'MultiDeviceDisabled',
+                    'message' => 'Multi-device allocation is disabled for your reseller account (1 Device only).',
+                ], 403);
+            }
+            $maxDevices = $allowMultiDev ? $reqDevices : 1;
+            $billedDevices = $maxDevices;
+        }
+
+        // Compute pre-creation billing so we can show exact wallet deduction
+        $beforeUsers = $useMysqlFast ? Db::readUsersByResellerMysql($resellerId) : Db::readUsers();
+        $billingBefore = Helpers::getResellerBillingInfo($freshResellerMeta, $beforeUsers, $settings);
+        $walletBefore = (float)($billingBefore['walletBalance'] ?? 0);
+        $ratePerUser = $isDemoPlan ? 0.0 : ((float)($billingBefore['rates'][$chosenPlan] ?? ($chosenPlan === 'max' ? 800 : 500)) * $billedDevices);
+        $totalBatchCost = $ratePerUser * $count;
+
+        $existingEmails = [];
+        $allUsersArr = $useMysqlFast ? null : Db::readUsers();
+        if (is_array($allUsersArr)) {
+            foreach ($allUsersArr as $eu) {
+                $existingEmails[Db::sanitizeEmail((string)($eu['email'] ?? ''))] = true;
+            }
+        }
+
+        $createdList = [];
+        $emailChars = 'abcdefghjkmnpqrstuvwxyz23456789';
+        $passChars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789';
+
+        for ($n = 0; $n < $count; $n++) {
+            $cleanEmail = '';
+            for ($try = 0; $try < 25; $try++) {
+                $randTag = self::generateRandomToken(6, $emailChars);
+                $cand = Db::sanitizeEmail("{$rawPrefix}{$randTag}@{$rawDomain}");
+                if ($cand === '' || isset($existingEmails[$cand])) {
+                    continue;
+                }
+                if ($useMysqlFast) {
+                    $dup = Db::findUserByLoginIdentifierMysql($cand);
+                    if ($dup && Db::sanitizeEmail($dup['email'] ?? '') === $cand) {
+                        $existingEmails[$cand] = true;
+                        continue;
+                    }
+                }
+                $cleanEmail = $cand;
+                $existingEmails[$cand] = true;
+                break;
+            }
+            if ($cleanEmail === '') {
+                continue;
+            }
+
+            $rawPass = self::generateRandomToken(8, $passChars);
+            $cleanPass = Helpers::normalizePasswordForEmail($rawPass, $cleanEmail);
+            $localPart = explode('@', $cleanEmail)[0] ?? 'user';
+            $cleanUsername = preg_replace('/[^a-zA-Z0-9_]/', '', $localPart) ?: ('user' . ($n + 1));
+
+            $nextId = $useMysqlFast ? Db::nextUserIdMysql() : (count($allUsersArr) ? max(array_map(fn($x) => (int)($x['id'] ?? 0), $allUsersArr)) + 1 : 1);
+            $newUser = [
+                'id' => $nextId,
+                'resellerId' => $resellerId,
+                'resellerName' => $freshResellerMeta['name'],
+                'resellerEmail' => $freshResellerMeta['email'],
+                'name' => $cleanUsername,
+                'username' => $cleanUsername,
+                'email' => $cleanEmail,
+                'passwordHash' => Db::hashPassword($cleanPass),
+                'plainPasswordHint' => $cleanPass,
+                'plan' => $chosenPlan,
+                'isDemo' => $isDemoPlan,
+                'demoHours' => $demoHours,
+                'maxDevices' => $maxDevices,
+                'billedDevices' => $billedDevices,
+                'credits' => $assignedCredits,
+                'creditsTotal' => $assignedCredits,
+                'planExpiresAt' => $expiresAt,
+                'requestedDays' => $durationDays,
+                'daysRemaining' => $durationDays,
+                'onboardingAccepted' => true,
+                'emailVerified' => true,
+                'isLocked' => false,
+                'status' => 'active',
+                'createdAt' => $nowIso,
+                'updatedAt' => $nowIso,
+            ];
+
+            Db::unmarkUserDeleted($cleanEmail);
+            if ($useMysqlFast) {
+                Db::upsertSingleUser($newUser);
+            } else {
+                $allUsersArr[] = $newUser;
+            }
+
+            $createdList[] = [
+                'id' => $nextId,
+                'email' => $cleanEmail,
+                'password' => $cleanPass,
+                'plan' => strtoupper($chosenPlan),
+                'credits' => $assignedCredits,
+                'days' => $isDemoPlan ? ($demoHours . 'h') : ($durationDays . ' Days'),
+                'maxDevices' => $maxDevices,
+                'expiresAt' => $expiresAt,
+            ];
+        }
+
+        $actualCount = count($createdList);
+        if ($actualCount === 0) {
+            Http::json(['success' => false, 'error' => 'GenerationFailed', 'message' => 'Could not generate unique accounts. Please try again.'], 500);
+        }
+
+        if ($useMysqlFast) {
+            \App\Database::pdo()->prepare('UPDATE resellers SET users_created = users_created + ? WHERE id = ?')
+                ->execute([$actualCount, $resellerId]);
+        } else {
+            Db::writeUsers($allUsersArr);
+            $resellers = Db::readResellers();
+            foreach ($resellers as $ri => $item) {
+                if ((int)($item['id'] ?? 0) === $resellerId) {
+                    $resellers[$ri]['usersCreated'] = (int)($resellers[$ri]['usersCreated'] ?? 0) + $actualCount;
+                    break;
+                }
+            }
+            Db::writeResellers($resellers);
+        }
+
+        // Compute updated wallet & balance due after batch creation
+        $afterUsers = $useMysqlFast ? Db::readUsersByResellerMysql($resellerId) : $allUsersArr;
+        $billingAfter = Helpers::getResellerBillingInfo($freshResellerMeta, $afterUsers, $settings);
+        $walletAfter = (float)($billingAfter['walletBalance'] ?? 0);
+        $deductedFromWallet = max(0, $walletBefore - $walletAfter);
+
+        // Clean blank-line gap between every account for 1-click copy & .txt download
+        $blocks = [];
+        foreach ($createdList as $idx => $item) {
+            $num = $idx + 1;
+            $blocks[] = "#{$num}\nEmail: {$item['email']}\nPassword: {$item['password']}\nPlan: {$item['plan']} ({$item['days']}) · {$item['credits']} Credits";
+        }
+        $copyText = implode("\n\n", $blocks) . "\n";
+
+        Http::json([
+            'success' => true,
+            'message' => "Generated {$actualCount} {$chosenPlan} account(s) successfully!" .
+                ($deductedFromWallet > 0 ? (' Rs. ' . number_format($deductedFromWallet) . ' deducted from Wallet Balance.') : ''),
+            'count' => $actualCount,
+            'created' => $createdList,
+            'copyText' => $copyText,
+            'batchCost' => $totalBatchCost,
+            'deductedFromWallet' => $deductedFromWallet,
+            'billing' => [
+                'totalCharges' => $billingAfter['totalCharges'],
+                'totalPaid' => $billingAfter['totalPaid'],
+                'balanceDue' => $billingAfter['balanceDue'],
+                'walletBalance' => $walletAfter,
+            ],
+        ], 201);
     }
 
     private static function resellerCreateUser(array $reqReseller): void
@@ -1377,16 +1619,21 @@ final class ResellerRoutes
                 $label = $r['name'] ?: $r['email'];
                 $fmt = number_format($payAmount);
                 $remFmt = number_format($updatedBilling['balanceDue']);
+                $walFmt = number_format($updatedBilling['walletBalance']);
                 $safeR = $resellers[$i];
                 unset($safeR['passwordHash']);
+                $msgExtra = $updatedBilling['walletBalance'] > 0
+                    ? "Prepaid Wallet Balance: Rs. {$walFmt}."
+                    : "Remaining due: Rs. {$remFmt}.";
                 Http::json([
                     'success' => true,
-                    'message' => "Payment of Rs. $fmt recorded for $label! Remaining balance: Rs. $remFmt.",
+                    'message' => "Top-Up / Payment of Rs. $fmt recorded for $label! {$msgExtra}",
                     'reseller' => $safeR,
                     'billing' => [
                         'totalCharges' => $updatedBilling['totalCharges'],
                         'totalPaid' => $updatedBilling['totalPaid'],
                         'balanceDue' => $updatedBilling['balanceDue'],
+                        'walletBalance' => $updatedBilling['walletBalance'],
                         'isOverdue' => $updatedBilling['isOverdue'],
                     ],
                 ]);
@@ -1455,6 +1702,7 @@ final class ResellerRoutes
                 'totalCharges' => $info['totalCharges'],
                 'totalPaid' => $info['totalPaid'],
                 'balanceDue' => $info['balanceDue'],
+                'walletBalance' => $info['walletBalance'],
             ];
         }
         Http::json(['success' => true, 'resellers' => $formatted]);
