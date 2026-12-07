@@ -6,265 +6,587 @@ $resellerTitle = 'PakFlow Reseller Portal';
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <title><?= htmlspecialchars($resellerTitle, ENT_QUOTES, 'UTF-8') ?></title>
   <link rel="icon" type="image/png" href="/logo.png" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
   <style>
     :root {
-      --bg: #07070f;
-      --bg2: #0d0e1a;
-      --card: rgba(17, 19, 34, 0.88);
-      --card-solid: #121424;
-      --border: rgba(148, 163, 184, 0.16);
-      --border-hi: rgba(139, 92, 246, 0.45);
-      --text: #f1f5f9;
-      --muted: #94a3b8;
+      --bg: #06070d;
+      --bg-elev: #0c0e19;
+      --card: rgba(15, 18, 32, 0.84);
+      --card-solid: #101324;
+      --card-hover: rgba(22, 26, 46, 0.92);
+      --border: rgba(148, 163, 184, 0.14);
+      --border-hi: rgba(139, 92, 246, 0.48);
+      --text: #f8fafc;
+      --text-2: #cbd5e1;
+      --muted: #8b9bb4;
       --primary: #7c3aed;
       --primary-hi: #8b5cf6;
+      --indigo: #6366f1;
       --emerald: #10b981;
+      --emerald-soft: rgba(16, 185, 129, 0.14);
       --amber: #f59e0b;
+      --amber-soft: rgba(245, 158, 11, 0.14);
       --rose: #ef4444;
+      --rose-soft: rgba(239, 68, 68, 0.14);
       --cyan: #06b6d4;
-      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-      --radius: 14px;
+      --font-sans: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, sans-serif;
+      --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      --radius: 16px;
+      --radius-sm: 11px;
+      --shadow-card: 0 12px 34px rgba(0, 0, 0, 0.34);
+      --ring: 0 0 0 3px rgba(139, 92, 246, 0.25);
     }
-    * { box-sizing: border-box; }
+
+    *, *::before, *::after { box-sizing: border-box; }
+
     html, body {
       margin: 0; padding: 0; min-height: 100%;
-      background: radial-gradient(circle at 12% 0%, rgba(124, 58, 237, 0.16), transparent 42%),
-                  radial-gradient(circle at 90% 10%, rgba(16, 185, 129, 0.10), transparent 38%),
-                  var(--bg);
+      background:
+        radial-gradient(ellipse 80% 50% at 15% -10%, rgba(124, 58, 237, 0.20), transparent 55%),
+        radial-gradient(ellipse 70% 45% at 88% 0%, rgba(16, 185, 129, 0.12), transparent 52%),
+        radial-gradient(ellipse 60% 40% at 50% 100%, rgba(99, 102, 241, 0.08), transparent 60%),
+        var(--bg);
+      background-attachment: fixed;
       color: var(--text);
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, sans-serif;
+      font-family: var(--font-sans);
+      font-size: 14px;
+      line-height: 1.5;
       -webkit-font-smoothing: antialiased;
+      overflow-x: hidden;
     }
-    .hidden { display: none !important; }
-    a { color: #a78bfa; text-decoration: none; }
-    a:hover { text-decoration: underline; }
 
-    /* Login View */
+    .hidden { display: none !important; }
+    .mono { font-family: var(--font-mono); }
+    a { color: #a78bfa; text-decoration: none; transition: color .15s; }
+    a:hover { color: #c4b5fd; }
+
+    /* Focus Accessibility */
+    button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible, a:focus-visible {
+      outline: none;
+      box-shadow: var(--ring);
+    }
+
+    /* Icons */
+    .ico { width: 16px; height: 16px; flex-shrink: 0; display: inline-block; vertical-align: middle; }
+    .ico-lg { width: 19px; height: 19px; flex-shrink: 0; }
+
+    /* ── LOGIN SCREEN ── */
     .login-wrap {
-      min-height: 100vh; display: flex; align-items: center; justify-content: center;
-      padding: 20px;
+      min-height: 100vh; min-height: 100dvh;
+      display: flex; align-items: center; justify-content: center;
+      padding: 24px 16px;
     }
     .login-card {
-      width: 100%; max-width: 420px; background: var(--card);
-      border: 1px solid var(--border); border-radius: 20px; padding: 28px 24px;
-      box-shadow: 0 24px 64px rgba(0, 0, 0, 0.55);
-      backdrop-filter: blur(18px);
+      width: 100%; max-width: 430px;
+      background: linear-gradient(180deg, rgba(19, 22, 40, 0.94), rgba(12, 14, 26, 0.96));
+      border: 1px solid rgba(148, 163, 184, 0.18);
+      border-radius: 22px; padding: 30px 26px;
+      box-shadow: 0 28px 70px rgba(0, 0, 0, 0.62), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+      backdrop-filter: blur(20px);
     }
-    .brand-row { display: flex; align-items: center; gap: 12px; margin-bottom: 20px; }
-    .brand-row img { width: 40px; height: 40px; border-radius: 11px; object-fit: cover; }
-    .brand-row h1 { margin: 0; font-size: 19px; font-weight: 800; letter-spacing: -0.02em; }
-    .brand-row p { margin: 2px 0 0; font-size: 12.5px; color: var(--muted); }
+    .brand-row { display: flex; align-items: center; gap: 14px; margin-bottom: 24px; }
+    .brand-logo-box {
+      width: 46px; height: 46px; border-radius: 14px; flex-shrink: 0;
+      background: linear-gradient(135deg, rgba(124, 58, 237, 0.25), rgba(16, 185, 129, 0.18));
+      border: 1px solid rgba(139, 92, 246, 0.38);
+      display: flex; align-items: center; justify-content: center; overflow: hidden;
+    }
+    .brand-logo-box img { width: 100%; height: 100%; object-fit: cover; }
+    .brand-row h1 { margin: 0; font-size: 20px; font-weight: 800; letter-spacing: -0.025em; }
+    .brand-row p { margin: 3px 0 0; font-size: 12.5px; color: var(--muted); }
+    .input-icon-wrap { position: relative; }
+    .input-icon-wrap .input { padding-right: 42px; }
+    .input-eye-btn {
+      position: absolute; right: 6px; top: 50%; transform: translateY(-50%);
+      width: 32px; height: 32px; border-radius: 8px; border: none;
+      background: transparent; color: var(--muted); cursor: pointer;
+      display: inline-flex; align-items: center; justify-content: center;
+      transition: color .15s, background .15s;
+    }
+    .input-eye-btn:hover { color: var(--text); background: rgba(255, 255, 255, 0.06); }
 
-    /* Shell */
+    /* ── TOPBAR ── */
     .topbar {
-      position: sticky; top: 0; z-index: 40;
-      background: rgba(9, 10, 20, 0.92); backdrop-filter: blur(16px);
+      position: sticky; top: 0; z-index: 50;
+      background: rgba(8, 10, 19, 0.86);
+      backdrop-filter: blur(18px);
+      -webkit-backdrop-filter: blur(18px);
       border-bottom: 1px solid var(--border);
-      padding: 10px 16px;
-      display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
     }
-    .topbar-left { display: flex; align-items: center; gap: 10px; min-width: 0; }
-    .topbar-left img { width: 32px; height: 32px; border-radius: 9px; flex-shrink: 0; }
-    .topbar-title { font-size: 15px; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .topbar-sub { font-size: 11.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .topbar-right { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .topbar-inner {
+      max-width: 1320px; margin: 0 auto;
+      padding: 11px 20px;
+      display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    }
+    .topbar-left { display: flex; align-items: center; gap: 11px; min-width: 0; }
+    .topbar-logo {
+      width: 36px; height: 36px; border-radius: 10px; flex-shrink: 0;
+      border: 1px solid rgba(139, 92, 246, 0.35); overflow: hidden;
+      background: rgba(124, 58, 237, 0.18);
+    }
+    .topbar-logo img { width: 100%; height: 100%; object-fit: cover; display: block; }
+    .topbar-meta { min-width: 0; }
+    .topbar-title-row { display: flex; align-items: center; gap: 7px; }
+    .topbar-title {
+      font-size: 15px; font-weight: 800; letter-spacing: -0.015em;
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 240px;
+    }
+    .partner-pill {
+      font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em;
+      padding: 2px 7px; border-radius: 999px;
+      background: rgba(139, 92, 246, 0.16); color: #c4b5fd;
+      border: 1px solid rgba(139, 92, 246, 0.32);
+    }
+    .topbar-sub {
+      font-size: 11.5px; color: var(--muted);
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 240px;
+    }
+    .topbar-right { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
 
-    .container { max-width: 1280px; margin: 0 auto; padding: 16px; }
+    /* Currency Segmented Control */
+    .curr-switch {
+      display: inline-flex; align-items: center;
+      background: rgba(255, 255, 255, 0.04);
+      border: 1px solid var(--border);
+      border-radius: 10px; padding: 3px; gap: 2px;
+    }
+    .curr-btn {
+      border: none; background: transparent; color: var(--muted);
+      font-family: var(--font-sans); font-size: 11.5px; font-weight: 700;
+      padding: 5px 10px; border-radius: 7px; cursor: pointer;
+      transition: all .16s ease; white-space: nowrap;
+    }
+    .curr-btn:hover { color: var(--text); }
+    .curr-btn.active {
+      background: linear-gradient(135deg, #7c3aed, #6366f1);
+      color: #fff; box-shadow: 0 3px 10px rgba(124, 58, 237, 0.35);
+    }
 
-    /* Nav Tabs */
+    .top-pill-group { display: flex; align-items: center; gap: 7px; }
+
+    /* ── MAIN SHELL ── */
+    .container {
+      max-width: 1320px; margin: 0 auto;
+      padding: 20px 20px 36px;
+    }
+
+    /* Broadcast Notice */
+    .notice-banner {
+      display: flex; align-items: flex-start; gap: 12px;
+      padding: 13px 16px; border-radius: 14px; margin-bottom: 18px;
+      background: linear-gradient(135deg, rgba(124, 58, 237, 0.16), rgba(6, 182, 212, 0.09));
+      border: 1px solid rgba(139, 92, 246, 0.35);
+      font-size: 13px; line-height: 1.5;
+    }
+    .notice-icon {
+      width: 32px; height: 32px; border-radius: 9px; flex-shrink: 0;
+      background: rgba(139, 92, 246, 0.22); color: #ddd6fe;
+      display: flex; align-items: center; justify-content: center;
+    }
+
+    /* ── KPI STAT CARDS ── */
+    .kpi-grid {
+      display: grid; grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 14px; margin-bottom: 20px;
+    }
+    .kpi-card {
+      position: relative; overflow: hidden;
+      background: var(--card); border: 1px solid var(--border);
+      border-radius: var(--radius); padding: 16px 17px;
+      display: flex; flex-direction: column; gap: 6px;
+      box-shadow: var(--shadow-card);
+      transition: border-color .18s, transform .18s;
+    }
+    .kpi-card::before {
+      content: ''; position: absolute; top: 0; left: 0; right: 0; height: 2px;
+      background: linear-gradient(90deg, transparent, rgba(148, 163, 184, 0.28), transparent);
+    }
+    .kpi-card.wallet-hi {
+      border-color: rgba(16, 185, 129, 0.38);
+      background: linear-gradient(145deg, rgba(16, 185, 129, 0.13), rgba(15, 18, 32, 0.92));
+    }
+    .kpi-card.wallet-hi::before {
+      background: linear-gradient(90deg, #10b981, #34d399, transparent);
+    }
+    .kpi-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .kpi-label {
+      font-size: 11px; font-weight: 700; color: var(--muted);
+      text-transform: uppercase; letter-spacing: 0.06em;
+    }
+    .kpi-ico {
+      width: 30px; height: 30px; border-radius: 9px;
+      display: flex; align-items: center; justify-content: center; flex-shrink: 0;
+    }
+    .kpi-ico.em { background: rgba(16, 185, 129, 0.15); color: #34d399; }
+    .kpi-ico.am { background: rgba(245, 158, 11, 0.15); color: #fbbf24; }
+    .kpi-ico.pu { background: rgba(139, 92, 246, 0.16); color: #c4b5fd; }
+    .kpi-ico.cy { background: rgba(6, 182, 212, 0.15); color: #38bdf8; }
+    .kpi-val {
+      font-size: 23px; font-weight: 800; font-family: var(--font-mono);
+      letter-spacing: -0.025em; line-height: 1.2;
+    }
+    .kpi-sub { font-size: 11.5px; color: var(--muted); line-height: 1.4; }
+    .kpi-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 2px; }
+    .quota-bar {
+      width: 100%; height: 5px; border-radius: 999px;
+      background: rgba(148, 163, 184, 0.14); overflow: hidden; margin-top: 2px;
+    }
+    .quota-bar-fill {
+      height: 100%; border-radius: 999px;
+      background: linear-gradient(90deg, #7c3aed, #06b6d4);
+      transition: width .35s ease;
+    }
+
+    /* ── DESKTOP NAV TABS ── */
     .nav-tabs {
-      display: flex; gap: 6px; overflow-x: auto; padding-bottom: 4px; margin-bottom: 16px;
-      scrollbar-width: none;
+      display: flex; align-items: center; gap: 8px;
+      background: rgba(15, 18, 32, 0.72);
+      border: 1px solid var(--border);
+      border-radius: 14px; padding: 5px;
+      margin-bottom: 18px; overflow-x: auto; scrollbar-width: none;
     }
     .nav-tabs::-webkit-scrollbar { display: none; }
     .nav-tab {
-      flex-shrink: 0; padding: 9px 15px; border-radius: 10px;
-      background: rgba(255, 255, 255, 0.04); border: 1px solid var(--border);
-      color: var(--muted); font-size: 13px; font-weight: 700; cursor: pointer;
-      transition: all .15s ease;
+      flex: 1 1 auto; display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+      padding: 10px 16px; border-radius: 10px; border: 1px solid transparent;
+      background: transparent; color: var(--muted);
+      font-family: var(--font-sans); font-size: 13px; font-weight: 700;
+      cursor: pointer; white-space: nowrap; transition: all .16s ease;
     }
-    .nav-tab:hover { color: var(--text); border-color: rgba(148, 163, 184, 0.35); }
+    .nav-tab:hover { color: var(--text); background: rgba(255, 255, 255, 0.04); }
     .nav-tab.active {
       background: linear-gradient(135deg, #7c3aed, #6366f1); color: #fff;
-      border-color: transparent; box-shadow: 0 6px 18px rgba(124, 58, 237, 0.35);
+      box-shadow: 0 6px 18px rgba(124, 58, 237, 0.32);
+    }
+    .tab-count {
+      font-size: 11px; font-family: var(--font-mono); font-weight: 700;
+      padding: 1px 7px; border-radius: 999px;
+      background: rgba(255, 255, 255, 0.14); color: inherit;
     }
 
-    /* Cards & Grids */
+    /* ── MOBILE BOTTOM NAV ── */
+    .mobile-bottom-nav {
+      display: none;
+      position: fixed; bottom: 0; left: 0; right: 0; z-index: 60;
+      background: rgba(9, 11, 22, 0.94);
+      backdrop-filter: blur(20px);
+      -webkit-backdrop-filter: blur(20px);
+      border-top: 1px solid rgba(148, 163, 184, 0.18);
+      padding: 6px 8px calc(6px + env(safe-area-inset-bottom, 0px));
+      grid-template-columns: repeat(4, 1fr); gap: 4px;
+    }
+    .mnav-btn {
+      display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
+      min-height: 48px; border-radius: 11px; border: none;
+      background: transparent; color: var(--muted);
+      font-family: var(--font-sans); font-size: 10.5px; font-weight: 700;
+      cursor: pointer; transition: color .15s, background .15s;
+    }
+    .mnav-btn.active {
+      color: #c4b5fd;
+      background: rgba(124, 58, 237, 0.18);
+    }
+
+    /* ── CARDS & GRIDS ── */
     .card {
-      background: var(--card); border: 1px solid var(--border); border-radius: var(--radius);
-      padding: 16px; margin-bottom: 16px; backdrop-filter: blur(12px);
+      background: var(--card); border: 1px solid var(--border);
+      border-radius: var(--radius); padding: 20px; margin-bottom: 18px;
+      backdrop-filter: blur(14px); box-shadow: var(--shadow-card);
     }
     .card-head {
       display: flex; align-items: flex-start; justify-content: space-between;
-      gap: 12px; flex-wrap: wrap; margin-bottom: 14px;
+      gap: 14px; flex-wrap: wrap; margin-bottom: 16px;
     }
-    .card-title { margin: 0; font-size: 15.5px; font-weight: 800; }
-    .card-desc { margin: 3px 0 0; font-size: 12.5px; color: var(--muted); }
+    .card-title-row { display: flex; align-items: center; gap: 9px; }
+    .card-title { margin: 0; font-size: 16px; font-weight: 800; letter-spacing: -0.015em; }
+    .card-desc { margin: 4px 0 0; font-size: 12.5px; color: var(--muted); line-height: 1.45; }
+    .card-actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
 
-    .kpi-grid {
-      display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-bottom: 16px;
+    .grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+    .grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+    .toolbar-grid {
+      display: grid; grid-template-columns: minmax(0, 1fr) 210px; gap: 10px; margin-bottom: 14px;
     }
-    .kpi-card {
-      background: var(--card); border: 1px solid var(--border); border-radius: var(--radius);
-      padding: 14px 15px; display: flex; flex-direction: column; gap: 4px;
-    }
-    .kpi-card.wallet-hi {
-      border-color: rgba(16, 185, 129, 0.42);
-      background: linear-gradient(135deg, rgba(16, 185, 129, 0.13), rgba(17, 19, 34, 0.92));
-    }
-    .kpi-label { font-size: 11.5px; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; }
-    .kpi-val { font-size: 22px; font-weight: 800; font-family: var(--mono); letter-spacing: -0.02em; }
-    .kpi-sub { font-size: 11.5px; color: var(--muted); }
 
-    .grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
-    .grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
-
-    /* Form Controls */
-    .field { margin-bottom: 12px; }
-    .field label { display: block; font-size: 12px; font-weight: 700; color: #cbd5e1; margin-bottom: 5px; }
+    /* ── FORM CONTROLS ── */
+    .field { margin-bottom: 14px; }
+    .field label {
+      display: block; font-size: 12px; font-weight: 700;
+      color: var(--text-2); margin-bottom: 6px;
+    }
     .input, .select, .textarea {
-      width: 100%; background: rgba(7, 8, 18, 0.85); color: var(--text);
-      border: 1px solid var(--border); border-radius: 10px;
-      padding: 10px 12px; font-size: 13.5px; font-family: inherit;
-      outline: none; transition: border-color .15s;
+      width: 100%; min-height: 42px;
+      background: rgba(6, 8, 17, 0.88); color: var(--text);
+      border: 1px solid rgba(148, 163, 184, 0.2); border-radius: var(--radius-sm);
+      padding: 10px 13px; font-size: 13.5px; font-family: inherit;
+      outline: none; transition: border-color .15s, box-shadow .15s, background .15s;
     }
-    .input:focus, .select:focus, .textarea:focus { border-color: var(--primary-hi); }
-    .textarea { resize: vertical; min-height: 110px; font-family: var(--mono); font-size: 12.5px; line-height: 1.5; }
+    .input::placeholder, .textarea::placeholder { color: #64748b; }
+    .input:hover, .select:hover, .textarea:hover { border-color: rgba(148, 163, 184, 0.35); }
+    .input:focus, .select:focus, .textarea:focus {
+      border-color: var(--primary-hi); box-shadow: var(--ring);
+      background: rgba(8, 10, 22, 0.96);
+    }
+    .textarea { resize: vertical; min-height: 124px; font-family: var(--font-mono); font-size: 12.5px; line-height: 1.55; }
 
-    /* Buttons */
+    /* ── BUTTONS ── */
     .btn {
-      display: inline-flex; align-items: center; justify-content: center; gap: 6px;
-      border-radius: 10px; border: 1px solid transparent; padding: 9px 14px;
-      font-size: 13px; font-weight: 700; cursor: pointer; font-family: inherit;
-      transition: transform .08s, opacity .15s, background .15s;
-      white-space: nowrap;
+      display: inline-flex; align-items: center; justify-content: center; gap: 7px;
+      min-height: 40px; border-radius: var(--radius-sm); border: 1px solid transparent;
+      padding: 9px 15px; font-size: 13px; font-weight: 700; cursor: pointer;
+      font-family: inherit; white-space: nowrap;
+      transition: transform .1s ease, opacity .15s, background .15s, border-color .15s, box-shadow .15s;
     }
     .btn:active { transform: scale(0.98); }
-    .btn:disabled { opacity: 0.55; cursor: not-allowed; }
-    .btn-primary { background: linear-gradient(135deg, #7c3aed, #6366f1); color: #fff; box-shadow: 0 6px 16px rgba(124, 58, 237, 0.3); }
-    .btn-emerald { background: linear-gradient(135deg, #059669, #10b981); color: #fff; box-shadow: 0 6px 16px rgba(16, 185, 129, 0.28); }
-    .btn-amber { background: rgba(245, 158, 11, 0.16); color: #fbbf24; border-color: rgba(245, 158, 11, 0.4); }
-    .btn-danger { background: rgba(239, 68, 68, 0.15); color: #fca5a5; border-color: rgba(239, 68, 68, 0.35); }
-    .btn-ghost { background: rgba(255, 255, 255, 0.05); color: var(--text); border-color: var(--border); }
-    .btn-ghost:hover { background: rgba(255, 255, 255, 0.1); }
-    .btn-sm { padding: 6px 10px; font-size: 12px; border-radius: 8px; }
-    .btn-xs { padding: 4px 8px; font-size: 11.5px; border-radius: 7px; }
+    .btn:disabled { opacity: 0.55; cursor: not-allowed; transform: none; }
+    .btn-primary {
+      background: linear-gradient(135deg, #7c3aed, #6366f1); color: #fff;
+      box-shadow: 0 6px 18px rgba(124, 58, 237, 0.30);
+    }
+    .btn-primary:hover:not(:disabled) { box-shadow: 0 8px 22px rgba(124, 58, 237, 0.44); filter: brightness(1.06); }
+    .btn-emerald {
+      background: linear-gradient(135deg, #059669, #10b981); color: #fff;
+      box-shadow: 0 6px 18px rgba(16, 185, 129, 0.28);
+    }
+    .btn-emerald:hover:not(:disabled) { box-shadow: 0 8px 22px rgba(16, 185, 129, 0.42); filter: brightness(1.06); }
+    .btn-amber {
+      background: rgba(245, 158, 11, 0.14); color: #fcd34d;
+      border-color: rgba(245, 158, 11, 0.36);
+    }
+    .btn-amber:hover:not(:disabled) { background: rgba(245, 158, 11, 0.22); }
+    .btn-danger {
+      background: rgba(239, 68, 68, 0.13); color: #fca5a5;
+      border-color: rgba(239, 68, 68, 0.32);
+    }
+    .btn-danger:hover:not(:disabled) { background: rgba(239, 68, 68, 0.22); }
+    .btn-ghost {
+      background: rgba(255, 255, 255, 0.045); color: var(--text);
+      border-color: var(--border);
+    }
+    .btn-ghost:hover:not(:disabled) { background: rgba(255, 255, 255, 0.09); border-color: rgba(148, 163, 184, 0.3); }
+    .btn-sm { min-height: 35px; padding: 7px 12px; font-size: 12.2px; border-radius: 9px; }
+    .btn-xs { min-height: 30px; padding: 5px 9px; font-size: 11.5px; border-radius: 8px; }
     .btn-block { width: 100%; }
 
-    /* Chips & Badges */
-    .chips { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px; }
+    /* ── CHIPS & BADGES ── */
+    .chips { display: flex; gap: 7px; flex-wrap: wrap; margin-top: 8px; }
     .chip {
-      padding: 5px 10px; border-radius: 8px; font-size: 12px; font-weight: 700;
-      background: rgba(255, 255, 255, 0.05); border: 1px solid var(--border);
-      color: var(--text); cursor: pointer;
+      min-height: 34px; padding: 6px 12px; border-radius: 9px;
+      font-size: 12px; font-weight: 700; font-family: var(--font-mono);
+      background: rgba(255, 255, 255, 0.04); border: 1px solid var(--border);
+      color: var(--text-2); cursor: pointer; transition: all .15s;
     }
-    .chip:hover, .chip.active {
-      background: rgba(124, 58, 237, 0.22); border-color: var(--primary-hi); color: #ddd6fe;
+    .chip:hover { border-color: rgba(139, 92, 246, 0.5); color: #fff; }
+    .chip.active {
+      background: rgba(124, 58, 237, 0.24); border-color: var(--primary-hi);
+      color: #ede9fe; box-shadow: 0 3px 10px rgba(124, 58, 237, 0.25);
     }
     .badge {
-      display: inline-flex; align-items: center; gap: 4px; padding: 3px 8px;
-      border-radius: 999px; font-size: 11px; font-weight: 700; white-space: nowrap;
+      display: inline-flex; align-items: center; gap: 5px; padding: 4px 10px;
+      border-radius: 999px; font-size: 11.2px; font-weight: 700; white-space: nowrap;
+      letter-spacing: 0.01em;
     }
-    .badge-emerald { background: rgba(16, 185, 129, 0.16); color: #6ee7b7; border: 1px solid rgba(16, 185, 129, 0.38); }
-    .badge-purple { background: rgba(139, 92, 246, 0.18); color: #ddd6fe; border: 1px solid rgba(139, 92, 246, 0.4); }
-    .badge-amber { background: rgba(245, 158, 11, 0.16); color: #fcd34d; border: 1px solid rgba(245, 158, 11, 0.38); }
-    .badge-rose { background: rgba(239, 68, 68, 0.16); color: #fca5a5; border: 1px solid rgba(239, 68, 68, 0.38); }
-    .badge-muted { background: rgba(148, 163, 184, 0.14); color: #cbd5e1; border: 1px solid rgba(148, 163, 184, 0.25); }
+    .badge-emerald { background: rgba(16, 185, 129, 0.14); color: #6ee7b7; border: 1px solid rgba(16, 185, 129, 0.34); }
+    .badge-purple { background: rgba(139, 92, 246, 0.16); color: #ddd6fe; border: 1px solid rgba(139, 92, 246, 0.36); }
+    .badge-amber { background: rgba(245, 158, 11, 0.14); color: #fcd34d; border: 1px solid rgba(245, 158, 11, 0.34); }
+    .badge-rose { background: rgba(239, 68, 68, 0.14); color: #fca5a5; border: 1px solid rgba(239, 68, 68, 0.34); }
+    .badge-muted { background: rgba(148, 163, 184, 0.12); color: #cbd5e1; border: 1px solid rgba(148, 163, 184, 0.24); }
 
-    /* Broadcast Banner */
-    .notice-banner {
-      padding: 12px 15px; border-radius: 12px; margin-bottom: 16px;
-      background: linear-gradient(135deg, rgba(124, 58, 237, 0.18), rgba(6, 182, 212, 0.10));
-      border: 1px solid rgba(139, 92, 246, 0.38);
-      font-size: 13px; line-height: 1.5;
+    /* ── DESKTOP TABLES + MOBILE CARD LISTS ── */
+    .table-wrap {
+      width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch;
+      border: 1px solid var(--border); border-radius: 13px;
+      background: rgba(7, 9, 18, 0.52);
     }
-
-    /* Tables */
-    .table-wrap { width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; }
     table { width: 100%; border-collapse: collapse; min-width: 680px; }
-    th, td { text-align: left; padding: 10px 10px; border-bottom: 1px solid rgba(148, 163, 184, 0.12); font-size: 12.8px; vertical-align: middle; }
-    th { font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); font-weight: 700; }
-    .mono { font-family: var(--mono); }
-    .actions-row { display: flex; gap: 5px; flex-wrap: wrap; }
+    thead th {
+      text-align: left; padding: 11px 14px;
+      font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em;
+      color: var(--muted); font-weight: 700;
+      background: rgba(255, 255, 255, 0.025);
+      border-bottom: 1px solid var(--border);
+    }
+    tbody td {
+      text-align: left; padding: 12px 14px;
+      border-bottom: 1px solid rgba(148, 163, 184, 0.09);
+      font-size: 13px; vertical-align: middle;
+    }
+    tbody tr:last-child td { border-bottom: none; }
+    tbody tr { transition: background .12s; }
+    tbody tr:hover { background: rgba(139, 92, 246, 0.05); }
+    .actions-row { display: flex; gap: 6px; flex-wrap: wrap; }
 
-    /* Bulk Output Preview */
+    /* Mobile stacked cards (shown <= 760px) */
+    .mobile-list { display: none; flex-direction: column; gap: 10px; }
+    .m-item {
+      background: rgba(8, 10, 20, 0.78);
+      border: 1px solid var(--border); border-radius: 14px;
+      padding: 14px; display: flex; flex-direction: column; gap: 10px;
+    }
+    .m-item-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
+    .m-email { font-weight: 800; font-size: 13.5px; word-break: break-all; color: var(--text); }
+    .m-sub { font-size: 12px; color: var(--muted); margin-top: 2px; word-break: break-all; }
+    .m-meta-row {
+      display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px;
+      padding: 9px 10px; border-radius: 10px;
+      background: rgba(255, 255, 255, 0.03); border: 1px solid rgba(148, 163, 184, 0.1);
+    }
+    .m-meta-lbl { font-size: 10px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); font-weight: 700; }
+    .m-meta-val { font-size: 12.2px; font-weight: 700; margin-top: 2px; }
+    .m-actions { display: grid; grid-template-columns: 1fr auto; gap: 8px; }
+
+    /* ── BULK GENERATOR SPECIFICS ── */
+    .cost-banner {
+      padding: 14px 16px; border-radius: 13px; margin-bottom: 16px;
+      background: linear-gradient(135deg, rgba(16, 185, 129, 0.10), rgba(15, 18, 32, 0.85));
+      border: 1px solid rgba(16, 185, 129, 0.34);
+      display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+      font-size: 13.2px;
+    }
     .bulk-preview {
-      background: #060711; border: 1px solid rgba(16, 185, 129, 0.38); border-radius: 12px;
-      padding: 14px; font-family: var(--mono); font-size: 12.5px; line-height: 1.65;
-      white-space: pre-wrap; word-break: break-all; max-height: 360px; overflow-y: auto;
-      color: #e2e8f0;
+      background: #05060d; border: 1px solid rgba(16, 185, 129, 0.35);
+      border-radius: 13px; padding: 16px; font-family: var(--font-mono);
+      font-size: 12.5px; line-height: 1.7;
+      white-space: pre-wrap; word-break: break-all;
+      max-height: 380px; overflow-y: auto; color: #e2e8f0; margin: 0;
     }
 
     /* Checkbox Row */
     .check-row {
-      display: flex; align-items: center; gap: 10px; padding: 10px 12px;
-      border-radius: 10px; background: rgba(255, 255, 255, 0.03);
+      display: flex; align-items: center; gap: 11px; padding: 12px 14px;
+      border-radius: 12px; background: rgba(255, 255, 255, 0.03);
       border: 1px solid var(--border); cursor: pointer; font-size: 13px;
+      transition: border-color .15s, background .15s;
     }
-    .check-row input[type="checkbox"] { width: 17px; height: 17px; accent-color: var(--primary-hi); flex-shrink: 0; }
+    .check-row:hover { border-color: rgba(139, 92, 246, 0.4); background: rgba(139, 92, 246, 0.05); }
+    .check-row input[type="checkbox"] { width: 18px; height: 18px; accent-color: var(--primary-hi); flex-shrink: 0; }
 
-    /* Modal */
+    /* Bank Copy Rows */
+    .bank-row {
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      padding: 11px 13px; border-radius: 12px;
+      background: rgba(6, 8, 17, 0.72); border: 1px solid var(--border);
+    }
+    .bank-lbl { font-size: 11px; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; }
+    .bank-val { font-family: var(--font-mono); font-size: 13.5px; font-weight: 700; margin-top: 2px; word-break: break-all; }
+
+    /* Rate Hint Pill */
+    .rate-hint {
+      display: inline-flex; align-items: center; gap: 6px;
+      font-size: 11.8px; color: #6ee7b7; font-family: var(--font-mono);
+      margin-top: 7px; padding: 4px 10px; border-radius: 8px;
+      background: rgba(16, 185, 129, 0.10); border: 1px solid rgba(16, 185, 129, 0.25);
+    }
+
+    /* ── MODAL ── */
     .modal-backdrop {
-      position: fixed; inset: 0; z-index: 90; background: rgba(0, 0, 0, 0.72);
+      position: fixed; inset: 0; z-index: 100; background: rgba(2, 4, 10, 0.76);
       display: flex; align-items: center; justify-content: center; padding: 16px;
-      backdrop-filter: blur(6px);
+      backdrop-filter: blur(8px);
+      animation: fadeIn .16s ease;
     }
     .modal-box {
-      width: 100%; max-width: 480px; max-height: 92vh; overflow-y: auto;
+      width: 100%; max-width: 490px; max-height: 90dvh; overflow-y: auto;
       background: var(--card-solid); border: 1px solid var(--border-hi);
-      border-radius: 16px; padding: 20px; box-shadow: 0 24px 64px rgba(0, 0, 0, 0.65);
+      border-radius: 18px; padding: 22px;
+      box-shadow: 0 28px 70px rgba(0, 0, 0, 0.72);
+      animation: popUp .18s ease;
     }
-    .modal-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 14px; }
-    .modal-head h3 { margin: 0; font-size: 16px; font-weight: 800; }
+    .modal-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 16px; }
+    .modal-head h3 { margin: 0; font-size: 16.5px; font-weight: 800; }
 
-    /* Toast */
+    /* ── TOAST ── */
     .toast {
-      position: fixed; top: 14px; left: 50%; transform: translateX(-50%);
-      z-index: 200; padding: 10px 16px; border-radius: 11px;
-      font-size: 13px; font-weight: 700; background: #14172b;
+      position: fixed; top: 16px; left: 50%; transform: translateX(-50%);
+      z-index: 200; padding: 11px 18px; border-radius: 12px;
+      font-size: 13px; font-weight: 700; background: #12162b;
       border: 1px solid rgba(16, 185, 129, 0.55); color: #6ee7b7;
-      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.6); max-width: 92vw; text-align: center;
+      box-shadow: 0 14px 36px rgba(0, 0, 0, 0.65); max-width: 92vw; text-align: center;
+      backdrop-filter: blur(12px);
     }
     .toast.error { border-color: rgba(239, 68, 68, 0.65); color: #fca5a5; }
 
     .err-box {
-      padding: 10px 12px; border-radius: 10px; background: rgba(239, 68, 68, 0.14);
-      border: 1px solid rgba(239, 68, 68, 0.4); color: #fca5a5; font-size: 12.5px;
-      margin-bottom: 12px;
+      padding: 11px 13px; border-radius: 11px; background: var(--rose-soft);
+      border: 1px solid rgba(239, 68, 68, 0.42); color: #fca5a5; font-size: 12.8px;
+      margin-bottom: 14px;
     }
 
-    /* Responsive Breakpoints */
-    @media (max-width: 960px) {
+    .empty-state {
+      text-align: center; padding: 34px 16px; color: var(--muted); font-size: 13.2px;
+    }
+
+    @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+    @keyframes popUp { from { opacity: 0; transform: translateY(8px) scale(0.98); } to { opacity: 1; transform: none; } }
+
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after { animation: none !important; transition: none !important; }
+    }
+
+    /* ── RESPONSIVE BREAKPOINTS ── */
+    @media (max-width: 1024px) {
       .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
       .grid-3 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .top-pill-group { display: none; }
     }
-    @media (max-width: 640px) {
-      .container { padding: 12px; }
-      .topbar { padding: 10px 12px; }
-      .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
-      .kpi-card { padding: 11px 12px; }
+
+    @media (max-width: 760px) {
+      body { padding-bottom: 74px; }
+      .topbar-inner { padding: 10px 14px; }
+      .partner-pill { display: none; }
+      .topbar-title { font-size: 14px; max-width: 145px; }
+      .topbar-sub { font-size: 11px; max-width: 145px; }
+      .hide-xs { display: none; }
+
+      .container { padding: 14px 12px 24px; }
+      .nav-tabs { display: none; }
+      .mobile-bottom-nav { display: grid; }
+
+      .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-bottom: 14px; }
+      .kpi-card { padding: 13px; gap: 4px; border-radius: 14px; }
+      .kpi-ico { width: 26px; height: 26px; border-radius: 7px; }
       .kpi-val { font-size: 17px; }
-      .grid-2, .grid-3 { grid-template-columns: 1fr; }
-      .card { padding: 13px; }
-      .btn { padding: 9px 12px; font-size: 12.5px; }
-      .topbar-right { width: 100%; justify-content: space-between; }
+      .kpi-label { font-size: 10px; }
+      .kpi-sub { font-size: 11px; }
+
+      .card { padding: 15px; border-radius: 14px; margin-bottom: 14px; }
+      .card-title { font-size: 15px; }
+      .card-actions { width: 100%; }
+      .card-actions .btn { flex: 1 1 auto; }
+
+      .grid-2, .grid-3, .toolbar-grid { grid-template-columns: 1fr; gap: 10px; }
+
+      /* Switch Desktop Tables to Native Mobile Cards */
+      .table-wrap { display: none; }
+      .mobile-list { display: flex; }
+
+      .modal-backdrop { align-items: flex-end; padding: 0; }
+      .modal-box {
+        max-width: 100%; border-radius: 20px 20px 0 0;
+        padding: 20px 16px calc(20px + env(safe-area-inset-bottom, 0px));
+        border-left: none; border-right: none; border-bottom: none;
+      }
     }
   </style>
 </head>
 <body>
-  <div id="toast" class="toast hidden"></div>
+  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
   <!-- LOGIN VIEW -->
   <section id="loginView" class="login-wrap">
     <div class="login-card">
       <div class="brand-row">
-        <img src="/logo.png" alt="PakFlow" onerror="this.style.display='none'" />
+        <div class="brand-logo-box">
+          <img src="/logo.png" alt="PakFlow" onerror="this.style.display='none'" />
+        </div>
         <div>
           <h1>PakFlow Reseller Portal</h1>
-          <p>Sign in to manage users, bulk generate &amp; top-up wallet</p>
+          <p>Manage clients, bulk accounts &amp; prepaid wallet</p>
         </div>
       </div>
       <div id="loginErr" class="err-box hidden"></div>
@@ -275,11 +597,16 @@ $resellerTitle = 'PakFlow Reseller Portal';
         </div>
         <div class="field">
           <label for="loginPassword">Password</label>
-          <input id="loginPassword" class="input" type="password" required placeholder="••••••••" autocomplete="current-password" />
+          <div class="input-icon-wrap">
+            <input id="loginPassword" class="input" type="password" required placeholder="Enter password" autocomplete="current-password" />
+            <button id="toggleLoginPassBtn" type="button" class="input-eye-btn" aria-label="Show or hide password">
+              <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>
+            </button>
+          </div>
         </div>
-        <button id="loginSubmitBtn" type="submit" class="btn btn-primary btn-block">Sign In to Reseller Panel</button>
+        <button id="loginSubmitBtn" type="submit" class="btn btn-primary btn-block" style="min-height:44px;margin-top:4px;">Sign In to Reseller Panel</button>
       </form>
-      <div style="margin-top:14px;text-align:center;font-size:12px;color:var(--muted);">
+      <div style="margin-top:18px;text-align:center;font-size:12.5px;color:var(--muted);">
         <a href="/">← Back to Flow by Pak</a>
       </div>
     </div>
@@ -288,18 +615,38 @@ $resellerTitle = 'PakFlow Reseller Portal';
   <!-- MAIN PORTAL -->
   <div id="portalView" class="hidden">
     <header class="topbar">
-      <div class="topbar-left">
-        <img src="/logo.png" alt="PakFlow" onerror="this.style.display='none'" />
-        <div style="min-width:0;">
-          <div id="topResellerName" class="topbar-title">Reseller Portal</div>
-          <div id="topResellerEmail" class="topbar-sub"></div>
+      <div class="topbar-inner">
+        <div class="topbar-left">
+          <div class="topbar-logo">
+            <img src="/logo.png" alt="PakFlow" onerror="this.style.display='none'" />
+          </div>
+          <div class="topbar-meta">
+            <div class="topbar-title-row">
+              <div id="topResellerName" class="topbar-title">Reseller Portal</div>
+              <span class="partner-pill">Partner</span>
+            </div>
+            <div id="topResellerEmail" class="topbar-sub"></div>
+          </div>
         </div>
-      </div>
-      <div class="topbar-right">
-        <span id="topWalletBadge" class="badge badge-emerald">Wallet: Rs. 0</span>
-        <span id="topQuotaBadge" class="badge badge-purple">Quota: 0 / 50</span>
-        <button id="refreshBtn" type="button" class="btn btn-ghost btn-sm">↻ Refresh</button>
-        <button id="logoutBtn" type="button" class="btn btn-danger btn-sm">Sign Out</button>
+
+        <div class="topbar-right">
+          <div id="currencySwitch" class="curr-switch" role="group" aria-label="Display currency">
+            <button type="button" class="curr-btn" data-curr="PKR">PKR</button>
+            <button type="button" class="curr-btn" data-curr="USD">$ USD</button>
+          </div>
+          <div class="top-pill-group">
+            <span id="topWalletBadge" class="badge badge-emerald">Wallet: Rs. 0</span>
+            <span id="topQuotaBadge" class="badge badge-purple">Quota: 0 / 50</span>
+          </div>
+          <button id="refreshBtn" type="button" class="btn btn-ghost btn-sm" title="Refresh data" aria-label="Refresh">
+            <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36L21 8"/><path d="M21 3v5h-5"/></svg>
+            <span class="hide-xs">Refresh</span>
+          </button>
+          <button id="logoutBtn" type="button" class="btn btn-danger btn-sm" title="Sign out" aria-label="Sign out">
+            <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
+            <span class="hide-xs">Sign Out</span>
+          </button>
+        </div>
       </div>
     </header>
 
@@ -307,35 +654,75 @@ $resellerTitle = 'PakFlow Reseller Portal';
       <div id="broadcastBox" class="notice-banner hidden"></div>
 
       <!-- KPI Cards -->
-      <div class="kpi-grid">
+      <section class="kpi-grid" aria-label="Account summary">
         <div class="kpi-card wallet-hi">
-          <span class="kpi-label">Prepaid Wallet Balance</span>
+          <div class="kpi-top">
+            <span class="kpi-label">Prepaid Wallet</span>
+            <span class="kpi-ico em">
+              <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 7V4a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v4h-3a2 2 0 0 0 0 4h3a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1"/><path d="M3 5v14a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-4"/></svg>
+            </span>
+          </div>
           <span id="kpiWallet" class="kpi-val" style="color:#34d399;">Rs. 0</span>
-          <span class="kpi-sub">Auto-deducts when you add users</span>
+          <div class="kpi-foot">
+            <span class="kpi-sub">Auto-deducts on add</span>
+            <button id="kpiQuickTopupBtn" type="button" class="btn btn-xs btn-emerald" style="min-height:24px;padding:2px 8px;font-size:11px;">+ Top-Up</button>
+          </div>
         </div>
+
         <div class="kpi-card">
-          <span class="kpi-label">Balance Due</span>
+          <div class="kpi-top">
+            <span class="kpi-label">Balance Due</span>
+            <span class="kpi-ico am">
+              <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="20" height="14" x="2" y="5" rx="2"/><line x1="2" y1="10" x2="22" y2="10"/></svg>
+            </span>
+          </div>
           <span id="kpiDue" class="kpi-val" style="color:#fbbf24;">Rs. 0</span>
           <span id="kpiPaidSub" class="kpi-sub">Paid: Rs. 0</span>
         </div>
+
         <div class="kpi-card">
-          <span class="kpi-label">Users / Quota</span>
-          <span id="kpiUsers" class="kpi-val" style="color:#a78bfa;">0 / 50</span>
+          <div class="kpi-top">
+            <span class="kpi-label">Users / Quota</span>
+            <span class="kpi-ico pu">
+              <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+            </span>
+          </div>
+          <span id="kpiUsers" class="kpi-val" style="color:#c4b5fd;">0 / 50</span>
+          <div class="quota-bar"><div id="kpiQuotaFill" class="quota-bar-fill" style="width:0%;"></div></div>
           <span id="kpiActiveSub" class="kpi-sub">Active: 0 · Expired: 0</span>
         </div>
-        <div class="kpi-card">
-          <span class="kpi-label">Your Reseller Rates</span>
-          <span id="kpiRates" class="kpi-val" style="font-size:17px;color:#38bdf8;">Pro 500 · Max 800</span>
-          <span id="kpiCreditsSub" class="kpi-sub">Pro 25k · Max 45k Cr</span>
-        </div>
-      </div>
 
-      <!-- Tabs -->
-      <nav class="nav-tabs" role="tablist">
-        <button type="button" class="nav-tab active" data-tab="users">👥 My Users</button>
-        <button type="button" class="nav-tab" data-tab="bulk">⚡ Bulk Generate Users</button>
-        <button type="button" class="nav-tab" data-tab="wallet">💰 Wallet Top-Up &amp; Payments</button>
-        <button type="button" class="nav-tab" data-tab="settings">⚙️ Template &amp; Password</button>
+        <div class="kpi-card">
+          <div class="kpi-top">
+            <span class="kpi-label">Partner Rates</span>
+            <span class="kpi-ico cy">
+              <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M16 8h-6a2 2 0 1 0 0 4h4a2 2 0 1 1 0 4H8"/><path d="M12 18V6"/></svg>
+            </span>
+          </div>
+          <span id="kpiRates" class="kpi-val" style="font-size:16.5px;color:#38bdf8;">Pro 500 · Max 800</span>
+          <span id="kpiCreditsSub" class="kpi-sub">1$ = 300 PKR · Pro 25k · Max 45k Cr</span>
+        </div>
+      </section>
+
+      <!-- Desktop Tabs -->
+      <nav class="nav-tabs" role="tablist" aria-label="Portal sections">
+        <button type="button" class="nav-tab active" data-tab="users">
+          <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+          <span>My Users</span>
+          <span id="tabUsersCount" class="tab-count">0</span>
+        </button>
+        <button type="button" class="nav-tab" data-tab="bulk">
+          <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+          <span>Bulk Generate</span>
+        </button>
+        <button type="button" class="nav-tab" data-tab="wallet">
+          <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 7V4a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v4h-3a2 2 0 0 0 0 4h3a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1"/><path d="M3 5v14a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-4"/></svg>
+          <span>Wallet &amp; Top-Up</span>
+        </button>
+        <button type="button" class="nav-tab" data-tab="settings">
+          <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg>
+          <span>Template &amp; Security</span>
+        </button>
       </nav>
 
       <!-- TAB 1: USERS -->
@@ -343,24 +730,36 @@ $resellerTitle = 'PakFlow Reseller Portal';
         <div class="card">
           <div class="card-head">
             <div>
-              <h2 class="card-title">My Users</h2>
-              <p class="card-desc">Create single users, bulk generate accounts, or copy welcome details for clients.</p>
+              <h2 class="card-title">Client Accounts</h2>
+              <p class="card-desc">Add single accounts, generate batches in bulk, or copy ready-to-send client credentials.</p>
             </div>
-            <div style="display:flex;gap:8px;flex-wrap:wrap;">
-              <button id="openAddUserBtn" type="button" class="btn btn-primary btn-sm">+ Add User</button>
-              <button id="jumpBulkBtn" type="button" class="btn btn-emerald btn-sm">⚡ Bulk Generate</button>
-              <button id="jumpTopupBtn" type="button" class="btn btn-amber btn-sm">💰 Top-Up Wallet</button>
+            <div class="card-actions">
+              <button id="openAddUserBtn" type="button" class="btn btn-primary btn-sm">
+                <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+                <span>Add User</span>
+              </button>
+              <button id="jumpBulkBtn" type="button" class="btn btn-emerald btn-sm">
+                <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+                <span>Bulk Generate</span>
+              </button>
+              <button id="jumpTopupBtn" type="button" class="btn btn-amber btn-sm">
+                <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2v20"/><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg>
+                <span>Top-Up Wallet</span>
+              </button>
             </div>
           </div>
-          <div class="grid-2" style="margin-bottom:12px;">
+
+          <div class="toolbar-grid">
             <input id="userSearchInput" class="input" type="search" placeholder="Search email, name, or password..." />
-            <select id="userPlanFilter" class="select">
+            <select id="userPlanFilter" class="select" aria-label="Filter by plan">
               <option value="all">All Plans</option>
               <option value="pro">PRO Plan</option>
               <option value="max">MAX Plan</option>
               <option value="demo">DEMO Plan</option>
             </select>
           </div>
+
+          <!-- Desktop Table -->
           <div class="table-wrap">
             <table>
               <thead>
@@ -373,10 +772,13 @@ $resellerTitle = 'PakFlow Reseller Portal';
                 </tr>
               </thead>
               <tbody id="usersTableBody">
-                <tr><td colspan="5" style="text-align:center;color:var(--muted);padding:24px;">Loading users...</td></tr>
+                <tr><td colspan="5" class="empty-state">Loading users...</td></tr>
               </tbody>
             </table>
           </div>
+
+          <!-- Mobile Card List -->
+          <div id="usersMobileList" class="mobile-list"></div>
         </div>
       </section>
 
@@ -385,14 +787,14 @@ $resellerTitle = 'PakFlow Reseller Portal';
         <div class="card">
           <div class="card-head">
             <div>
-              <h2 class="card-title">⚡ Bulk User Generator (Random Email &amp; Password)</h2>
-              <p class="card-desc">Generate multiple accounts in 1 click with random unique emails &amp; passwords — copy with clean gaps or download as a .txt file.</p>
+              <h2 class="card-title">Bulk User Generator</h2>
+              <p class="card-desc">Generate up to 50 accounts in one click with unique random emails &amp; passwords — copy with clean blank-line gaps or export as a .TXT file.</p>
             </div>
           </div>
 
           <div class="grid-3">
             <div class="field">
-              <label for="bulkCountInput">How Many Users (1 – 50)</label>
+              <label for="bulkCountInput">Number of Accounts (1 – 50)</label>
               <input id="bulkCountInput" class="input" type="number" min="1" max="50" value="10" />
               <div class="chips">
                 <button type="button" class="chip bulk-qty-chip" data-qty="5">5</button>
@@ -423,7 +825,7 @@ $resellerTitle = 'PakFlow Reseller Portal';
             </div>
           </div>
 
-          <div class="grid-2" style="margin-top:4px;">
+          <div class="grid-2">
             <div class="field">
               <label for="bulkPrefixInput">Email Prefix (Optional — e.g. flow, ali, pf)</label>
               <input id="bulkPrefixInput" class="input" type="text" maxlength="14" placeholder="Auto (e.g. pf)" />
@@ -434,19 +836,19 @@ $resellerTitle = 'PakFlow Reseller Portal';
             </div>
           </div>
 
-          <label class="check-row" style="margin-bottom:14px;">
+          <label class="check-row" style="margin-bottom:16px;">
             <input id="bulkRandomCredsCb" type="checkbox" checked />
-            <span><strong>Auto-Generate Random Unique Emails &amp; Strong Passwords</strong> (guaranteed unique, ready to share)</span>
+            <span><strong>Auto-Generate Random Unique Emails &amp; Strong Passwords</strong> (guaranteed unique, ready to deliver)</span>
           </label>
 
           <!-- Live Cost & Wallet Preview -->
-          <div id="bulkCostPreview" style="padding:12px 14px;border-radius:11px;background:rgba(16,185,129,0.09);border:1px solid rgba(16,185,129,0.3);margin-bottom:14px;font-size:13px;display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
-            <span id="bulkCostText">Estimated Cost: Rs. 5,000</span>
+          <div id="bulkCostPreview" class="cost-banner">
+            <span id="bulkCostText" style="font-weight:700;">Estimated Cost: Rs. 5,000</span>
             <span id="bulkWalletAfterText" class="mono" style="color:#6ee7b7;font-weight:700;"></span>
           </div>
 
-          <button id="runBulkGenerateBtn" type="button" class="btn btn-emerald btn-block" style="padding:12px 16px;font-size:14px;">
-            ⚡ Generate 10 Random Users Now
+          <button id="runBulkGenerateBtn" type="button" class="btn btn-emerald btn-block" style="min-height:46px;font-size:14px;">
+            Generate 10 Random Users Now
           </button>
         </div>
 
@@ -455,12 +857,12 @@ $resellerTitle = 'PakFlow Reseller Portal';
           <div class="card-head">
             <div>
               <h3 id="bulkResultTitle" class="card-title">Generated Accounts</h3>
-              <p class="card-desc">Clean blank-line gap between every account — copy directly to WhatsApp/Telegram or save as .txt</p>
+              <p class="card-desc">Every account is separated by a clean blank line for instant WhatsApp/Telegram pasting or .TXT export.</p>
             </div>
-            <div style="display:flex;gap:8px;flex-wrap:wrap;">
-              <button id="copyBulkFullBtn" type="button" class="btn btn-primary btn-sm">📋 Copy All (With Gaps)</button>
-              <button id="copyBulkCompactBtn" type="button" class="btn btn-ghost btn-sm">📋 Copy Email/Pass Only</button>
-              <button id="downloadBulkTxtBtn" type="button" class="btn btn-emerald btn-sm">⬇ Download .TXT</button>
+            <div class="card-actions">
+              <button id="copyBulkFullBtn" type="button" class="btn btn-primary btn-sm">Copy All (With Gaps)</button>
+              <button id="copyBulkCompactBtn" type="button" class="btn btn-ghost btn-sm">Copy Email/Pass Only</button>
+              <button id="downloadBulkTxtBtn" type="button" class="btn btn-emerald btn-sm">Download .TXT</button>
             </div>
           </div>
           <pre id="bulkResultPre" class="bulk-preview"></pre>
@@ -473,22 +875,23 @@ $resellerTitle = 'PakFlow Reseller Portal';
           <div class="card">
             <div class="card-head">
               <div>
-                <h2 class="card-title">💰 Top-Up Prepaid Wallet / Submit Payment</h2>
-                <p class="card-desc">Add advance balance to your wallet — whenever you add single or bulk users, their cost automatically deducts from your wallet!</p>
+                <h2 class="card-title">Top-Up Prepaid Wallet</h2>
+                <p class="card-desc">Deposit advance balance so future single or bulk user creations deduct automatically from your wallet.</p>
               </div>
             </div>
             <form id="paymentForm">
               <div class="field">
                 <label for="payTypeSelect">Payment Purpose</label>
                 <select id="payTypeSelect" class="select">
-                  <option value="topup" selected>💰 Prepaid Wallet Top-Up (Advance Balance)</option>
-                  <option value="dues">🧾 Clear Pending Balance Due</option>
+                  <option value="topup" selected>Prepaid Wallet Top-Up (Advance Balance)</option>
+                  <option value="dues">Clear Pending Balance Due</option>
                 </select>
               </div>
               <div class="field">
-                <label for="payAmountInput">Amount (PKR)</label>
-                <input id="payAmountInput" class="input" type="number" min="100" step="100" required placeholder="e.g. 10000" />
-                <div class="chips">
+                <label id="payAmountLabel" for="payAmountInput">Amount (PKR)</label>
+                <input id="payAmountInput" class="input" type="number" min="1" step="any" required placeholder="e.g. 10000" />
+                <div id="payEquivHint" class="rate-hint">Exchange rate set by Admin: 1 USD ($) = 300 PKR</div>
+                <div id="payAmtChips" class="chips">
                   <button type="button" class="chip pay-amt-chip" data-amt="2000">Rs. 2,000</button>
                   <button type="button" class="chip pay-amt-chip" data-amt="5000">Rs. 5,000</button>
                   <button type="button" class="chip pay-amt-chip" data-amt="10000">Rs. 10,000</button>
@@ -497,22 +900,22 @@ $resellerTitle = 'PakFlow Reseller Portal';
                 </div>
               </div>
               <div class="field">
-                <label for="payNoteInput">Transaction ID / Note (Optional)</label>
-                <input id="payNoteInput" class="input" type="text" placeholder="e.g. EasyPaisa / SadaPay / Bank TID..." />
+                <label for="payNoteInput">Transaction ID / Reference Note (Optional)</label>
+                <input id="payNoteInput" class="input" type="text" placeholder="e.g. Wise / Binance / Bank TID..." />
               </div>
               <div class="field">
-                <label for="payProofInput">Payment Screenshot (Optional)</label>
-                <input id="payProofInput" class="input" type="file" accept="image/*" style="padding:7px;" />
+                <label for="payProofInput">Payment Receipt Screenshot (Optional)</label>
+                <input id="payProofInput" class="input" type="file" accept="image/*" style="padding:8px 10px;" />
               </div>
-              <button id="submitPaymentBtn" type="submit" class="btn btn-emerald btn-block">Submit Top-Up Request</button>
+              <button id="submitPaymentBtn" type="submit" class="btn btn-emerald btn-block" style="min-height:44px;">Submit Top-Up Request</button>
             </form>
           </div>
 
           <div class="card">
             <div class="card-head">
               <div>
-                <h2 class="card-title">🏦 Official Payment Account</h2>
-                <p class="card-desc">Transfer your Top-Up or Dues amount here, then submit your request on the left.</p>
+                <h2 class="card-title">Official Payment Account</h2>
+                <p class="card-desc">Send your Top-Up or Dues transfer to the account below, then submit your confirmation.</p>
               </div>
             </div>
             <div id="bankDetailsBox" style="display:flex;flex-direction:column;gap:10px;font-size:13px;"></div>
@@ -523,7 +926,7 @@ $resellerTitle = 'PakFlow Reseller Portal';
           <div class="card-head">
             <div>
               <h3 class="card-title">Payment &amp; Top-Up History</h3>
-              <p class="card-desc">Once Admin approves your Top-Up, it is added directly to your Prepaid Wallet Balance.</p>
+              <p class="card-desc">Approved Top-Ups credit immediately to your Prepaid Wallet Balance.</p>
             </div>
           </div>
           <div class="table-wrap">
@@ -538,10 +941,11 @@ $resellerTitle = 'PakFlow Reseller Portal';
                 </tr>
               </thead>
               <tbody id="paymentsTableBody">
-                <tr><td colspan="5" style="text-align:center;color:var(--muted);padding:20px;">No payments submitted yet.</td></tr>
+                <tr><td colspan="5" class="empty-state">No payments submitted yet.</td></tr>
               </tbody>
             </table>
           </div>
+          <div id="paymentsMobileList" class="mobile-list"></div>
         </div>
       </section>
 
@@ -551,12 +955,12 @@ $resellerTitle = 'PakFlow Reseller Portal';
           <div class="card">
             <div class="card-head">
               <div>
-                <h2 class="card-title">💬 Client Welcome Message Template</h2>
-                <p class="card-desc">Customize the message copied when you click "Copy Login" for your clients.</p>
+                <h2 class="card-title">Client Welcome Message Template</h2>
+                <p class="card-desc">Used automatically whenever you click "Copy Login" for any client.</p>
               </div>
             </div>
             <div class="field">
-              <label for="tplTextarea">Template (Placeholders: {{site_link}}, {{email}}, {{password}}, {{plan}}, {{days}})</label>
+              <label for="tplTextarea">Placeholders: <span class="mono">{{site_link}} {{email}} {{password}} {{plan}} {{days}}</span></label>
               <textarea id="tplTextarea" class="textarea" rows="8"></textarea>
             </div>
             <button id="saveTplBtn" type="button" class="btn btn-primary">Save Welcome Template</button>
@@ -565,18 +969,18 @@ $resellerTitle = 'PakFlow Reseller Portal';
           <div class="card">
             <div class="card-head">
               <div>
-                <h2 class="card-title">🔐 Change Reseller Password</h2>
-                <p class="card-desc">Update your reseller portal login password securely.</p>
+                <h2 class="card-title">Change Reseller Password</h2>
+                <p class="card-desc">Keep your partner portal account secure with a strong password.</p>
               </div>
             </div>
             <form id="changePassForm">
               <div class="field">
                 <label for="curPassInput">Current Password</label>
-                <input id="curPassInput" class="input" type="password" required />
+                <input id="curPassInput" class="input" type="password" required autocomplete="current-password" />
               </div>
               <div class="field">
                 <label for="newPassInput">New Password</label>
-                <input id="newPassInput" class="input" type="password" minlength="4" required />
+                <input id="newPassInput" class="input" type="password" minlength="4" required autocomplete="new-password" />
               </div>
               <button id="changePassBtn" type="submit" class="btn btn-amber">Update Password</button>
             </form>
@@ -584,14 +988,34 @@ $resellerTitle = 'PakFlow Reseller Portal';
         </div>
       </section>
     </main>
+
+    <!-- Mobile Bottom Navigation -->
+    <nav class="mobile-bottom-nav" aria-label="Mobile navigation">
+      <button type="button" class="mnav-btn active" data-tab="users">
+        <svg class="ico-lg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+        <span>Users</span>
+      </button>
+      <button type="button" class="mnav-btn" data-tab="bulk">
+        <svg class="ico-lg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+        <span>Bulk Gen</span>
+      </button>
+      <button type="button" class="mnav-btn" data-tab="wallet">
+        <svg class="ico-lg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 7V4a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v4h-3a2 2 0 0 0 0 4h3a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1"/><path d="M3 5v14a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-4"/></svg>
+        <span>Wallet</span>
+      </button>
+      <button type="button" class="mnav-btn" data-tab="settings">
+        <svg class="ico-lg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/></svg>
+        <span>Settings</span>
+      </button>
+    </nav>
   </div>
 
   <!-- ADD / EDIT SINGLE USER MODAL -->
-  <div id="userModal" class="modal-backdrop hidden">
+  <div id="userModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="userModalTitle">
     <div class="modal-box">
       <div class="modal-head">
-        <h3 id="userModalTitle">+ Add New User</h3>
-        <button id="closeUserModalBtn" type="button" class="btn btn-ghost btn-xs">✕</button>
+        <h3 id="userModalTitle">Add New Client User</h3>
+        <button id="closeUserModalBtn" type="button" class="btn btn-ghost btn-xs" aria-label="Close modal">✕</button>
       </div>
       <form id="userForm">
         <input id="editUserId" type="hidden" value="" />
@@ -601,9 +1025,9 @@ $resellerTitle = 'PakFlow Reseller Portal';
         </div>
         <div class="field">
           <label for="uEmailInput">Email</label>
-          <div style="display:flex;gap:6px;">
+          <div style="display:flex;gap:8px;">
             <input id="uEmailInput" class="input" type="email" required placeholder="client@gmail.com" />
-            <button id="genSingleRandBtn" type="button" class="btn btn-ghost btn-sm" title="Generate random email & password">🎲 Random</button>
+            <button id="genSingleRandBtn" type="button" class="btn btn-ghost btn-sm" title="Generate random email & password">Random</button>
           </div>
         </div>
         <div class="field">
@@ -628,7 +1052,7 @@ $resellerTitle = 'PakFlow Reseller Portal';
             </select>
           </div>
         </div>
-        <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:8px;">
+        <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:10px;">
           <button id="cancelUserModalBtn" type="button" class="btn btn-ghost">Cancel</button>
           <button id="saveUserBtn" type="submit" class="btn btn-primary">Create &amp; Activate User</button>
         </div>
@@ -642,6 +1066,7 @@ $resellerTitle = 'PakFlow Reseller Portal';
     const TOKEN_KEY = 'resellerToken';
     const state = {
       token: localStorage.getItem(TOKEN_KEY) || '',
+      currency: localStorage.getItem('resellerCurrency') === 'USD' ? 'USD' : 'PKR',
       me: null,
       users: [],
       payments: [],
@@ -649,13 +1074,105 @@ $resellerTitle = 'PakFlow Reseller Portal';
       lastBulk: null,
     };
 
+    function getUsdRate() {
+      const r = Number(state.me?.billing?.usdRate || state.me?.billing?.usdtRate || 300);
+      return Number.isFinite(r) && r >= 50 ? r : 300;
+    }
+
+    function fmtMoney(pkrVal, showAlt = false) {
+      const pkr = Number(pkrVal || 0);
+      const rate = getUsdRate();
+      const usd = pkr / rate;
+      const pkrStr = 'Rs. ' + Math.round(pkr).toLocaleString();
+      const usdStr = '$' + usd.toFixed(2);
+      if (state.currency === 'USD') {
+        return showAlt ? (usdStr + ' (' + pkrStr + ')') : usdStr;
+      }
+      return showAlt ? (pkrStr + ' (' + usdStr + ')') : pkrStr;
+    }
+
+    function syncCurrencyUI() {
+      document.querySelectorAll('.curr-btn').forEach((b) => {
+        b.classList.toggle('active', b.dataset.curr === state.currency);
+      });
+      const isUsd = state.currency === 'USD';
+      const rate = getUsdRate();
+      if ($('payAmountLabel')) {
+        $('payAmountLabel').textContent = isUsd
+          ? ('Amount (USD $) · 1$ = ' + rate + ' PKR')
+          : ('Amount (PKR) · 1$ = ' + rate + ' PKR');
+      }
+      if ($('payAmountInput')) {
+        $('payAmountInput').placeholder = isUsd ? 'e.g. 50' : 'e.g. 10000';
+      }
+      const chipsWrap = $('payAmtChips');
+      if (chipsWrap) {
+        const chips = isUsd
+          ? [[10, '$10'], [25, '$25'], [50, '$50'], [100, '$100'], [200, '$200']]
+          : [[2000, 'Rs. 2,000'], [5000, 'Rs. 5,000'], [10000, 'Rs. 10,000'], [20000, 'Rs. 20,000'], [50000, 'Rs. 50,000']];
+        chipsWrap.innerHTML = chips.map(([v, lbl]) =>
+          '<button type="button" class="chip pay-amt-chip" data-amt="' + v + '">' + lbl + '</button>'
+        ).join('');
+      }
+      updatePayEquivHint();
+    }
+
+    function updatePayEquivHint() {
+      const hint = $('payEquivHint');
+      if (!hint) return;
+      const val = parseFloat($('payAmountInput')?.value || '0');
+      const rate = getUsdRate();
+      if (!Number.isFinite(val) || val <= 0) {
+        hint.textContent = 'Exchange rate set by Admin: 1 USD ($) = ' + rate + ' PKR';
+        return;
+      }
+      if (state.currency === 'USD') {
+        hint.textContent = '$' + val.toFixed(2) + ' USD = Rs. ' + Math.round(val * rate).toLocaleString() + ' PKR (at 1$ = ' + rate + ' PKR)';
+      } else {
+        hint.textContent = 'Rs. ' + Math.round(val).toLocaleString() + ' PKR = $' + (val / rate).toFixed(2) + ' USD (at 1$ = ' + rate + ' PKR)';
+      }
+    }
+
+    document.querySelectorAll('.curr-btn').forEach((b) => {
+      b.addEventListener('click', () => {
+        state.currency = b.dataset.curr === 'USD' ? 'USD' : 'PKR';
+        localStorage.setItem('resellerCurrency', state.currency);
+        if ($('payAmountInput')) $('payAmountInput').value = '';
+        syncCurrencyUI();
+        if (state.me) {
+          renderMe();
+          renderPayments();
+          updateBulkCostPreview();
+        }
+      });
+    });
+
+    $('payAmtChips')?.addEventListener('click', (e) => {
+      const chip = e.target.closest('.pay-amt-chip');
+      if (chip && $('payAmountInput')) {
+        $('payAmountInput').value = chip.dataset.amt;
+        document.querySelectorAll('.pay-amt-chip').forEach((c) => c.classList.toggle('active', c === chip));
+        updatePayEquivHint();
+      }
+    });
+    $('payAmountInput')?.addEventListener('input', () => {
+      document.querySelectorAll('.pay-amt-chip').forEach((c) => c.classList.remove('active'));
+      updatePayEquivHint();
+    });
+
+    $('toggleLoginPassBtn')?.addEventListener('click', () => {
+      const inp = $('loginPassword');
+      if (!inp) return;
+      inp.type = inp.type === 'password' ? 'text' : 'password';
+    });
+
     let toastTimer = null;
     function showToast(msg, isErr = false) {
       const el = $('toast');
       el.textContent = String(msg || '');
       el.className = 'toast' + (isErr ? ' error' : '');
       clearTimeout(toastTimer);
-      toastTimer = setTimeout(() => el.classList.add('hidden'), 4000);
+      toastTimer = setTimeout(() => el.classList.add('hidden'), 3800);
     }
 
     function esc(v) {
@@ -677,7 +1194,7 @@ $resellerTitle = 'PakFlow Reseller Portal';
       return data;
     }
 
-    function copyText(txt, okMsg = 'Copied to clipboard!') {
+    function copyText(txt, okMsg = 'Copied to clipboard') {
       if (navigator.clipboard && navigator.clipboard.writeText) {
         navigator.clipboard.writeText(txt).then(() => showToast(okMsg)).catch(() => fallbackCopy(txt, okMsg));
       } else {
@@ -700,12 +1217,20 @@ $resellerTitle = 'PakFlow Reseller Portal';
     }
 
     function switchTab(tabName) {
-      document.querySelectorAll('.nav-tab').forEach((b) => b.classList.toggle('active', b.dataset.tab === tabName));
-      document.querySelectorAll('.tab-pane').forEach((p) => p.classList.toggle('hidden', p.id !== ('tab-' + tabName)));
+      document.querySelectorAll('.nav-tab, .mnav-btn').forEach((b) => {
+        b.classList.toggle('active', b.dataset.tab === tabName);
+      });
+      document.querySelectorAll('.tab-pane').forEach((p) => {
+        p.classList.toggle('hidden', p.id !== ('tab-' + tabName));
+      });
+      window.scrollTo({ top: 0, behavior: 'smooth' });
     }
-    document.querySelectorAll('.nav-tab').forEach((b) => b.addEventListener('click', () => switchTab(b.dataset.tab)));
+    document.querySelectorAll('.nav-tab, .mnav-btn').forEach((b) => {
+      b.addEventListener('click', () => switchTab(b.dataset.tab));
+    });
     $('jumpBulkBtn').addEventListener('click', () => switchTab('bulk'));
     $('jumpTopupBtn').addEventListener('click', () => switchTab('wallet'));
+    $('kpiQuickTopupBtn').addEventListener('click', () => switchTab('wallet'));
 
     // Login
     $('loginForm').addEventListener('submit', async (e) => {
@@ -734,7 +1259,7 @@ $resellerTitle = 'PakFlow Reseller Portal';
 
     $('logoutBtn').addEventListener('click', () => {
       logoutLocal();
-      showToast('Signed out cleanly');
+      showToast('Signed out');
     });
     $('refreshBtn').addEventListener('click', () => loadAllData(true));
 
@@ -761,7 +1286,7 @@ $resellerTitle = 'PakFlow Reseller Portal';
         renderPayments();
         updateBulkCostPreview();
         if ($('tplTextarea')) $('tplTextarea').value = state.template;
-        if (notify) showToast('Refreshed latest wallet & users');
+        if (notify) showToast('Synced latest wallet & user balances');
       } catch (err) {
         showToast(err.message || 'Could not load reseller data', true);
       }
@@ -777,20 +1302,26 @@ $resellerTitle = 'PakFlow Reseller Portal';
       const wallet = Math.round(Number(b.walletBalance || 0));
       const due = Math.round(Number(b.balanceDue || 0));
       const paid = Math.round(Number(b.totalPaid || 0));
+      const totalUsers = Number(mt.totalUsers || 0);
+      const allowedUsers = Math.max(1, Number(r.allowedUsers || 50));
+      const quotaPct = Math.min(100, Math.round((totalUsers / allowedUsers) * 100));
 
       $('topResellerName').textContent = r.name || 'Reseller Portal';
       $('topResellerEmail').textContent = r.email || '';
-      $('topWalletBadge').textContent = 'Wallet: Rs. ' + wallet.toLocaleString();
-      $('topQuotaBadge').textContent = 'Quota: ' + (mt.totalUsers || 0) + ' / ' + (r.allowedUsers || 50);
+      $('topWalletBadge').textContent = 'Wallet: ' + fmtMoney(wallet);
+      $('topQuotaBadge').textContent = 'Quota: ' + totalUsers + ' / ' + allowedUsers;
+      if ($('tabUsersCount')) $('tabUsersCount').textContent = String(state.users.length);
 
-      $('kpiWallet').textContent = 'Rs. ' + wallet.toLocaleString();
-      $('kpiDue').textContent = 'Rs. ' + due.toLocaleString();
+      $('kpiWallet').textContent = fmtMoney(wallet);
+      $('kpiDue').textContent = fmtMoney(due);
       $('kpiDue').style.color = due > 0 ? (b.isOverdue ? '#f87171' : '#fbbf24') : '#34d399';
-      $('kpiPaidSub').textContent = 'Total Paid: Rs. ' + paid.toLocaleString() + ' · Charges: Rs. ' + Math.round(Number(b.totalCharges || 0)).toLocaleString();
-      $('kpiUsers').textContent = (mt.totalUsers || 0) + ' / ' + (r.allowedUsers || 50);
+      $('kpiPaidSub').textContent = 'Paid: ' + fmtMoney(paid) + ' · Charges: ' + fmtMoney(b.totalCharges || 0);
+      $('kpiUsers').textContent = totalUsers + ' / ' + allowedUsers;
+      if ($('kpiQuotaFill')) $('kpiQuotaFill').style.width = quotaPct + '%';
       $('kpiActiveSub').textContent = 'Active: ' + (mt.activeUsers || 0) + ' · Expired: ' + (mt.expiredUsers || 0);
-      $('kpiRates').textContent = 'Pro Rs.' + Math.round(rates.pro || 500) + ' · Max Rs.' + Math.round(rates.max || 800);
-      $('kpiCreditsSub').textContent = 'Pro ' + Math.round((pc.pro || 25000) / 1000) + 'k · Max ' + Math.round((pc.max || 45000) / 1000) + 'k Cr';
+      $('kpiRates').textContent = 'Pro ' + fmtMoney(rates.pro || 500) + ' · Max ' + fmtMoney(rates.max || 800);
+      $('kpiCreditsSub').textContent = '1$ = ' + getUsdRate() + ' PKR · Pro ' + Math.round((pc.pro || 25000) / 1000) + 'k · Max ' + Math.round((pc.max || 45000) / 1000) + 'k Cr';
+      syncCurrencyUI();
 
       // Multi-device dropdown visibility
       const allowMulti = Boolean(r.allowMultiDevice);
@@ -800,8 +1331,8 @@ $resellerTitle = 'PakFlow Reseller Portal';
       // Plan labels
       const pd = b.planDurations || { pro: 20, max: 30 };
       const planOptsHtml =
-        '<option value="pro">PRO Plan (' + (pd.pro || 20) + 'd · Rs. ' + Math.round(rates.pro || 500) + ')</option>' +
-        '<option value="max">MAX Plan (' + (pd.max || 30) + 'd · Rs. ' + Math.round(rates.max || 800) + ')</option>' +
+        '<option value="pro">PRO Plan (' + (pd.pro || 20) + 'd · ' + fmtMoney(rates.pro || 500) + ')</option>' +
+        '<option value="max">MAX Plan (' + (pd.max || 30) + 'd · ' + fmtMoney(rates.max || 800) + ')</option>' +
         '<option value="demo">DEMO Trial (2 Hours · Free)</option>';
       const prevBulkPlan = $('bulkPlanSelect').value || 'pro';
       $('bulkPlanSelect').innerHTML = planOptsHtml;
@@ -814,7 +1345,9 @@ $resellerTitle = 'PakFlow Reseller Portal';
       const bc = m.broadcast || {};
       const bcEl = $('broadcastBox');
       if (bc.enabled && (bc.title || bc.message)) {
-        bcEl.innerHTML = '<strong>📢 ' + esc(bc.title || 'Admin Notice') + '</strong><div style="margin-top:3px;">' + esc(bc.message || '') + '</div>';
+        bcEl.innerHTML =
+          '<div class="notice-icon"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m3 11 18-5v12L3 14v-3z"/><path d="M11.6 16.8a3 3 0 1 1-5.8-1.6"/></svg></div>' +
+          '<div><strong>' + esc(bc.title || 'Admin Notice') + '</strong><div style="margin-top:2px;color:var(--text-2);">' + esc(bc.message || '') + '</div></div>';
         bcEl.classList.remove('hidden');
       } else {
         bcEl.classList.add('hidden');
@@ -823,29 +1356,33 @@ $resellerTitle = 'PakFlow Reseller Portal';
       // Bank details
       const bk = m.bankDetails || {};
       const rows = [
-        ['Bank / Wallet', bk.bankName || 'Contact Admin'],
+        ['Bank / Payment Method', bk.bankName || 'Contact Admin'],
         ['Account Title', bk.accountTitle || '-'],
         ['Account Number', bk.accountNumber || '-'],
-        ['IBAN', bk.iban || '-'],
+        ['IBAN / Wallet ID', bk.iban || '-'],
       ];
       $('bankDetailsBox').innerHTML = rows.map(([k, v]) =>
-        '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:9px 11px;border-radius:10px;background:rgba(255,255,255,0.03);border:1px solid var(--border);">' +
-          '<div><div style="font-size:11px;color:var(--muted);">' + esc(k) + '</div><div class="mono" style="font-weight:700;margin-top:2px;">' + esc(v) + '</div></div>' +
+        '<div class="bank-row">' +
+          '<div style="min-width:0;"><div class="bank-lbl">' + esc(k) + '</div><div class="bank-val">' + esc(v) + '</div></div>' +
           (v && v !== '-' ? '<button type="button" class="btn btn-ghost btn-xs copy-bank-btn" data-val="' + esc(v) + '">Copy</button>' : '') +
         '</div>'
-      ).join('') + (bk.instructions ? '<div style="font-size:12px;color:var(--muted);padding:6px 2px;">' + esc(bk.instructions) + '</div>' : '');
+      ).join('') + (bk.instructions ? '<div style="font-size:12.5px;color:var(--muted);padding:6px 2px;line-height:1.5;">' + esc(bk.instructions) + '</div>' : '');
     }
 
     $('bankDetailsBox').addEventListener('click', (e) => {
       const btn = e.target.closest('.copy-bank-btn');
-      if (btn) copyText(btn.dataset.val || '', 'Account detail copied!');
+      if (!btn) return;
+      copyText(btn.dataset.val || '', 'Account detail copied');
+      const old = btn.textContent;
+      btn.textContent = 'Copied';
+      setTimeout(() => { btn.textContent = old; }, 1400);
     });
 
     function buildClientWelcome(u) {
       const pd = (state.me?.billing?.planDurations) || { pro: 20, max: 30 };
       const pLow = String(u.plan || 'pro').toLowerCase();
       const days = pLow === 'demo' ? '2 Hours' : String(u.daysRemaining || (pLow === 'max' ? (pd.max || 30) : (pd.pro || 20)));
-      const tpl = state.template || '🎉 Welcome to PakFlow!\n\n🌐 Website: {{site_link}}\n📧 Email: {{email}}\n🔑 Password: {{password}}\n📦 Plan: {{plan}} ({{days}} Days)';
+      const tpl = state.template || 'Welcome to PakFlow!\n\nWebsite: {{site_link}}\nEmail: {{email}}\nPassword: {{password}}\nPlan: {{plan}} ({{days}} Days)';
       return tpl
         .replace(/\{\{\s*site_link\s*\}\}/gi, location.origin)
         .replace(/\{\{\s*email\s*\}\}/gi, u.email || '')
@@ -865,11 +1402,16 @@ $resellerTitle = 'PakFlow Reseller Portal';
         }
         return true;
       });
+      if ($('tabUsersCount')) $('tabUsersCount').textContent = String(state.users.length);
+
       const tb = $('usersTableBody');
+      const ml = $('usersMobileList');
       if (!list.length) {
-        tb.innerHTML = '<tr><td colspan="5" style="text-align:center;color:var(--muted);padding:24px;">No users found. Use + Add User or ⚡ Bulk Generate!</td></tr>';
+        tb.innerHTML = '<tr><td colspan="5" class="empty-state">No users found. Use <strong>Add User</strong> or <strong>Bulk Generate</strong> to create accounts.</td></tr>';
+        ml.innerHTML = '<div class="empty-state">No users found. Tap <strong>Add User</strong> or <strong>Bulk Generate</strong> above.</div>';
         return;
       }
+
       tb.innerHTML = list.map((u) => {
         const pLow = String(u.plan || 'pro').toLowerCase();
         const planBadge = pLow === 'max' ? 'badge-purple' : (pLow === 'demo' ? 'badge-amber' : 'badge-emerald');
@@ -878,13 +1420,14 @@ $resellerTitle = 'PakFlow Reseller Portal';
           : (u.isUnpaidOverdue ? '<span class="badge badge-rose">Overdue</span>' : '<span class="badge badge-amber">Grace</span>');
         const exp = u.planExpiresAt ? new Date(u.planExpiresAt).toLocaleDateString() : '-';
         const daysTxt = Number(u.daysRemaining || 0) > 0 ? (u.daysRemaining + 'd left') : 'Expired';
+        const daysColor = Number(u.daysRemaining || 0) > 0 ? 'var(--text)' : '#fca5a5';
         return (
           '<tr>' +
             '<td><div style="font-weight:700;">' + esc(u.email) + '</div>' +
-            '<div class="mono" style="font-size:11.5px;color:var(--muted);">Pass: ' + esc(u.plainPasswordHint || '••••') + (u.name ? (' · ' + esc(u.name)) : '') + '</div></td>' +
+            '<div class="mono" style="font-size:11.5px;color:var(--muted);margin-top:2px;">Pass: ' + esc(u.plainPasswordHint || '••••') + (u.name ? (' · ' + esc(u.name)) : '') + '</div></td>' +
             '<td><span class="badge ' + planBadge + '">' + esc(pLow.toUpperCase()) + '</span>' +
-            '<div class="mono" style="font-size:11.5px;color:var(--muted);margin-top:3px;">' + Number(u.credits ?? 0).toLocaleString() + ' Cr</div></td>' +
-            '<td><div style="font-weight:600;">' + esc(daysTxt) + '</div><div style="font-size:11px;color:var(--muted);">' + esc(exp) + '</div></td>' +
+            '<div class="mono" style="font-size:11.5px;color:var(--muted);margin-top:4px;">' + Number(u.credits ?? 0).toLocaleString() + ' Cr</div></td>' +
+            '<td><div style="font-weight:700;color:' + daysColor + ';">' + esc(daysTxt) + '</div><div style="font-size:11px;color:var(--muted);">' + esc(exp) + '</div></td>' +
             '<td>' + payBadge + '</td>' +
             '<td><div class="actions-row">' +
               '<button type="button" class="btn btn-emerald btn-xs" data-u-act="copy" data-id="' + u.id + '">Copy Login</button>' +
@@ -893,11 +1436,40 @@ $resellerTitle = 'PakFlow Reseller Portal';
           '</tr>'
         );
       }).join('');
+
+      ml.innerHTML = list.map((u) => {
+        const pLow = String(u.plan || 'pro').toLowerCase();
+        const planBadge = pLow === 'max' ? 'badge-purple' : (pLow === 'demo' ? 'badge-amber' : 'badge-emerald');
+        const payBadge = u.isPaid
+          ? '<span class="badge badge-emerald">Paid</span>'
+          : (u.isUnpaidOverdue ? '<span class="badge badge-rose">Overdue</span>' : '<span class="badge badge-amber">Grace</span>');
+        const daysTxt = Number(u.daysRemaining || 0) > 0 ? (u.daysRemaining + 'd left') : 'Expired';
+        return (
+          '<article class="m-item">' +
+            '<div class="m-item-head">' +
+              '<div style="min-width:0;">' +
+                '<div class="m-email">' + esc(u.email) + '</div>' +
+                '<div class="m-sub mono">Pass: ' + esc(u.plainPasswordHint || '••••') + (u.name ? (' · ' + esc(u.name)) : '') + '</div>' +
+              '</div>' +
+              payBadge +
+            '</div>' +
+            '<div class="m-meta-row">' +
+              '<div><div class="m-meta-lbl">Plan</div><div class="m-meta-val"><span class="badge ' + planBadge + '" style="padding:2px 7px;font-size:10.5px;">' + esc(pLow.toUpperCase()) + '</span></div></div>' +
+              '<div><div class="m-meta-lbl">Credits</div><div class="m-meta-val mono">' + Number(u.credits ?? 0).toLocaleString() + '</div></div>' +
+              '<div><div class="m-meta-lbl">Expiry</div><div class="m-meta-val">' + esc(daysTxt) + '</div></div>' +
+            '</div>' +
+            '<div class="m-actions">' +
+              '<button type="button" class="btn btn-emerald btn-sm" data-u-act="copy" data-id="' + u.id + '">Copy Login Message</button>' +
+              '<button type="button" class="btn btn-danger btn-sm" data-u-act="del" data-id="' + u.id + '">Delete</button>' +
+            '</div>' +
+          '</article>'
+        );
+      }).join('');
     }
     $('userSearchInput').addEventListener('input', renderUsers);
     $('userPlanFilter').addEventListener('change', renderUsers);
 
-    $('usersTableBody').addEventListener('click', async (e) => {
+    async function handleUserActionClick(e) {
       const btn = e.target.closest('button[data-u-act]');
       if (!btn) return;
       const id = Number(btn.dataset.id);
@@ -914,7 +1486,9 @@ $resellerTitle = 'PakFlow Reseller Portal';
           await loadAllData(false);
         } catch (err) { showToast(err.message, true); btn.disabled = false; }
       }
-    });
+    }
+    $('usersTableBody').addEventListener('click', handleUserActionClick);
+    $('usersMobileList').addEventListener('click', handleUserActionClick);
 
     // Single User Modal
     function openUserModal() {
@@ -923,10 +1497,16 @@ $resellerTitle = 'PakFlow Reseller Portal';
       $('uEmailInput').value = '';
       $('uPassInput').value = '';
       $('userModal').classList.remove('hidden');
+      setTimeout(() => $('uEmailInput')?.focus(), 40);
+    }
+    function closeUserModal() {
+      $('userModal').classList.add('hidden');
     }
     $('openAddUserBtn').addEventListener('click', openUserModal);
-    $('closeUserModalBtn').addEventListener('click', () => $('userModal').classList.add('hidden'));
-    $('cancelUserModalBtn').addEventListener('click', () => $('userModal').classList.add('hidden'));
+    $('closeUserModalBtn').addEventListener('click', closeUserModal);
+    $('cancelUserModalBtn').addEventListener('click', closeUserModal);
+    $('userModal').addEventListener('click', (e) => { if (e.target === $('userModal')) closeUserModal(); });
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('userModal').classList.contains('hidden')) closeUserModal(); });
 
     function randStr(len, chars) {
       let s = '';
@@ -952,9 +1532,9 @@ $resellerTitle = 'PakFlow Reseller Portal';
           maxDevices: Number($('uDevicesSelect').value || 1),
         };
         const res = await api('/reseller/users', { method: 'POST', body: JSON.stringify(payload) });
-        $('userModal').classList.add('hidden');
-        showToast(res.message || 'User created!');
-        if (res.user) copyText(buildClientWelcome(Object.assign({}, res.user, { password: payload.password })), 'User created & login copied!');
+        closeUserModal();
+        showToast(res.message || 'User created');
+        if (res.user) copyText(buildClientWelcome(Object.assign({}, res.user, { password: payload.password })), 'User created & login copied');
         await loadAllData(false);
       } catch (err) { showToast(err.message, true); }
       finally { btn.disabled = false; btn.textContent = 'Create & Activate User'; }
@@ -970,21 +1550,21 @@ $resellerTitle = 'PakFlow Reseller Portal';
       const totalCost = unitRate * qty;
       const wallet = Number(state.me?.billing?.walletBalance || 0);
 
-      $('runBulkGenerateBtn').textContent = '⚡ Generate ' + qty + ' Random ' + plan.toUpperCase() + ' User' + (qty > 1 ? 's' : '') + ' Now';
+      $('runBulkGenerateBtn').textContent = 'Generate ' + qty + ' Random ' + plan.toUpperCase() + ' User' + (qty > 1 ? 's' : '') + ' Now';
       $('bulkCostText').textContent = plan === 'demo'
         ? ('Batch Cost: FREE (' + qty + ' Demo accounts · 2h each)')
-        : ('Batch Cost: ' + qty + ' × Rs. ' + unitRate.toLocaleString() + ' = Rs. ' + totalCost.toLocaleString());
+        : ('Batch Cost: ' + qty + ' × ' + fmtMoney(unitRate) + ' = ' + fmtMoney(totalCost, true));
 
       if (wallet > 0 && totalCost > 0) {
         const deduct = Math.min(wallet, totalCost);
         const remWallet = Math.max(0, wallet - totalCost);
         const remDue = Math.max(0, totalCost - wallet);
         $('bulkWalletAfterText').textContent = remDue > 0
-          ? ('Wallet pays Rs. ' + Math.round(deduct).toLocaleString() + ' · Due: Rs. ' + Math.round(remDue).toLocaleString())
-          : ('Wallet after: Rs. ' + Math.round(remWallet).toLocaleString() + ' (100% Covered ✓)');
+          ? ('Wallet covers ' + fmtMoney(deduct) + ' · Due: ' + fmtMoney(remDue))
+          : ('Wallet after: ' + fmtMoney(remWallet) + ' (100% Covered)');
         $('bulkWalletAfterText').style.color = remDue > 0 ? '#fcd34d' : '#6ee7b7';
       } else if (wallet > 0) {
-        $('bulkWalletAfterText').textContent = 'Wallet Balance: Rs. ' + Math.round(wallet).toLocaleString();
+        $('bulkWalletAfterText').textContent = 'Wallet Balance: ' + fmtMoney(wallet);
         $('bulkWalletAfterText').style.color = '#6ee7b7';
       } else {
         $('bulkWalletAfterText').textContent = totalCost > 0 ? 'Added to Balance Due (or Top-Up Wallet first)' : 'Free Demo Batch';
@@ -1010,7 +1590,7 @@ $resellerTitle = 'PakFlow Reseller Portal';
 
     $('runBulkGenerateBtn').addEventListener('click', async () => {
       if (!$('bulkRandomCredsCb').checked) {
-        showToast('Please tick Random Emails & Passwords to generate bulk users.', true);
+        showToast('Tick Random Emails & Passwords to generate bulk users.', true);
         return;
       }
       const count = Math.max(1, Math.min(50, parseInt($('bulkCountInput').value || '10', 10) || 10));
@@ -1027,12 +1607,12 @@ $resellerTitle = 'PakFlow Reseller Portal';
           body: JSON.stringify({ count, plan, maxDevices, emailPrefix, emailDomain }),
         });
         state.lastBulk = res;
-        $('bulkResultTitle').textContent = '✅ Generated ' + res.count + ' ' + plan.toUpperCase() + ' Accounts' +
-          (res.deductedFromWallet > 0 ? (' · Rs. ' + Math.round(res.deductedFromWallet).toLocaleString() + ' Deducted from Wallet') : '');
+        $('bulkResultTitle').textContent = 'Generated ' + res.count + ' ' + plan.toUpperCase() + ' Accounts' +
+          (res.deductedFromWallet > 0 ? (' · ' + fmtMoney(res.deductedFromWallet) + ' Deducted from Wallet') : '');
         $('bulkResultPre').textContent = res.copyText || buildBulkCompactText(res.created);
         $('bulkResultCard').classList.remove('hidden');
         $('bulkResultCard').scrollIntoView({ behavior: 'smooth', block: 'start' });
-        showToast(res.message || ('Generated ' + res.count + ' users!'));
+        showToast(res.message || ('Generated ' + res.count + ' users'));
         await loadAllData(false);
       } catch (err) {
         showToast(err.message || 'Bulk generation failed', true);
@@ -1044,11 +1624,11 @@ $resellerTitle = 'PakFlow Reseller Portal';
 
     $('copyBulkFullBtn').addEventListener('click', () => {
       if (!state.lastBulk) return;
-      copyText(state.lastBulk.copyText || '', 'Copied all ' + state.lastBulk.count + ' accounts with blank-line gaps!');
+      copyText(state.lastBulk.copyText || '', 'Copied all ' + state.lastBulk.count + ' accounts with blank-line gaps');
     });
     $('copyBulkCompactBtn').addEventListener('click', () => {
       if (!state.lastBulk) return;
-      copyText(buildBulkCompactText(state.lastBulk.created), 'Copied all emails & passwords with gaps!');
+      copyText(buildBulkCompactText(state.lastBulk.created), 'Copied all emails & passwords with gaps');
     });
     $('downloadBulkTxtBtn').addEventListener('click', () => {
       if (!state.lastBulk) return;
@@ -1063,13 +1643,10 @@ $resellerTitle = 'PakFlow Reseller Portal';
       a.click();
       a.remove();
       setTimeout(() => URL.revokeObjectURL(url), 1500);
-      showToast('Downloaded .txt file!');
+      showToast('Downloaded .txt file');
     });
 
     // ── WALLET TOP-UP & PAYMENTS ──
-    document.querySelectorAll('.pay-amt-chip').forEach((c) => {
-      c.addEventListener('click', () => { $('payAmountInput').value = c.dataset.amt; });
-    });
     $('payTypeSelect').addEventListener('change', () => {
       $('submitPaymentBtn').textContent = $('payTypeSelect').value === 'topup' ? 'Submit Top-Up Request' : 'Submit Dues Payment';
     });
@@ -1085,8 +1662,15 @@ $resellerTitle = 'PakFlow Reseller Portal';
 
     $('paymentForm').addEventListener('submit', async (e) => {
       e.preventDefault();
-      const amount = parseFloat($('payAmountInput').value || '0');
-      if (!Number.isFinite(amount) || amount <= 0) return showToast('Enter a valid amount', true);
+      const rawAmt = parseFloat($('payAmountInput').value || '0');
+      if (!Number.isFinite(rawAmt) || rawAmt <= 0) return showToast('Enter a valid amount', true);
+      const rate = getUsdRate();
+      const amountPkr = state.currency === 'USD' ? Math.round(rawAmt * rate) : Math.round(rawAmt);
+      let noteTxt = $('payNoteInput').value.trim();
+      if (state.currency === 'USD') {
+        const usdTag = '[$' + rawAmt.toFixed(2) + ' USD @ ' + rate + ' PKR]';
+        noteTxt = noteTxt ? (usdTag + ' ' + noteTxt) : usdTag;
+      }
       const btn = $('submitPaymentBtn');
       btn.disabled = true; btn.textContent = 'Submitting...';
       try {
@@ -1098,16 +1682,18 @@ $resellerTitle = 'PakFlow Reseller Portal';
         const res = await api('/reseller/payments', {
           method: 'POST',
           body: JSON.stringify({
-            amount,
+            amount: amountPkr,
             type: $('payTypeSelect').value || 'topup',
-            note: $('payNoteInput').value.trim(),
+            note: noteTxt,
             proof,
           }),
         });
         $('payAmountInput').value = '';
         $('payNoteInput').value = '';
         if (fileIn) fileIn.value = '';
-        showToast(res.message || 'Top-Up request submitted!');
+        document.querySelectorAll('.pay-amt-chip').forEach((c) => c.classList.remove('active'));
+        updatePayEquivHint();
+        showToast(res.message || 'Top-Up request submitted');
         await loadAllData(false);
       } catch (err) {
         showToast(err.message || 'Failed to submit payment', true);
@@ -1119,8 +1705,10 @@ $resellerTitle = 'PakFlow Reseller Portal';
 
     function renderPayments() {
       const tb = $('paymentsTableBody');
+      const ml = $('paymentsMobileList');
       if (!state.payments.length) {
-        tb.innerHTML = '<tr><td colspan="5" style="text-align:center;color:var(--muted);padding:20px;">No top-ups or payments submitted yet.</td></tr>';
+        tb.innerHTML = '<tr><td colspan="5" class="empty-state">No top-ups or payments submitted yet.</td></tr>';
+        ml.innerHTML = '<div class="empty-state">No top-ups or payments submitted yet.</div>';
         return;
       }
       tb.innerHTML = state.payments.map((p) => {
@@ -1134,10 +1722,31 @@ $resellerTitle = 'PakFlow Reseller Portal';
           '<tr>' +
             '<td>' + esc(dt) + '</td>' +
             '<td>' + typeBadge + '</td>' +
-            '<td class="mono" style="font-weight:700;">Rs. ' + Math.round(Number(p.amount || 0)).toLocaleString() + '</td>' +
+            '<td class="mono" style="font-weight:700;">' + fmtMoney(p.amount || 0, true) + '</td>' +
             '<td>' + esc(p.note || '-') + '</td>' +
             '<td>' + stBadge + '</td>' +
           '</tr>'
+        );
+      }).join('');
+
+      ml.innerHTML = state.payments.map((p) => {
+        const st = String(p.status || 'pending').toLowerCase();
+        const stBadge = st === 'approved' ? '<span class="badge badge-emerald">Approved</span>'
+          : (st === 'rejected' ? '<span class="badge badge-rose">Rejected</span>' : '<span class="badge badge-amber">Pending</span>');
+        const isTopup = String(p.type || '').toLowerCase() === 'topup' || String(p.note || '').includes('[WALLET TOP-UP]');
+        const typeBadge = isTopup ? '<span class="badge badge-emerald">Wallet Top-Up</span>' : '<span class="badge badge-muted">Dues Payment</span>';
+        const dt = p.createdAt ? new Date(p.createdAt).toLocaleString() : '-';
+        return (
+          '<article class="m-item">' +
+            '<div class="m-item-head">' +
+              '<div><div class="mono" style="font-weight:800;font-size:14px;">' + fmtMoney(p.amount || 0, true) + '</div><div class="m-sub">' + esc(dt) + '</div></div>' +
+              stBadge +
+            '</div>' +
+            '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">' +
+              typeBadge +
+              '<span style="font-size:12px;color:var(--muted);word-break:break-word;">' + esc(p.note || '-') + '</span>' +
+            '</div>' +
+          '</article>'
         );
       }).join('');
     }
@@ -1152,7 +1761,7 @@ $resellerTitle = 'PakFlow Reseller Portal';
           body: JSON.stringify({ template: $('tplTextarea').value }),
         });
         state.template = res.template || $('tplTextarea').value;
-        showToast(res.message || 'Welcome template saved!');
+        showToast(res.message || 'Welcome template saved');
       } catch (err) { showToast(err.message, true); }
       finally { btn.disabled = false; }
     });
@@ -1170,12 +1779,13 @@ $resellerTitle = 'PakFlow Reseller Portal';
           }),
         });
         $('curPassInput').value = ''; $('newPassInput').value = '';
-        showToast(res.message || 'Password updated!');
+        showToast(res.message || 'Password updated');
       } catch (err) { showToast(err.message, true); }
       finally { btn.disabled = false; }
     });
 
     // Boot
+    syncCurrencyUI();
     if (state.token) {
       bootPortal();
     }

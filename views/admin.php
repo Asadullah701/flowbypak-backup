@@ -1,4 +1,4 @@
-tinue<!DOCTYPE html>
+<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
@@ -1189,8 +1189,15 @@ tinue<!DOCTYPE html>
                     <label for="rdMax">MAX Plan Duration (Days · Default 30)</label>
                     <input id="rdMax" class="input" type="number" min="1" max="3650" value="30" />
                   </div>
+                  <div class="field" style="grid-column:1 / -1;">
+                    <label for="rrUsdRate">Currency Rate: 1 USD ($) = ? PKR (For Abroad Resellers)</label>
+                    <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+                      <input id="rrUsdRate" class="input" type="number" min="50" max="5000" step="1" value="300" style="max-width:220px;" />
+                      <span id="rrUsdPreview" style="font-size:12px;color:var(--text-muted);font-family:var(--font-mono);">1$ = 300 PKR · Abroad resellers see USD prices automatically</span>
+                    </div>
+                  </div>
                 </div>
-                <button id="saveResellerRatesBtn" type="button" class="btn btn-primary" style="margin-bottom:18px;">Save Rates, Credits &amp; Plan Days</button>
+                <button id="saveResellerRatesBtn" type="button" class="btn btn-primary" style="margin-bottom:18px;">Save Rates, Credits, Days &amp; USD Rate</button>
 
                 <div style="border-top:1px solid var(--border);padding-top:16px;">
                   <div class="card-title" style="margin-bottom:8px;">Reseller Partner Notice Board</div>
@@ -5092,6 +5099,13 @@ tinue<!DOCTYPE html>
       const rates = cfg.rates || {};
       $('rrPro').value = rates.pro ?? 500;
       $('rrMax').value = rates.max ?? 800;
+      if ($('rrUsdRate')) {
+        const ur = Number(cfg.usdRate || 300);
+        $('rrUsdRate').value = ur;
+        if ($('rrUsdPreview')) {
+          $('rrUsdPreview').textContent = '1$ = ' + ur + ' PKR · Pro: $' + ((Number(rates.pro || 500)) / ur).toFixed(2) + ' · Max: $' + ((Number(rates.max || 800)) / ur).toFixed(2);
+        }
+      }
 
       const pc = cfg.planCredits || {};
       if ($('rcPro')) $('rcPro').value = pc.pro ?? 25000;
@@ -5129,6 +5143,17 @@ tinue<!DOCTYPE html>
       finally { btn.disabled = false; }
     });
 
+    function updateAdminUsdPreview() {
+      if (!$('rrUsdPreview')) return;
+      const ur = Math.max(50, parseFloat($('rrUsdRate')?.value || '300') || 300);
+      const pr = parseFloat($('rrPro')?.value || '500') || 0;
+      const mr = parseFloat($('rrMax')?.value || '800') || 0;
+      $('rrUsdPreview').textContent = '1$ = ' + ur + ' PKR · Pro: $' + (pr / ur).toFixed(2) + ' · Max: $' + (mr / ur).toFixed(2);
+    }
+    ['rrUsdRate', 'rrPro', 'rrMax'].forEach((id) => {
+      $(id)?.addEventListener('input', updateAdminUsdPreview);
+    });
+
     $('saveResellerRatesBtn').addEventListener('click', async () => {
       const btn = $('saveResellerRatesBtn');
       btn.disabled = true;
@@ -5137,6 +5162,7 @@ tinue<!DOCTYPE html>
         const maxRateVal = parseFloat($('rrMax').value) || 0;
         const proDaysVal = Math.max(1, parseInt($('rdPro')?.value || '20', 10) || 20);
         const maxDaysVal = Math.max(1, parseInt($('rdMax')?.value || '30', 10) || 30);
+        const usdRateVal = Math.max(50, Math.min(5000, parseFloat($('rrUsdRate')?.value || '300') || 300));
         const res = await api('/api/admin/settings/reseller-rates', {
           method: 'PUT',
           body: JSON.stringify({
@@ -5145,12 +5171,16 @@ tinue<!DOCTYPE html>
             plus: proRateVal,
             ultra: maxRateVal,
             basic: 0,
+            usdRate: usdRateVal,
             proCredits: parseInt($('rcPro')?.value || '25000', 10) || 25000,
             maxCredits: parseInt($('rcMax')?.value || '45000', 10) || 45000,
             proDays: proDaysVal,
             maxDays: maxDaysVal,
           }),
         });
+        if ($('rrUsdPreview')) {
+          $('rrUsdPreview').textContent = '1$ = ' + usdRateVal + ' PKR · Pro: $' + (proRateVal / usdRateVal).toFixed(2) + ' · Max: $' + (maxRateVal / usdRateVal).toFixed(2);
+        }
         if (state.resellerConfig && res.planCredits) state.resellerConfig.planCredits = res.planCredits;
         if (state.resellerConfig && res.planDurations) state.resellerConfig.planDurations = res.planDurations;
         if (state.settings && res.planDurations) state.settings.planDurations = res.planDurations;

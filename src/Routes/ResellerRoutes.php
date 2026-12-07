@@ -163,6 +163,7 @@ final class ResellerRoutes
                 'bankDetails' => $settings['resellerBankDetails'] ?? $defaults['resellerBankDetails'],
                 'broadcast' => $settings['resellerBroadcast'] ?? $defaults['resellerBroadcast'],
                 'rates' => $settings['resellerRates'] ?? $defaults['resellerRates'],
+                'usdRate' => (float)($settings['resellerUsdRate'] ?? 300),
                 'planCredits' => Helpers::getResellerPlanCredits(null, $settings),
                 'planDurations' => Helpers::getPlanDurations($settings),
             ]);
@@ -255,11 +256,17 @@ final class ResellerRoutes
             if (is_array($settings['plans']['max'] ?? null)) {
                 $settings['plans']['max']['days'] = $nextMaxDays;
             }
+            if (isset($body['usdRate']) && is_numeric($body['usdRate'])) {
+                $settings['resellerUsdRate'] = max(50, min(5000, round((float)$body['usdRate'], 2)));
+            } elseif (!isset($settings['resellerUsdRate']) || !is_numeric($settings['resellerUsdRate'])) {
+                $settings['resellerUsdRate'] = 300;
+            }
             Db::writeSettings($settings);
             Http::json([
                 'success' => true,
-                'message' => 'Reseller plan rates, credits & durations updated successfully',
+                'message' => 'Reseller plan rates, credits, durations & USD currency rate updated successfully',
                 'rates' => $settings['resellerRates'],
+                'usdRate' => (float)$settings['resellerUsdRate'],
                 'planCredits' => $settings['resellerPlanCredits'],
                 'planDurations' => $settings['planDurations'],
             ]);
@@ -436,7 +443,8 @@ final class ResellerRoutes
                 'walletBalance' => $billingInfo['walletBalance'],
                 'isOverdue' => $billingInfo['isOverdue'],
                 'currency' => 'PKR',
-                'usdtRate' => 280,
+                'usdRate' => (float)($settings['resellerUsdRate'] ?? 300),
+                'usdtRate' => (float)($settings['resellerUsdRate'] ?? 300),
             ],
             'bankDetails' => $settings['resellerBankDetails'] ?? $defaults['resellerBankDetails'],
             'broadcast' => $settings['resellerBroadcast'] ?? $defaults['resellerBroadcast'],
