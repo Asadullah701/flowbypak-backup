@@ -2820,7 +2820,7 @@
           <button type="button" class="subtab-btn" data-ru-tab="demo">Demo Users (<span id="rUsersDemoCnt">0</span>)</button>
           <button type="button" class="subtab-btn" data-ru-tab="all">All (<span id="rUsersAllCnt">0</span>)</button>
         </div>
-        <div class="toolbar" style="margin-bottom:12px;">
+        <div class="toolbar" style="margin-bottom:10px;">
           <div class="search-box">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
             <input id="rUsersSearchInput" class="input" type="search" placeholder="Search this reseller's users by name or email..." />
@@ -2836,10 +2836,24 @@
             </select>
           </div>
         </div>
+        <!-- Bulk Multi-Select Action Bar -->
+        <div id="rUsersBulkBar" class="hidden" style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:10px 12px;margin-bottom:10px;border-radius:10px;background:rgba(124,58,237,0.14);border:1px solid rgba(139,92,246,0.42);">
+          <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+            <strong id="rUsersSelectedCount" style="font-size:12.5px;color:#ede9fe;">0 selected</strong>
+            <button id="rUsersSelectAllVisibleBtn" type="button" class="btn btn-ghost btn-xs">Select All Visible</button>
+            <button id="rUsersClearSelBtn" type="button" class="btn btn-ghost btn-xs">Clear</button>
+          </div>
+          <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+            <button id="rUsersBulkSuspendBtn" type="button" class="btn btn-amber btn-xs" data-ru-bulk="suspend">Suspend Selected</button>
+            <button id="rUsersBulkUnsuspendBtn" type="button" class="btn btn-primary btn-xs" data-ru-bulk="unsuspend">Unsuspend Selected</button>
+            <button id="rUsersBulkDeleteBtn" type="button" class="btn btn-danger btn-xs" data-ru-bulk="delete">Delete Selected</button>
+          </div>
+        </div>
         <div class="table-wrap" style="max-height:55vh;overflow-y:auto;">
           <table>
             <thead>
               <tr>
+                <th style="width:36px;text-align:center;"><input id="rUsersSelectAllCb" type="checkbox" title="Select all visible users (Shift+Click rows for range select)" style="width:15px;height:15px;cursor:pointer;accent-color:#8b5cf6;" /></th>
                 <th>User</th>
                 <th>Plan &amp; Credits</th>
                 <th>Days Left</th>
@@ -2849,7 +2863,7 @@
               </tr>
             </thead>
             <tbody id="rUsersTableBody">
-              <tr><td colspan="6" class="empty-state">Loading users...</td></tr>
+              <tr><td colspan="7" class="empty-state">Loading users...</td></tr>
             </tbody>
           </table>
         </div>
@@ -4929,7 +4943,7 @@
     }
 
     // ── Resellers, Analytics, Receipts & Config ──
-    let activeResellerUsersState = { resellerId: 0, reseller: null, billing: null, users: [], tab: 'subscribed' };
+    let activeResellerUsersState = { resellerId: 0, reseller: null, billing: null, users: [], tab: 'subscribed', selectedIds: new Set(), visibleIds: [], lastCheckedId: null };
 
     function renderResellers() {
       const all = state.resellers || [];
@@ -5250,6 +5264,24 @@
       return Boolean(u && (u.isDemo || String(u.plan || '').toLowerCase() === 'demo'));
     }
 
+    function syncResellerUsersBulkBar() {
+      const sel = activeResellerUsersState.selectedIds || new Set();
+      const vis = activeResellerUsersState.visibleIds || [];
+      const n = sel.size;
+      const bar = $('rUsersBulkBar');
+      if (bar) bar.classList.toggle('hidden', n === 0);
+      if ($('rUsersSelectedCount')) $('rUsersSelectedCount').textContent = n + ' user' + (n === 1 ? '' : 's') + ' selected';
+      if ($('rUsersBulkSuspendBtn')) $('rUsersBulkSuspendBtn').textContent = 'Suspend (' + n + ')';
+      if ($('rUsersBulkUnsuspendBtn')) $('rUsersBulkUnsuspendBtn').textContent = 'Unsuspend (' + n + ')';
+      if ($('rUsersBulkDeleteBtn')) $('rUsersBulkDeleteBtn').textContent = 'Delete (' + n + ')';
+      const headCb = $('rUsersSelectAllCb');
+      if (headCb) {
+        const visSelected = vis.filter((id) => sel.has(id)).length;
+        headCb.checked = vis.length > 0 && visSelected === vis.length;
+        headCb.indeterminate = visSelected > 0 && visSelected < vis.length;
+      }
+    }
+
     function renderResellerUsersModalTable() {
       const allRows = activeResellerUsersState.users || [];
       const activeTab = activeResellerUsersState.tab || 'subscribed';
@@ -5282,17 +5314,22 @@
         }
         return true;
       });
+      activeResellerUsersState.visibleIds = filtered.map((u) => Number(u.id));
+      const sel = activeResellerUsersState.selectedIds || new Set();
       const tabLabel = activeTab === 'demo' ? 'demo user(s)' : (activeTab === 'subscribed' ? 'subscribed user(s)' : 'total user(s)');
-      $('rUsersFooterCount').textContent = 'Showing ' + filtered.length + ' of ' + tabRows.length + ' ' + tabLabel;
+      $('rUsersFooterCount').textContent = 'Showing ' + filtered.length + ' of ' + tabRows.length + ' ' + tabLabel + ' · Tip: Shift+Click checkboxes for quick range select';
       const tb = $('rUsersTableBody');
       if (!filtered.length) {
         const emptyMsg = tabRows.length
           ? 'No users match your search or filter.'
           : (activeTab === 'demo' ? 'This reseller has not created any Demo users.' : 'This reseller has not created any Subscribed users yet.');
-        tb.innerHTML = '<tr><td colspan="6" class="empty-state">' + emptyMsg + '</td></tr>';
+        tb.innerHTML = '<tr><td colspan="7" class="empty-state">' + emptyMsg + '</td></tr>';
+        syncResellerUsersBulkBar();
         return;
       }
       tb.innerHTML = filtered.map((u) => {
+        const uid = Number(u.id);
+        const isChecked = sel.has(uid);
         const isDemo = isResellerRowDemo(u);
         const plan = isDemo ? 'DEMO' : String(u.plan || 'pro').toUpperCase();
         const days = Number(u.daysRemaining || 0);
@@ -5319,7 +5356,8 @@
           ? (remSec > 0 ? (remSec >= 3600 ? (Math.floor(remSec / 3600) + 'h ' + Math.floor((remSec % 3600) / 60) + 'm') : (Math.max(1, Math.ceil(remSec / 60)) + 'm')) : 'Expired')
           : (days + 'd');
         return (
-          '<tr>' +
+          '<tr style="' + (isChecked ? 'background:rgba(124,58,237,0.11);' : '') + '">' +
+            '<td style="text-align:center;"><input type="checkbox" class="ru-row-cb" data-id="' + uid + '" ' + (isChecked ? 'checked' : '') + ' style="width:15px;height:15px;cursor:pointer;accent-color:#8b5cf6;" /></td>' +
             '<td><div class="user-cell-name">' + esc(u.name || u.username || 'User') + '</div><div class="user-cell-email">' + esc(u.email) + '</div></td>' +
             '<td><span class="badge ' + (isDemo ? 'badge-amber' : 'badge-blue') + '">' + esc(plan) + '</span>' + devBadge + '<div style="font-size:11px;color:var(--text-muted);font-family:var(--font-mono);margin-top:3px;">' + cred.toLocaleString() + ' cr</div></td>' +
             '<td style="font-family:var(--font-mono);font-weight:600;">' + esc(timeLeftCell) + '</td>' +
@@ -5327,26 +5365,28 @@
             '<td>' + stBadge + '</td>' +
             '<td><div class="actions-cell">' +
               (isRuSusp
-                ? '<button type="button" class="btn btn-primary btn-xs" data-ru-act="unsuspend" data-id="' + u.id + '">Unsuspend</button>'
-                : '<button type="button" class="btn btn-amber btn-xs" data-ru-act="suspend" data-id="' + u.id + '">Suspend</button>') +
-              '<button type="button" class="btn btn-ghost btn-xs" data-ru-act="edit" data-id="' + u.id + '">Edit</button>' +
-              '<button type="button" class="btn btn-ghost btn-xs" data-ru-act="unlock" data-id="' + u.id + '">Unlock</button>' +
-              '<button type="button" class="btn btn-danger btn-xs" data-ru-act="del" data-id="' + u.id + '">Delete</button>' +
+                ? '<button type="button" class="btn btn-primary btn-xs" data-ru-act="unsuspend" data-id="' + uid + '">Unsuspend</button>'
+                : '<button type="button" class="btn btn-amber btn-xs" data-ru-act="suspend" data-id="' + uid + '">Suspend</button>') +
+              '<button type="button" class="btn btn-ghost btn-xs" data-ru-act="edit" data-id="' + uid + '">Edit</button>' +
+              '<button type="button" class="btn btn-ghost btn-xs" data-ru-act="unlock" data-id="' + uid + '">Unlock</button>' +
+              '<button type="button" class="btn btn-danger btn-xs" data-ru-act="del" data-id="' + uid + '">Delete</button>' +
             '</div></td>' +
           '</tr>'
         );
       }).join('');
+      syncResellerUsersBulkBar();
     }
 
     async function openResellerUsersModal(resellerId, initialFilter, initialTab) {
       const startTab = initialTab || 'subscribed';
-      activeResellerUsersState = { resellerId, reseller: null, billing: null, users: [], tab: startTab };
+      activeResellerUsersState = { resellerId, reseller: null, billing: null, users: [], tab: startTab, selectedIds: new Set(), visibleIds: [], lastCheckedId: null };
       $('rUsersModalTitle').textContent = 'Loading reseller users...';
       $('rUsersModalSub').textContent = '';
       $('rUsersStatsRow').innerHTML = '';
       $('rUsersSearchInput').value = '';
       $('rUsersPayFilter').value = initialFilter || 'all';
-      $('rUsersTableBody').innerHTML = '<tr><td colspan="6" class="empty-state">Loading users...</td></tr>';
+      $('rUsersTableBody').innerHTML = '<tr><td colspan="7" class="empty-state">Loading users...</td></tr>';
+      syncResellerUsersBulkBar();
       $('resellerUsersModal').classList.remove('hidden');
       try {
         const data = await api('/api/admin/resellers/' + resellerId + '/users');
@@ -5356,6 +5396,9 @@
           billing: data.billing || null,
           users: Array.isArray(data.users) ? data.users : [],
           tab: startTab,
+          selectedIds: new Set(),
+          visibleIds: [],
+          lastCheckedId: null,
         };
         const r = activeResellerUsersState.reseller || {};
         const b = activeResellerUsersState.billing || {};
@@ -5380,7 +5423,7 @@
           (Number(b.overdueUsersCount || 0) > 0 ? '<span class="badge badge-rose">Overdue: ' + Number(b.overdueUsersCount || 0) + '</span>' : '');
         renderResellerUsersModalTable();
       } catch (err) {
-        $('rUsersTableBody').innerHTML = '<tr><td colspan="6" class="empty-state">' + esc(err.message) + '</td></tr>';
+        $('rUsersTableBody').innerHTML = '<tr><td colspan="7" class="empty-state">' + esc(err.message) + '</td></tr>';
         showToast(err.message, true);
       }
     }
@@ -5390,6 +5433,86 @@
       if (!btn) return;
       activeResellerUsersState.tab = btn.dataset.ruTab || 'subscribed';
       renderResellerUsersModalTable();
+    });
+
+    $('rUsersSelectAllCb')?.addEventListener('change', (e) => {
+      const checked = Boolean(e.target.checked);
+      const sel = activeResellerUsersState.selectedIds;
+      (activeResellerUsersState.visibleIds || []).forEach((id) => {
+        if (checked) sel.add(id);
+        else sel.delete(id);
+      });
+      renderResellerUsersModalTable();
+    });
+    $('rUsersSelectAllVisibleBtn')?.addEventListener('click', () => {
+      (activeResellerUsersState.visibleIds || []).forEach((id) => activeResellerUsersState.selectedIds.add(id));
+      renderResellerUsersModalTable();
+    });
+    $('rUsersClearSelBtn')?.addEventListener('click', () => {
+      activeResellerUsersState.selectedIds.clear();
+      activeResellerUsersState.lastCheckedId = null;
+      renderResellerUsersModalTable();
+    });
+    $('rUsersTableBody')?.addEventListener('click', (e) => {
+      const cb = e.target.closest('input.ru-row-cb');
+      if (!cb) return;
+      const uid = Number(cb.dataset.id);
+      const sel = activeResellerUsersState.selectedIds;
+      const vis = activeResellerUsersState.visibleIds || [];
+      if (e.shiftKey && activeResellerUsersState.lastCheckedId != null) {
+        const a = vis.indexOf(activeResellerUsersState.lastCheckedId);
+        const b = vis.indexOf(uid);
+        if (a !== -1 && b !== -1) {
+          const lo = Math.min(a, b), hi = Math.max(a, b);
+          for (let i = lo; i <= hi; i++) {
+            if (cb.checked) sel.add(vis[i]);
+            else sel.delete(vis[i]);
+          }
+          activeResellerUsersState.lastCheckedId = uid;
+          renderResellerUsersModalTable();
+          return;
+        }
+      }
+      if (cb.checked) sel.add(uid);
+      else sel.delete(uid);
+      activeResellerUsersState.lastCheckedId = uid;
+      const tr = cb.closest('tr');
+      if (tr) tr.style.background = cb.checked ? 'rgba(124,58,237,0.11)' : '';
+      syncResellerUsersBulkBar();
+    });
+
+    $('rUsersBulkBar')?.addEventListener('click', async (e) => {
+      const btn = e.target.closest('button[data-ru-bulk]');
+      if (!btn) return;
+      const action = btn.dataset.ruBulk;
+      const ids = Array.from(activeResellerUsersState.selectedIds || []);
+      if (!ids.length) return showToast('Select at least one user first', true);
+      const rName = activeResellerUsersState.reseller?.name || 'this reseller';
+      const promptMsg = action === 'delete'
+        ? ('PERMANENTLY DELETE ' + ids.length + ' selected user(s) of ' + rName + '?\n\nThis cannot be undone.')
+        : (action === 'suspend'
+          ? ('Suspend ' + ids.length + ' selected user(s) of ' + rName + '?\n\nThey will be logged out immediately and shown as Suspended by Admin.')
+          : ('Unsuspend (re-activate) ' + ids.length + ' selected user(s) of ' + rName + '?'));
+      if (!confirm(promptMsg)) return;
+      const bulkBtns = $('rUsersBulkBar').querySelectorAll('button[data-ru-bulk]');
+      bulkBtns.forEach((b) => { b.disabled = true; });
+      const origTxt = btn.textContent;
+      btn.textContent = 'Processing ' + ids.length + '...';
+      try {
+        const res = await api('/api/admin/resellers/' + activeResellerUsersState.resellerId + '/users/bulk-action', {
+          method: 'POST',
+          body: JSON.stringify({ action, userIds: ids }),
+        });
+        showToast(res.message || ('Updated ' + ids.length + ' user(s)'));
+        await loadAll();
+        await openResellerUsersModal(activeResellerUsersState.resellerId, $('rUsersPayFilter')?.value || 'all', activeResellerUsersState.tab);
+      } catch (err) {
+        showToast(err.message || 'Bulk action failed', true);
+      } finally {
+        bulkBtns.forEach((b) => { b.disabled = false; });
+        btn.textContent = origTxt;
+        syncResellerUsersBulkBar();
+      }
     });
 
     $('rUsersSearchInput').addEventListener('input', renderResellerUsersModalTable);

@@ -105,6 +105,11 @@ final class ResellerRoutes
             self::adminResellerAnalytics();
             return true;
         }
+        if ($method === 'POST' && preg_match('#^/admin/resellers/(\d+)/users/bulk-action$#', $path, $m)) {
+            Helpers::requireAdmin();
+            self::adminResellerUsersBulkAction((int)$m[1]);
+            return true;
+        }
         if ($method === 'GET' && preg_match('#^/admin/resellers/(\d+)/users$#', $path, $m)) {
             Helpers::requireAdmin();
             self::adminResellerUsers((int)$m[1]);
@@ -1540,6 +1545,169 @@ final class ResellerRoutes
             'total' => $billing['usersCount'],
             'demoTotal' => $billing['demoUsersCount'] ?? 0,
             'totalAll' => count($usersOut),
+        ]);
+    }
+
+    private static function adminResellerUsersBulkAction(int $resellerId): void
+    {
+        $body = Http::body();
+        $action = strtolower(trim((string)($body['action'] ?? '')));
+        if (!in_array($action, ['suspend', 'unsuspend', 'delete'], true)) {
+            Http::json(['error' => 'ValidationError', 'message' => 'Action must be suspend, unsuspend, or delete.'], 400);
+        }
+        $rawIds = $body['userIds'] ?? [];
+        if (!is_array($rawIds) || count($rawIds) === 0) {
+            Http::json(['error' => 'ValidationError', 'message' => 'Please select at least one user.'], 400);
+        }
+        $idMap = [];
+        foreach ($rawIds as $v) {
+            $iv = (int)$v;
+            if ($iv > 0) {
+                $idMap[$iv] = true;
+            }
+        }
+        if (!$idMap) {
+            Http::json(['error' => 'ValidationError', 'message' => 'No valid user IDs provided.'], 400);
+        }
+
+        $reason = trim((string)($body['reason'] ?? '')) ?: 'Suspended by Admin (Bulk Action)';
+        $nowIso = Db::isoNow();
+        $useMysqlFast = \App\Database::isEnabled();
+        $affected = 0;
+
+        if ($useMysqlFast) {
+            $scopedUsers = Db::readUsersByResellerMysql($resellerId);
+            $targets = [];
+            foreach ($scopedUsers as $u) {
+                $uid = (int)($u['id'] ?? 0);
+                if (isset($idMap[$uid]) && (int)($u['resellerId'] ?? 0) === $resellerId) {
+                    $targets[] = $u;
+                }
+            }
+            if (!$targets) {
+                Http::json(['error' => 'NotFound', 'message' => 'No matching users found for this reseller.'], 404);
+            }
+
+            if ($action === 'delete') {
+                $pdo = \App\Database::pdo();
+                $delIds = [];
+                foreach ($targets as $t) {
+                    $uid = (int)$t['id'];
+                    $delIds[] = $uid;
+                    Db::markUserDeleted($uid, (string)($t['email'] ?? ''));
+                    Helpers::purgeActiveClientSessionsForUser($uid, (string)($t['email'] ?? ''));
+                }
+                foreach (array_chunk($delIds, 200) as $chunk) {
+                    $ph = implode(',', array_fill(0, count($chunk), '?'));
+                    $params = array_merge([$resellerId], $chunk);
+                    $pdo->prepare("DELETE FROM users WHERE reseller_id = ? AND id IN ({$ph})")->execute($params);
+                }
+                $rem = Db::countUsersByResellerMysql($resellerId, true);
+                $pdo->prepare('UPDATE resellers SET users_created = ? WHERE id = ?')->execute([$rem, $resellerId]);
+                Db::clearCaches();
+                $affected = count($delIds);
+            } else {
+                foreach ($targets as $u) {
+                    $uid = (int)$u['id'];
+                    if ($action === 'unsuspend') {
+                        $u['status'] = 'active';
+                        $u['isLocked'] = false;
+                        $u['lockReason'] = null;
+                        $u['suspendedBy'] = null;
+                    } else {
+                        $snap = [
+                            'reason' => $reason,
+                            'suspendedAt' => $nowIso,
+                            'lastIp' => (string)($u['lastLoginIp'] ?? ''),
+                            'cookieFetches1h' => 0,
+                        ];
+                        $u['status'] = 'suspended';
+                        $u['isLocked'] = true;
+                        $u['suspendedBy'] = 'admin';
+                        $u['lockReason'] = $reason;
+                        $u['sessionVersion'] = ((int)($u['sessionVersion'] ?? 1)) + 1;
+                        $u['activeDeviceSessions'] = [];
+                        $u['suspensionSnapshot'] = $snap;
+                        $hist = is_array($u['suspensionHistory'] ?? null) ? $u['suspensionHistory'] : [];
+                        array_unshift($hist, $snap);
+                        $u['suspensionHistory'] = array_slice($hist, 0, 5);
+                    }
+                    $u['updatedAt'] = $nowIso;
+                    Db::upsertSingleUser($u);
+                    if ($action === 'suspend') {
+                        Helpers::purgeActiveClientSessionsForUser($uid, (string)($u['email'] ?? ''));
+                    }
+                    $affected++;
+                }
+                Db::clearCaches();
+            }
+        } else {
+            $users = Db::readUsers();
+            $nextUsers = [];
+            foreach ($users as $u) {
+                $uid = (int)($u['id'] ?? 0);
+                $match = isset($idMap[$uid]) && (int)($u['resellerId'] ?? 0) === $resellerId;
+                if (!$match) {
+                    $nextUsers[] = $u;
+                    continue;
+                }
+                if ($action === 'delete') {
+                    Db::markUserDeleted($uid, (string)($u['email'] ?? ''));
+                    Helpers::purgeActiveClientSessionsForUser($uid, (string)($u['email'] ?? ''));
+                    $affected++;
+                    continue;
+                }
+                if ($action === 'unsuspend') {
+                    $u['status'] = 'active';
+                    $u['isLocked'] = false;
+                    $u['lockReason'] = null;
+                    $u['suspendedBy'] = null;
+                } else {
+                    $snap = [
+                        'reason' => $reason,
+                        'suspendedAt' => $nowIso,
+                        'lastIp' => (string)($u['lastLoginIp'] ?? ''),
+                        'cookieFetches1h' => 0,
+                    ];
+                    $u['status'] = 'suspended';
+                    $u['isLocked'] = true;
+                    $u['suspendedBy'] = 'admin';
+                    $u['lockReason'] = $reason;
+                    $u['sessionVersion'] = ((int)($u['sessionVersion'] ?? 1)) + 1;
+                    $u['activeDeviceSessions'] = [];
+                    $u['suspensionSnapshot'] = $snap;
+                    $hist = is_array($u['suspensionHistory'] ?? null) ? $u['suspensionHistory'] : [];
+                    array_unshift($hist, $snap);
+                    $u['suspensionHistory'] = array_slice($hist, 0, 5);
+                    Helpers::purgeActiveClientSessionsForUser($uid, (string)($u['email'] ?? ''));
+                }
+                $u['updatedAt'] = $nowIso;
+                $nextUsers[] = $u;
+                $affected++;
+            }
+            if ($affected === 0) {
+                Http::json(['error' => 'NotFound', 'message' => 'No matching users found for this reseller.'], 404);
+            }
+            Db::writeUsers($nextUsers, ['immediate' => true]);
+            if ($action === 'delete') {
+                $rem = count(array_filter($nextUsers, static fn($x) => (int)($x['resellerId'] ?? 0) === $resellerId && !Helpers::isDemoUser($x)));
+                $resellers = Db::readResellers();
+                foreach ($resellers as $ri => $r) {
+                    if ((int)($r['id'] ?? 0) === $resellerId) {
+                        $resellers[$ri]['usersCreated'] = $rem;
+                        Db::writeResellers($resellers);
+                        break;
+                    }
+                }
+            }
+        }
+
+        $verb = $action === 'delete' ? 'deleted' : ($action === 'unsuspend' ? 'unsuspended' : 'suspended');
+        Http::json([
+            'success' => true,
+            'action' => $action,
+            'affected' => $affected,
+            'message' => "{$affected} user(s) {$verb} successfully.",
         ]);
     }
 
