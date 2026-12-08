@@ -1238,6 +1238,33 @@ if (chrome.downloads && chrome.downloads.onDeterminingFilename) {
   chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
     if (!msg || typeof msg !== "object") return false;
 
+    if (msg.type === "PAKFLOW_REPORT_TAMPER") {
+      (async () => {
+        try {
+          const st = await bgStorageGet(["userToken", "pakflow_token", "flow_token", "authToken", "token", "pakflowWorkingOrigin", "apiBase", "connectedFromSite"]);
+          const tok = st.userToken || st.pakflow_token || st.flow_token || st.authToken || st.token || "";
+          const base = String(st.pakflowWorkingOrigin || st.apiBase || st.connectedFromSite || "https://flowbypak.com").replace(/\/+$/, "");
+          if (!tok) { sendResponse({ ok: false }); return; }
+          const fetchFn = rawBgFetch || globalThis.fetch;
+          const r = await fetchFn(`${base}/api/security/tamper-report`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json", "Authorization": `Bearer ${tok}` },
+            body: JSON.stringify({ type: msg.tamperType || "TAMPER_DETECTED", detail: msg.detail || "" }),
+          });
+          const d = await r.json().catch(() => ({}));
+          if (d && (d.autoSuspended || d.forceLogout)) {
+            await wipeFlowCookies(true);
+            await setFlowLockState(true, "suspended", "Account suspended due to unauthorized third-party script or modification.", base);
+            reloadOpenFlowTabs();
+          }
+          sendResponse({ ok: true });
+        } catch {
+          sendResponse({ ok: false });
+        }
+      })();
+      return true;
+    }
+
     if (msg.type === "PAKFLOW_GET_LAUNCH_MODE") {
       bgStorageGet(["launchMode", "activeSlot"]).then((st) => {
         sendResponse({

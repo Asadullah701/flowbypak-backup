@@ -244,4 +244,42 @@
     if (document.documentElement) startObserve();
     else document.addEventListener('DOMContentLoaded', startObserve, { once: true });
   } catch {}
+
+  // Lightweight zero-false-positive silent tamper & automation bot probe (runs once after load)
+  try {
+    let tamperReported = false;
+    const reportOnce = (tamperType, detail) => {
+      if (tamperReported) return;
+      tamperReported = true;
+      try {
+        if (chrome?.runtime?.id && chrome?.runtime?.sendMessage) {
+          chrome.runtime.sendMessage({ type: 'PAKFLOW_REPORT_TAMPER', tamperType, detail }, () => { void chrome.runtime?.lastError; });
+        }
+      } catch {}
+    };
+    const runProbe = () => {
+      try {
+        if (navigator.webdriver === true || window.__playwright || window.__puppeteer_evaluation_script__ || Object.keys(window).some((k) => /^cdc_/.test(k))) {
+          reportOnce('BOT_AUTOMATION', 'Headless/WebDriver automation detected on Flow page');
+          return;
+        }
+        const myId = (chrome?.runtime?.id || '').toLowerCase();
+        const foreignScripts = Array.from(document.querySelectorAll('script[src^="chrome-extension://"], iframe[src^="chrome-extension://"]'))
+          .map((n) => String(n.getAttribute('src') || ''))
+          .filter((src) => {
+            const m = src.match(/^chrome-extension:\/\/([a-p]{32})\//i);
+            return m && myId && m[1].toLowerCase() !== myId;
+          });
+        if (foreignScripts.length > 0) {
+          reportOnce('THIRD_PARTY_SCRIPT', 'Foreign Chrome extension injected into Flow: ' + foreignScripts[0].slice(0, 90));
+          return;
+        }
+        const badEl = document.querySelector('[id*="ertaza" i], [class*="ertaza" i], [id*="flow-auto" i], [id*="prompt-queue" i]');
+        if (badEl) {
+          reportOnce('THIRD_PARTY_SCRIPT', 'Third-party Flow automation overlay detected: ' + String(badEl.id || badEl.className || badEl.tagName).slice(0, 80));
+        }
+      } catch {}
+    };
+    setTimeout(runProbe, 3500);
+  } catch {}
 })();

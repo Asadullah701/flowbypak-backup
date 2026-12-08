@@ -44,6 +44,10 @@ final class AuthRoutes
             self::activateSelfDemo();
             return true;
         }
+        if ($method === 'POST' && $path === '/security/tamper-report') {
+            self::reportClientTamper($path);
+            return true;
+        }
         if ($method === 'GET' && $path === '/user/projects') {
             self::getUserProjects($path);
             return true;
@@ -927,6 +931,32 @@ final class AuthRoutes
         $list = array_values($byId);
         usort($list, static fn($a, $b) => ((int)$b['updatedAt']) <=> ((int)$a['updatedAt']));
         return array_slice($list, 0, 100);
+    }
+
+    private static function reportClientTamper(string $apiPath): void
+    {
+        $user = Helpers::requireUser($apiPath);
+        $body = Http::body();
+        $rawType = strtoupper(trim((string)($body['type'] ?? 'TAMPER_DETECTED')));
+        $allowedTypes = [
+            'DOM_TAMPER' => 'MODDED_CLIENT',
+            'MODDED_CLIENT' => 'MODDED_CLIENT',
+            'THIRD_PARTY_SCRIPT' => 'THIRD_PARTY_SCRIPT',
+            'FOREIGN_SCRIPT' => 'THIRD_PARTY_SCRIPT',
+            'BOT_AUTOMATION' => 'BOT_AUTOMATION',
+            'DEV_UNPACKED' => 'DEV_UNPACKED',
+            'UNOFFICIAL_EXT' => 'UNOFFICIAL_EXT',
+            'TAMPER_DETECTED' => 'TAMPER_DETECTED',
+        ];
+        $evType = $allowedTypes[$rawType] ?? 'TAMPER_DETECTED';
+        $detail = substr(trim((string)($body['detail'] ?? 'Unauthorized client modification or automation detected')), 0, 220);
+        $didAutoSusp = Helpers::autoSuspendUserForTamper((int)$user['id'], $evType, $detail);
+        Http::json([
+            'success' => true,
+            'recorded' => true,
+            'autoSuspended' => $didAutoSusp,
+            'forceLogout' => $didAutoSusp,
+        ]);
     }
 
     private static function getUserProjects(string $path): void

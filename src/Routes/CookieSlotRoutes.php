@@ -707,6 +707,54 @@ final class CookieSlotRoutes
                 'message' => "Please download and install the official PakFlow Extension ({$verLabel}) from your user panel.",
             ], 403);
         }
+        $rawUaNow = Http::header('user-agent');
+        $platNowFast = Helpers::detectClientPlatform($extVerNow);
+        $isNativeDesktopOrMob = ($platNowFast['clientType'] === 'desktop' && stripos($rawUaNow, 'PakFlowDesktop/') !== false)
+            || ($platNowFast['clientType'] === 'android' && stripos($rawUaNow, 'Pakflow-Android/') !== false);
+
+        // Trap 1: Unmistakable Raw API Script / Headless Automation UA (Python, curl, Axios, Playwright, HeadlessChrome)
+        if (!$isNativeDesktopOrMob && Helpers::isRawScriptUserAgent($rawUaNow)) {
+            $shortUa = substr(trim($rawUaNow), 0, 90);
+            $didAutoSusp = Helpers::autoSuspendUserForTamper(
+                (int)$user['id'],
+                'RAW_API_SCRIPT',
+                "Blocked raw script / headless bot cookie pull (UA: {$shortUa})",
+                ['slotNumber' => $slotNumber]
+            );
+            Http::json([
+                'success' => false,
+                'flowLocked' => true,
+                'forceLogout' => true,
+                'autoSuspended' => $didAutoSusp,
+                'cookieCount' => 0,
+                'cookies' => [],
+                'data' => [],
+                'error' => 'UnauthorizedScript',
+                'message' => 'Automated scripts and third-party cookie pullers are strictly prohibited.',
+            ], 403);
+        }
+
+        // Trap 2: Forged X-PakFlow-Proto: 3 header without valid HMAC proof (100% modified/spoofed extension)
+        if (!$isNativeDesktopOrMob && trim(Http::header('x-pakflow-proto')) === '3' && !Helpers::isValidNewExtProtoRequest($extVerNow)) {
+            $didAutoSusp = Helpers::autoSuspendUserForTamper(
+                (int)$user['id'],
+                'PROTO_FORGERY',
+                'Modified/forged PakFlow v3 protocol proof on cookie pull (ext v' . ($extVerNow ?: 'none') . ')',
+                ['slotNumber' => $slotNumber]
+            );
+            Http::json([
+                'success' => false,
+                'flowLocked' => true,
+                'forceLogout' => true,
+                'autoSuspended' => $didAutoSusp,
+                'cookieCount' => 0,
+                'cookies' => [],
+                'data' => [],
+                'error' => 'InvalidIntegrityProof',
+                'message' => 'Modified or tampered client detected. Only the official unmodified PakFlow app/extension is permitted.',
+            ], 403);
+        }
+
         if (!empty($policy['blockBlankExtVersion'])) {
             if ($extVerNow === '' || $extVerNow === '0.0') {
                 Http::json([
@@ -720,43 +768,55 @@ final class CookieSlotRoutes
                 ], 403);
             }
         }
-        // Official Chrome Extension ID Whitelist Lock:
-        // Blocks ANY modified/unpacked copy of PakFlow OR any third-party extension (since Chrome assigns a different Origin ID!).
-        if (!empty($policy['enforceOfficialExtIds'])) {
-            $platNow = Helpers::detectClientPlatform($extVerNow);
-            $isOfficialDesktop = ($platNow['clientType'] === 'desktop') && (stripos(Http::header('user-agent'), 'PakFlowDesktop/') !== false);
-            if (!$isOfficialDesktop) {
-                $allowedRaw = $policy['allowedExtensionIds'] ?? '';
-                $allowedIds = is_array($allowedRaw)
-                    ? $allowedRaw
-                    : (preg_split('/[\s,;]+/', (string)$allowedRaw, -1, PREG_SPLIT_NO_EMPTY) ?: []);
-                $allowedSet = [];
-                foreach ($allowedIds as $aid) {
-                    $cleanAid = strtolower(trim((string)$aid));
-                    if (preg_match('/^[a-p]{32}$/', $cleanAid)) {
-                        $allowedSet[$cleanAid] = true;
-                    }
-                }
-                if (!empty($allowedSet)) {
-                    $originExtId = Helpers::getChromeExtensionOriginId();
-                    if ($originExtId === '' || !isset($allowedSet[$originExtId])) {
-                        Helpers::recordUserActivityEvent(
-                            (int)$user['id'],
-                            'UNOFFICIAL_EXT',
-                            'Blocked unofficial/modified extension' . ($originExtId !== '' ? " (ID: {$originExtId})" : ' (missing Chrome Origin)'),
-                            ['slotNumber' => $slotNumber]
-                        );
-                        Http::json([
-                            'success' => false,
-                            'flowLocked' => true,
-                            'unofficialExtension' => true,
-                            'cookieCount' => 0,
-                            'cookies' => [],
-                            'data' => [],
-                            'error' => 'UnofficialExtension',
-                            'message' => 'Only the official PakFlow Chrome Web Store Extension or PakFlow Desktop App is allowed. Modified or third-party extensions are blocked.',
-                        ], 403);
-                    }
+        // Official Chrome Extension ID Whitelist Lock (Competitor-level Mod/Unpacked Detector):
+        // Even in Observe mode (when allowedExtensionIds is filled), silently logs foreign extension IDs to Thief Radar;
+        // When enforceOfficialExtIds is ON, blocks immediately + auto-suspends if autoSuspendModders is ON!
+        $allowedRaw = $policy['allowedExtensionIds'] ?? '';
+        $allowedIds = is_array($allowedRaw)
+            ? $allowedRaw
+            : (preg_split('/[\s,;]+/', (string)$allowedRaw, -1, PREG_SPLIT_NO_EMPTY) ?: []);
+        $allowedSet = [];
+        foreach ($allowedIds as $aid) {
+            $cleanAid = strtolower(trim((string)$aid));
+            if (preg_match('/^[a-p]{32}$/', $cleanAid)) {
+                $allowedSet[$cleanAid] = true;
+            }
+        }
+        if (!empty($allowedSet) && !$isNativeDesktopOrMob) {
+            $originExtId = Helpers::getChromeExtensionOriginId();
+            $isForeignExtId = ($originExtId !== '' && !isset($allowedSet[$originExtId]));
+            $isMissingWhenEnforced = (!empty($policy['enforceOfficialExtIds']) && $originExtId === '');
+            if ($isForeignExtId || $isMissingWhenEnforced) {
+                $reasonTxt = $isForeignExtId
+                    ? "Unofficial/modified unpacked Chrome extension (ID: {$originExtId})"
+                    : 'Blocked request missing official Chrome Extension Origin ID';
+                if (!empty($policy['enforceOfficialExtIds'])) {
+                    $didAutoSusp = Helpers::autoSuspendUserForTamper(
+                        (int)$user['id'],
+                        'UNOFFICIAL_EXT',
+                        $reasonTxt,
+                        ['slotNumber' => $slotNumber]
+                    );
+                    Http::json([
+                        'success' => false,
+                        'flowLocked' => true,
+                        'forceLogout' => true,
+                        'unofficialExtension' => true,
+                        'autoSuspended' => $didAutoSusp,
+                        'cookieCount' => 0,
+                        'cookies' => [],
+                        'data' => [],
+                        'error' => 'UnofficialExtension',
+                        'message' => 'Only the official PakFlow Chrome Web Store Extension or PakFlow Desktop App is allowed. Modified or unpacked extensions are blocked.',
+                    ], 403);
+                } else {
+                    // Observe mode: still log foreign unpacked ID to Thief Radar so Admin catches modders immediately!
+                    Helpers::recordUserActivityEvent(
+                        (int)$user['id'],
+                        'UNOFFICIAL_EXT',
+                        $reasonTxt,
+                        ['slotNumber' => $slotNumber]
+                    );
                 }
             }
         }

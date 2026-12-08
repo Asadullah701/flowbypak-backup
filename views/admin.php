@@ -1451,6 +1451,13 @@
                     <span style="display:block;font-size:11.5px;color:var(--text-muted);margin-top:2px;">Blocks any modified/unpacked copy or third-party extension with HTTP 403. Official Desktop App stays allowed. <em>Only enable when users are on Chrome Web Store (unpacked ZIP installs get random IDs).</em></span>
                   </span>
                 </label>
+                <label style="display:flex;align-items:flex-start;gap:10px;cursor:pointer;flex:1;min-width:260px;">
+                  <input id="secAutoSuspendModdersToggle" type="checkbox" style="margin-top:2px;width:16px;height:16px;accent-color:#ef4444;" />
+                  <span>
+                    <strong style="display:block;font-size:13px;color:#fda4af;">⚡ Auto-Suspend Confirmed Modders &amp; Script Thieves (Instant Ban)</strong>
+                    <span style="display:block;font-size:11.5px;color:var(--text-muted);margin-top:2px;">Competitor-grade protection: instantly suspends &amp; logs out any account caught using an unpacked/modified extension, forged protocol, third-party injected UI/script, or Python/curl raw API scraper.</span>
+                  </span>
+                </label>
               </div>
               <div style="margin-top:10px;display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
                 <input id="secAllowedExtIdsInput" class="input" type="text" placeholder="Paste 32-char Chrome Web Store Extension ID(s), comma separated..." style="flex:1;min-width:280px;font-family:var(--font-mono);font-size:12px;" />
@@ -1587,9 +1594,10 @@
                 </div>
                 <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
                   <div id="repHarvFilterPills" style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
-                    <button type="button" class="btn btn-primary btn-xs" data-harv-filter="all">All (0)</button>
-                    <button type="button" class="btn btn-ghost btn-xs" data-harv-filter="threats" style="border-color:rgba(244,63,94,0.55);color:#fda4af;">Confirmed (0)</button>
+                    <button type="button" class="btn btn-primary btn-xs" data-harv-filter="threats" style="border-color:rgba(244,63,94,0.65);">Confirmed Thieves (0)</button>
+                    <button type="button" class="btn btn-ghost btn-xs" data-harv-filter="tamper" style="border-color:rgba(239,68,68,0.6);color:#fca5a5;">Modders &amp; Scripts (0)</button>
                     <button type="button" class="btn btn-ghost btn-xs" data-harv-filter="watch" style="border-color:rgba(245,158,11,0.5);color:#fde68a;">Watchlist (0)</button>
+                    <button type="button" class="btn btn-ghost btn-xs" data-harv-filter="all">All (0)</button>
                   </div>
                   <div class="search-box" style="max-width:200px;">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
@@ -6263,6 +6271,7 @@
       if ($('secScrapeGuardMode')) $('secScrapeGuardMode').value = policy.multiSlotScrapeGuard || 'alert';
       if ($('secMaxSlotsHr')) $('secMaxSlotsHr').value = Number(policy.maxSlotsPerHour || 4);
       if ($('secEnforceExtIdToggle')) $('secEnforceExtIdToggle').checked = Boolean(policy.enforceOfficialExtIds ?? false);
+      if ($('secAutoSuspendModdersToggle')) $('secAutoSuspendModdersToggle').checked = Boolean(policy.autoSuspendModders ?? false);
       const parsedAllowedIds = Array.isArray(policy.allowedExtensionIds)
         ? policy.allowedExtensionIds
         : String(policy.allowedExtensionIds || '').split(/[\s,;]+/).map((x) => x.trim().toLowerCase()).filter(Boolean);
@@ -6468,7 +6477,7 @@
       }
     }
 
-    let repHarvFilterMode = 'all';
+    let repHarvFilterMode = 'threats';
     let repLiveFilterMode = 'all';
     let repCctvFilterMode = 'all';
     let repSlotFilterNum = 0;
@@ -6691,8 +6700,9 @@
         ? data.activeSuspects
         : (Array.isArray(data.harvesterSuspects) ? data.harvesterSuspects.filter((x) => !x.isSuspended && String(x.status || '').toLowerCase() !== 'suspended') : []);
 
-      let cThreats = 0, cWatch = 0;
+      let cThreats = 0, cTamper = 0, cWatch = 0;
       allSuspects.forEach((s) => {
+        if (s.isTamperModder) cTamper++;
         if (s.verdict === 'THIEF' || s.verdict === 'BOT') cThreats++;
         else cWatch++;
       });
@@ -6705,13 +6715,15 @@
           b.classList.toggle('btn-primary', active);
           b.classList.toggle('btn-ghost', !active);
           if (f === 'all') b.textContent = 'All (' + allSuspects.length + ')';
-          else if (f === 'threats') b.textContent = 'Confirmed (' + cThreats + ')';
+          else if (f === 'threats') b.textContent = 'Confirmed Thieves (' + cThreats + ')';
+          else if (f === 'tamper') b.textContent = 'Modders & Scripts (' + cTamper + ')';
           else if (f === 'watch') b.textContent = 'Watchlist (' + cWatch + ')';
         });
       }
 
       const q = ($('repHarvSearchInput')?.value || '').trim().toLowerCase();
       let list = allSuspects.filter((s) => {
+        if (repHarvFilterMode === 'tamper' && !s.isTamperModder) return false;
         if (repHarvFilterMode === 'threats' && !(s.verdict === 'THIEF' || s.verdict === 'BOT')) return false;
         if (repHarvFilterMode === 'watch' && (s.verdict === 'THIEF' || s.verdict === 'BOT')) return false;
         if (!q) return true;
@@ -6720,8 +6732,9 @@
         return hay.includes(q);
       });
 
-      // Priority Sort: Confirmed Thieves (0,0 credits first) -> Watchlist (0,0 credits cookie pullers at VERY TOP!) -> Others
+      // Priority Sort: Confirmed Modders/Tamper -> Confirmed Thieves (0,0 credits first) -> Watchlist -> Others
       const prioRank = (x) => {
+        if (x.isTamperModder) return 5;
         const isConf = (x.verdict === 'THIEF' || x.verdict === 'BOT');
         const isZeroZero = (Number(x.creditsUsedToday || 0) <= 0 && Number(x.creditsSpentEver || 0) <= 0);
         const hasPulls = (Number(x.cookieFetches24h || 0) > 0 || Number(x.cookieFetches1h || 0) > 0);
@@ -7190,6 +7203,7 @@
             multiSlotScrapeGuard: $('secScrapeGuardMode')?.value || 'alert',
             maxSlotsPerHour: Math.max(2, Math.min(15, parseInt($('secMaxSlotsHr')?.value || '4', 10) || 4)),
             enforceOfficialExtIds: enforceIds,
+            autoSuspendModders: Boolean($('secAutoSuspendModdersToggle')?.checked),
             allowedExtensionIds: Array.from(new Set(rawIds)),
             softUpdateBannerEnabled: Boolean($('secSoftBannerToggle')?.checked),
             softUpdateBannerVersion: ($('secSoftBannerVerInput')?.value || '2.0').trim(),
@@ -7370,7 +7384,7 @@
         repLiveFilterMode = filterMode || 'all';
         renderRepLiveUsersTable();
       } else if (tabName === 'thieves') {
-        repHarvFilterMode = filterMode || 'all';
+        repHarvFilterMode = filterMode || 'threats';
         renderRepHarvestersTable();
       }
     }

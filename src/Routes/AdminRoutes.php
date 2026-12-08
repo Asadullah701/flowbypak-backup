@@ -1953,6 +1953,7 @@ final class AdminRoutes
             'singleSlotInlineCookies' => array_key_exists('singleSlotInlineCookies', $body) ? (bool)$body['singleSlotInlineCookies'] : (bool)($cur['singleSlotInlineCookies'] ?? true),
             'blockBlankExtVersion' => array_key_exists('blockBlankExtVersion', $body) ? (bool)$body['blockBlankExtVersion'] : (bool)($cur['blockBlankExtVersion'] ?? false),
             'enforceOfficialExtIds' => array_key_exists('enforceOfficialExtIds', $body) ? (bool)$body['enforceOfficialExtIds'] : (bool)($cur['enforceOfficialExtIds'] ?? false),
+            'autoSuspendModders' => array_key_exists('autoSuspendModders', $body) ? (bool)$body['autoSuspendModders'] : (bool)($cur['autoSuspendModders'] ?? false),
             'allowedExtensionIds' => array_key_exists('allowedExtensionIds', $body)
                 ? (is_array($body['allowedExtensionIds'])
                     ? trim(substr(implode(',', array_map('strval', $body['allowedExtensionIds'])), 0, 500))
@@ -3837,6 +3838,42 @@ final class AdminRoutes
         foreach (Db::readSlotsByMode('nano_banana') as $ns) {
             $nanoSlotNumsSet[(int)($ns['slotNumber'] ?? 0)] = true;
         }
+        // High-confidence tamper / mod / third-party script / raw API script events (last 24h)
+        $tamperByUser = Helpers::readTamperEventsByUser(time() - 24 * 3600);
+        foreach ($tamperByUser as $tUid => $tInfo) {
+            if (!isset($byUser24h[$tUid]) && isset($usersById[$tUid])) {
+                $tu = $usersById[$tUid];
+                $tRid = !empty($tu['resellerId']) ? (int)$tu['resellerId'] : null;
+                $byUser24h[$tUid] = [
+                    'userId' => $tUid,
+                    'email' => (string)($tu['email'] ?? ''),
+                    'plan' => (string)($tu['plan'] ?? 'pro'),
+                    'status' => (string)($tu['status'] ?? 'active'),
+                    'maxDevices' => max(1, (int)($tu['maxDevices'] ?? 1)),
+                    'resellerId' => $tRid,
+                    'resellerName' => $tRid ? (string)($resellersById[$tRid]['name'] ?? '') : '',
+                    'ips' => $tInfo['latestIp'] !== '' ? [$tInfo['latestIp'] => true] : [],
+                    'devices' => [],
+                    'slotsHit' => [],
+                    'slotsHit1h' => [],
+                    'shadowRegrab' => [],
+                    'cookieDays' => [],
+                    'activeMinutesToday' => 0,
+                    'cookieFetches5m' => 0,
+                    'rapidBurstHits' => 0,
+                    'cookieFetches1h' => 0,
+                    'cookieFetches24h' => 0,
+                    'creditsUsedToday' => 0,
+                    'etag304Hits' => 0,
+                    'projectsHits' => 0,
+                    'extVersion' => '',
+                    'clientType' => 'extension',
+                    'desktopVersion' => '',
+                    'devicePlatform' => '',
+                    'isMobile' => false,
+                ];
+            }
+        }
         foreach ($byUser24h as $uid => $agg) {
             $ipsList = array_keys($agg['ips']);
             $slotsList = array_map('intval', array_keys($agg['slotsHit']));
@@ -3917,11 +3954,32 @@ final class AdminRoutes
             $isShadowGrabber = (!$isMobileUser && $shadowCnt >= 4 && $neverSpentCredits);
             // 5) Multi-Server Bot Flood: >=200 pulls/1h across >=4 servers
             $isBot = ($c1h >= 200 && ($flow1hCnt >= 4 || $isBlankExt));
+            // 6) Direct Tamper / Modded Extension / Third-Party Script / Raw API Script Proof (100% Zero False Positive!)
+            $tamperInfo = $tamperByUser[$uid] ?? null;
+            $hasTamperProof = is_array($tamperInfo) && (int)($tamperInfo['count'] ?? 0) > 0;
+            // 7) Silent Live-Cookie Stealer: pulls fresh live cookies across 3+ Flow servers (or 2+ days & 2+ servers)
+            //    with ZERO credits ever spent AND ZERO Flow projects saved!
+            $isSilentLiveStealer = (!$isMobileUser && $neverSpentCredits && $projectsHits === 0 && (
+                ($flow24hCnt >= 3 && $c24h >= 6)
+                || ($cookieDaysCnt >= 2 && $flow24hCnt >= 2 && $c24h >= 5)
+            ));
 
             // Track pure 0-credit heavy pullers (for Watchlist / Filter only — NOT Mobile App & NOT auto-Thief!)
-            $isZeroCreditPuller = !$isMobileUser && ($isMassZeroHarvester || $isShadowGrabber || ($neverSpentCredits && $flow1hCnt >= 4 && $c1h >= 25));
+            $isZeroCreditPuller = !$isMobileUser && ($isMassZeroHarvester || $isShadowGrabber || $isSilentLiveStealer || ($neverSpentCredits && $flow1hCnt >= 4 && $c1h >= 25));
             if ($isZeroCreditPuller) {
                 $zeroCreditPullersIds[$uid] = true;
+            }
+
+            if ($hasTamperProof) {
+                $score += 100;
+                $tType = (string)($tamperInfo['latestType'] ?? 'TAMPER_DETECTED');
+                $tDet = (string)($tamperInfo['latestDetail'] ?? 'Unauthorized client modification detected');
+                $tCnt = (int)($tamperInfo['count'] ?? 1);
+                $reasons[] = "TAMPER PROOF [{$tType}" . ($tCnt > 1 ? " ×{$tCnt}" : '') . "]: {$tDet}";
+            }
+            if ($isSilentLiveStealer) {
+                $score += 90;
+                $reasons[] = "Silent live-cookie stealer: pulled cookies from {$flow24hCnt} servers ({$c24h} pulls/24h · {$cookieDaysCnt}d) with 0 credits ever & 0 Flow projects";
             }
 
             if ($isNoExtScraper) {
@@ -3979,23 +4037,39 @@ final class AdminRoutes
             }
 
             $score = min(100, $score);
-            $isThief = $isNoExtScraper || $isFastBurstScraper || $isMassZeroHarvester || $isShadowGrabber || $isSeqSweep;
-            if ($isShadowGrabber || $isSeqSweep || $isMassZeroHarvester) {
+            $isThief = $hasTamperProof || $isSilentLiveStealer || $isNoExtScraper || $isFastBurstScraper || $isMassZeroHarvester || $isShadowGrabber || $isSeqSweep;
+            if ($isShadowGrabber || $isSeqSweep || $isMassZeroHarvester || $isSilentLiveStealer) {
                 $stealthThievesIds[$uid] = true;
             }
 
             if ($isThief || $isBot) {
                 $trustGrade = 'F';
                 $verdict = $isThief ? 'THIEF' : 'BOT';
-                $verdictLabel = $isNoExtScraper
-                    ? 'No-Ext Script'
-                    : ($isFastBurstScraper
-                        ? 'Fast Bot'
-                        : ($isShadowGrabber
-                            ? 'Shadow Grabber'
-                            : ($isMassZeroHarvester
-                                ? '0-Credit Thief'
-                                : ($isSeqSweep ? 'Server Sweep' : 'Bot Flood'))));
+                if ($hasTamperProof) {
+                    $tTypeTop = (string)($tamperInfo['latestType'] ?? 'TAMPER_DETECTED');
+                    $tamperLabelMap = [
+                        'UNOFFICIAL_EXT' => 'Modded/Unpacked Ext',
+                        'DEV_UNPACKED' => 'Unpacked Dev Ext',
+                        'MODDED_CLIENT' => 'Modded App / UI Inject',
+                        'THIRD_PARTY_SCRIPT' => '3rd-Party Script',
+                        'RAW_API_SCRIPT' => 'Raw API Script',
+                        'BOT_AUTOMATION' => 'Automation Bot',
+                        'PROTO_FORGERY' => 'Forged Protocol',
+                    ];
+                    $verdictLabel = $tamperLabelMap[$tTypeTop] ?? 'Tamper Detected';
+                } else {
+                    $verdictLabel = $isNoExtScraper
+                        ? 'No-Ext Script'
+                        : ($isFastBurstScraper
+                            ? 'Fast Bot'
+                            : ($isShadowGrabber
+                                ? 'Shadow Grabber'
+                                : ($isSilentLiveStealer
+                                    ? 'Silent Cookie Stealer'
+                                    : ($isMassZeroHarvester
+                                        ? '0-Credit Thief'
+                                        : ($isSeqSweep ? 'Server Sweep' : 'Bot Flood')))));
+                }
                 $confirmedThievesIds[$uid] = true;
             } elseif ($score >= 25) {
                 $trustGrade = 'C';
@@ -4027,6 +4101,8 @@ final class AdminRoutes
                 'riskScore' => $score,
                 'trustGrade' => $trustGrade,
                 'reasons' => $reasons,
+                'isTamperModder' => $hasTamperProof,
+                'tamperEvents' => $tamperInfo,
                 'suspensionSnapshot' => $uSnap,
                 'isZeroCreditPuller' => $isZeroCreditPuller,
                 'isIdleSafe' => ($flow24hCnt <= 1 && $c1h <= 2),
@@ -4047,6 +4123,8 @@ final class AdminRoutes
                     'plan' => $agg['plan'],
                     'status' => $agg['status'],
                     'isSuspended' => $isSuspRow,
+                    'isTamperModder' => $hasTamperProof,
+                    'tamperEvents' => $tamperInfo,
                     'isZeroCreditPuller' => $isZeroCreditPuller,
                     'isIdleSafe' => ($flow24hCnt <= 1 && $c1h <= 2),
                     'isVpsOrProxy' => $isVpsOrProxy,

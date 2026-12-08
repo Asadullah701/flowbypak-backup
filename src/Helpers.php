@@ -596,6 +596,169 @@ public const ADMIN_PASSWORD = 'admin@123';
         return array_slice($rows, 0, $limit);
     }
 
+    public static function readTamperEventsByUser(int $sinceTs = 0): array
+    {
+        $cutoff = $sinceTs > 0 ? $sinceTs : (time() - 24 * 3600);
+        $tamperTypes = [
+            'UNOFFICIAL_EXT',
+            'MODDED_CLIENT',
+            'THIRD_PARTY_SCRIPT',
+            'RAW_API_SCRIPT',
+            'BOT_AUTOMATION',
+            'TAMPER_DETECTED',
+            'PROTO_FORGERY',
+            'DEV_UNPACKED',
+        ];
+        $rows = [];
+        if (Database::isEnabled()) {
+            try {
+                self::ensureLiveActivityTable();
+                $pdo = Database::pdo();
+                $ph = implode(',', array_fill(0, count($tamperTypes), '?'));
+                $st = $pdo->prepare(
+                    "SELECT user_id, event_type, detail, ip, ext_version, client_type, created_at
+                     FROM user_activity_events
+                     WHERE created_at >= ? AND event_type IN ({$ph})
+                     ORDER BY created_at DESC, id DESC
+                     LIMIT 600"
+                );
+                $st->execute(array_merge([$cutoff], $tamperTypes));
+                $rows = $st->fetchAll(\PDO::FETCH_ASSOC) ?: [];
+            } catch (\Throwable $_e) {
+                $rows = [];
+            }
+        } else {
+            $typeSet = array_flip($tamperTypes);
+            $file = self::userEventsFile();
+            $list = is_file($file) ? (json_decode((string)@file_get_contents($file), true) ?: []) : [];
+            if (is_array($list)) {
+                foreach ($list as $r) {
+                    if (!is_array($r)) continue;
+                    $et = strtoupper((string)($r['event_type'] ?? ''));
+                    if ((int)($r['created_at'] ?? 0) >= $cutoff && isset($typeSet[$et])) {
+                        $rows[] = $r;
+                    }
+                }
+                usort($rows, static fn($a, $b): int => ((int)($b['created_at'] ?? 0)) <=> ((int)($a['created_at'] ?? 0)));
+            }
+        }
+
+        $byUser = [];
+        foreach ($rows as $r) {
+            $uid = (int)($r['user_id'] ?? 0);
+            if ($uid <= 0) continue;
+            $et = strtoupper((string)($r['event_type'] ?? 'TAMPER_DETECTED'));
+            $det = trim((string)($r['detail'] ?? ''));
+            $ts = (int)($r['created_at'] ?? 0);
+            if (!isset($byUser[$uid])) {
+                $byUser[$uid] = [
+                    'count' => 0,
+                    'latestType' => $et,
+                    'latestDetail' => $det,
+                    'latestAt' => $ts,
+                    'latestIp' => (string)($r['ip'] ?? ''),
+                    'types' => [],
+                ];
+            }
+            $byUser[$uid]['count']++;
+            $byUser[$uid]['types'][$et] = true;
+        }
+        foreach ($byUser as $uid => $info) {
+            $byUser[$uid]['types'] = array_keys($info['types']);
+        }
+        return $byUser;
+    }
+
+    public static function isRawScriptUserAgent(string $ua = ''): bool
+    {
+        $u = strtolower(trim($ua !== '' ? $ua : Http::header('user-agent')));
+        if ($u === '') {
+            return false;
+        }
+        if (str_contains($u, 'pakflowdesktop/') || str_contains($u, 'pakflow-android/')) {
+            return false;
+        }
+        foreach ([
+            'python-requests', 'python-urllib', 'aiohttp', 'httpx/', 'curl/', 'wget/',
+            'axios/', 'node-fetch', 'undici', 'got/', 'go-http-client', 'postmanruntime',
+            'insomnia/', 'scrapy', 'headlesschrome', 'phantomjs', 'playwright', 'puppeteer', 'selenium',
+        ] as $sig) {
+            if (str_contains($u, $sig)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    public static function autoSuspendUserForTamper(int $userId, string $eventType, string $reason, array $meta = []): bool
+    {
+        if ($userId <= 0) {
+            return false;
+        }
+        $cleanType = strtoupper(preg_replace('/[^A-Za-z0-9_]/', '', $eventType) ?: 'TAMPER_DETECTED');
+        $cleanReason = substr(trim($reason) !== '' ? trim($reason) : 'Unauthorized modification or automation script detected', 0, 240);
+        self::recordUserActivityEvent($userId, $cleanType, $cleanReason, $meta);
+
+        $settings = Db::readSettings();
+        $autoEnabled = !empty($settings['accessPolicy']['autoSuspendModders']);
+        if (!$autoEnabled) {
+            return false;
+        }
+
+        $useMysqlFast = Database::isEnabled();
+        $users = null;
+        $idx = -1;
+        if ($useMysqlFast) {
+            $user = Db::findUserByIdMysql($userId);
+        } else {
+            $users = Db::readUsers();
+            foreach ($users as $i => $u) {
+                if ((int)($u['id'] ?? 0) === $userId) {
+                    $idx = $i;
+                    break;
+                }
+            }
+            $user = $idx >= 0 ? $users[$idx] : null;
+        }
+        if (!$user || strtolower((string)($user['role'] ?? '')) === 'admin') {
+            return false;
+        }
+        if (strtolower((string)($user['status'] ?? '')) === 'suspended') {
+            return true;
+        }
+
+        $nowIso = Db::isoNow();
+        $snap = [
+            'reason' => "Auto-Suspended ({$cleanType}): {$cleanReason}",
+            'suspendedAt' => $nowIso,
+            'lastIp' => (string)($meta['ip'] ?? self::getClientIp()),
+            'cookieFetches1h' => (int)($meta['cookieFetches1h'] ?? 0),
+            'autoSuspended' => true,
+            'tamperType' => $cleanType,
+        ];
+        $user['status'] = 'suspended';
+        $user['isLocked'] = true;
+        $user['suspendedBy'] = 'admin';
+        $user['lockReason'] = $snap['reason'];
+        $user['sessionVersion'] = ((int)($user['sessionVersion'] ?? 1)) + 1;
+        $user['activeDeviceSessions'] = [];
+        $user['suspensionSnapshot'] = $snap;
+        $hist = is_array($user['suspensionHistory'] ?? null) ? $user['suspensionHistory'] : [];
+        array_unshift($hist, $snap);
+        $user['suspensionHistory'] = array_slice($hist, 0, 5);
+        $user['updatedAt'] = $nowIso;
+
+        if ($useMysqlFast) {
+            Db::upsertSingleUser($user);
+        } elseif ($idx >= 0 && is_array($users)) {
+            $users[$idx] = $user;
+            Db::writeUsers($users, ['immediate' => true]);
+        }
+        self::purgeActiveClientSessionsForUser($userId, (string)($user['email'] ?? ''));
+        self::recordUserActivityEvent($userId, 'SUSPENDED', $snap['reason'], ['ip' => $snap['lastIp'], 'clientType' => 'security']);
+        return true;
+    }
+
     /**
      * Analyzes recent forensic events to detect:
      * 1) Sequential Server Sweeps (#1 -> #2 -> #3 -> #4 with 0 credits generated in between)
