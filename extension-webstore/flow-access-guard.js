@@ -24,13 +24,13 @@
     if (reason === 'extensions_disabled') {
       return {
         icon: '⛔',
-        badge: 'EXTENSION ACCESS DISABLED',
+        badge: 'SCHEDULED MAINTENANCE',
         badgeTone: 'amber',
-        title: 'Chrome Extension Cut Off',
-        message: lockState?.message || 'Chrome Extension access is currently disabled by Admin. Please use the PakFlow Desktop App or Mobile App from your User Panel.',
-        ctaText: 'Open User Panel →',
+        title: 'Extension Under Maintenance',
+        message: lockState?.message || 'Dear User, our Chrome Extension is currently under maintenance to serve you better. We kindly request you to download and use the PakFlow Desktop App or Mobile App from your User Panel for a smoother experience. Thank you for your patience!',
+        ctaText: 'Download Desktop App →',
         ctaHref: portalBase + '/dashboard',
-        footerText: 'PakFlow Protection · Use Desktop Studio or Mobile App'
+        footerText: 'PakFlow · Thank you for your patience'
       };
     }
     if (reason === 'outdated_extension') {

@@ -2028,7 +2028,7 @@
             </div>
             <div class="field" style="margin-bottom:10px;">
               <label for="extCutoffMsgInput">Cutoff Message Shown to Extension Users</label>
-              <input id="extCutoffMsgInput" class="input" type="text" placeholder="Extension is currently under maintenance. We request all users to download the Desktop App for a better user experience." />
+              <input id="extCutoffMsgInput" class="input" type="text" placeholder="Dear User, our Chrome Extension is currently under maintenance to serve you better. We kindly request you to download and use the PakFlow Desktop App or Mobile App from your User Panel for a smoother experience. Thank you for your patience!" />
             </div>
             <button id="saveExtCutoffBtn" type="button" class="btn btn-danger">Save Extension Cutoff</button>
           </div>
@@ -4296,7 +4296,11 @@
       if ($('extAllowMacToggle')) $('extAllowMacToggle').checked = allowMacOn;
       if ($('secAllowMacExtToggle')) $('secAllowMacExtToggle').checked = allowMacOn;
       if ($('extCutoffMsgInput') && document.activeElement !== $('extCutoffMsgInput')) {
-        $('extCutoffMsgInput').value = String(ap.disableAllExtensionsMessage || 'Extension is currently under maintenance. We request all users to download the Desktop App for a better user experience.');
+        const rawApCutMsg = String(ap.disableAllExtensionsMessage || '').trim();
+        const oldBluntCutMsg = 'Chrome Extension access is currently disabled by Admin. Please use the PakFlow Desktop App or Mobile App from your User Panel.';
+        $('extCutoffMsgInput').value = (!rawApCutMsg || rawApCutMsg === oldBluntCutMsg)
+          ? 'Dear User, our Chrome Extension is currently under maintenance to serve you better. We kindly request you to download and use the PakFlow Desktop App or Mobile App from your User Panel for a smoother experience. Thank you for your patience!'
+          : rawApCutMsg;
       }
       if ($('extCutoffLiveBadge')) {
         $('extCutoffLiveBadge').textContent = extCutoffOn
@@ -4322,7 +4326,7 @@
         ? allowMacOverride
         : Boolean($('extAllowMacToggle')?.checked);
       const msg = ($('extCutoffMsgInput') ? $('extCutoffMsgInput').value.trim() : '') ||
-        'Extension is currently under maintenance. We request all users to download the Desktop App for a better user experience.';
+        'Dear User, our Chrome Extension is currently under maintenance to serve you better. We kindly request you to download and use the PakFlow Desktop App or Mobile App from your User Panel for a smoother experience. Thank you for your patience!';
       const res = await api('/api/admin/controls/access-policy', {
         method: 'PUT',
         body: JSON.stringify({

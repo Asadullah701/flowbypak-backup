@@ -1972,7 +1972,7 @@ final class AdminRoutes
             'allowMacExtensions' => array_key_exists('allowMacExtensions', $body) ? (bool)$body['allowMacExtensions'] : (bool)($cur['allowMacExtensions'] ?? false),
             'disableAllExtensionsMessage' => array_key_exists('disableAllExtensionsMessage', $body)
                 ? trim(substr((string)$body['disableAllExtensionsMessage'], 0, 260))
-                : trim((string)($cur['disableAllExtensionsMessage'] ?? 'Extension is currently under maintenance. We request all users to download the Desktop App for a better user experience.')),
+                : trim((string)($cur['disableAllExtensionsMessage'] ?? 'Dear User, our Chrome Extension is currently under maintenance to serve you better. We kindly request you to download and use the PakFlow Desktop App or Mobile App from your User Panel for a smoother experience. Thank you for your patience!')),
             'multiSlotScrapeGuard' => $rawGuard,
             'maxSlotsPerHour' => array_key_exists('maxSlotsPerHour', $body) ? max(2, min(Db::MAX_SLOT_NUMBER, (int)$body['maxSlotsPerHour'])) : (int)($cur['maxSlotsPerHour'] ?? 4),
             'maxCookieFetchesPerHour' => array_key_exists('maxCookieFetchesPerHour', $body) ? max(60, min(500, (int)$body['maxCookieFetchesPerHour'])) : (int)($cur['maxCookieFetchesPerHour'] ?? 180),
