@@ -2007,7 +2007,7 @@
             </div>
             <div class="field" style="margin-bottom:10px;">
               <label for="extCutoffMsgInput">Cutoff Message Shown to Extension Users</label>
-              <input id="extCutoffMsgInput" class="input" type="text" placeholder="Chrome Extension access is currently disabled by Admin. Please use the PakFlow Desktop App or Mobile App from your User Panel." />
+              <input id="extCutoffMsgInput" class="input" type="text" placeholder="Extension is currently under maintenance. We request all users to download the Desktop App for a better user experience." />
             </div>
             <button id="saveExtCutoffBtn" type="button" class="btn btn-danger">Save Extension Cutoff</button>
           </div>
@@ -4271,7 +4271,7 @@
       if ($('extCutoffAllToggle')) $('extCutoffAllToggle').checked = extCutoffOn;
       if ($('secDisableAllExtToggle')) $('secDisableAllExtToggle').checked = extCutoffOn;
       if ($('extCutoffMsgInput') && document.activeElement !== $('extCutoffMsgInput')) {
-        $('extCutoffMsgInput').value = String(ap.disableAllExtensionsMessage || 'Chrome Extension access is currently disabled by Admin. Please use the PakFlow Desktop App or Mobile App from your User Panel.');
+        $('extCutoffMsgInput').value = String(ap.disableAllExtensionsMessage || 'Extension is currently under maintenance. We request all users to download the Desktop App for a better user experience.');
       }
       if ($('extCutoffLiveBadge')) {
         $('extCutoffLiveBadge').textContent = extCutoffOn ? 'ALL EXTENSIONS CUT OFF' : 'Extensions: ACTIVE';
@@ -4292,7 +4292,7 @@
     // Master Full Chrome Extension Cutoff Kill Switch
     async function saveExtensionCutoffPolicy(isEnabled) {
       const msg = ($('extCutoffMsgInput') ? $('extCutoffMsgInput').value.trim() : '') ||
-        'Chrome Extension access is currently disabled by Admin. Please use the PakFlow Desktop App or Mobile App from your User Panel.';
+        'Extension is currently under maintenance. We request all users to download the Desktop App for a better user experience.';
       const res = await api('/api/admin/controls/access-policy', {
         method: 'PUT',
         body: JSON.stringify({

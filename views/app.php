@@ -2331,6 +2331,171 @@ $__pfMobLabel = 'Download Mobile App' . ($__pfMobApp['version'] !== '' ? (' (v' 
       padding: 0 2px;
     }
     .corner-toast-close:hover { color: #fff; }
+
+    /* User Portal App Promo / Extension Maintenance Popup Toast */
+    .portal-app-toast {
+      position: fixed;
+      left: 22px;
+      bottom: 22px;
+      z-index: 82;
+      width: min(410px, calc(100vw - 44px));
+      background: linear-gradient(155deg, rgba(18, 20, 36, 0.96) 0%, rgba(10, 12, 22, 0.98) 100%);
+      border: 1px solid rgba(139, 92, 246, 0.42);
+      border-radius: 18px;
+      padding: 16px 16px 14px;
+      box-shadow: 0 22px 54px rgba(0, 0, 0, 0.72), 0 0 0 1px rgba(255, 255, 255, 0.05) inset;
+      backdrop-filter: blur(18px);
+      -webkit-backdrop-filter: blur(18px);
+      overflow: hidden;
+      animation: portalToastIn .28s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .portal-app-toast::before {
+      content: '';
+      position: absolute;
+      top: 0; left: 0; right: 0;
+      height: 3px;
+      background: linear-gradient(90deg, #8b5cf6 0%, #06b6d4 52%, #10b981 100%);
+    }
+    .portal-app-toast.is-maintenance {
+      border-color: rgba(245, 158, 11, 0.58);
+      background: linear-gradient(155deg, rgba(34, 24, 14, 0.97) 0%, rgba(15, 13, 22, 0.98) 100%);
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.78), 0 0 32px rgba(245, 158, 11, 0.16);
+    }
+    .portal-app-toast.is-maintenance::before {
+      background: linear-gradient(90deg, #f59e0b 0%, #ef4444 100%);
+    }
+    @keyframes portalToastIn {
+      from { opacity: 0; transform: translateY(18px) scale(0.97); }
+      to { opacity: 1; transform: translateY(0) scale(1); }
+    }
+    .pat-top {
+      display: flex;
+      align-items: flex-start;
+      gap: 12px;
+    }
+    .pat-icon {
+      width: 40px;
+      height: 40px;
+      border-radius: 12px;
+      flex-shrink: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: linear-gradient(135deg, rgba(124, 58, 237, 0.28), rgba(16, 185, 129, 0.22));
+      border: 1px solid rgba(139, 92, 246, 0.42);
+      color: #c4b5fd;
+    }
+    .portal-app-toast.is-maintenance .pat-icon {
+      background: rgba(245, 158, 11, 0.18);
+      border-color: rgba(245, 158, 11, 0.48);
+      color: #fbbf24;
+    }
+    .pat-icon svg { width: 20px; height: 20px; }
+    .pat-body { flex: 1; min-width: 0; }
+    .pat-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      font-size: 10px;
+      font-weight: 800;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: rgba(139, 92, 246, 0.20);
+      color: #ddd6fe;
+      border: 1px solid rgba(139, 92, 246, 0.36);
+      margin-bottom: 5px;
+    }
+    .portal-app-toast.is-maintenance .pat-badge {
+      background: rgba(245, 158, 11, 0.18);
+      color: #fcd34d;
+      border-color: rgba(245, 158, 11, 0.44);
+    }
+    .pat-title {
+      font-size: 14.5px;
+      font-weight: 800;
+      color: #f8fafc;
+      line-height: 1.3;
+      margin: 0 0 4px;
+    }
+    .pat-msg {
+      font-size: 12.6px;
+      color: #cbd5e1;
+      line-height: 1.48;
+      margin: 0;
+    }
+    .pat-close {
+      width: 30px;
+      height: 30px;
+      border-radius: 9px;
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      background: rgba(255, 255, 255, 0.04);
+      color: #94a3b8;
+      font-size: 18px;
+      line-height: 1;
+      cursor: pointer;
+      flex-shrink: 0;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      transition: background .15s, color .15s;
+    }
+    .pat-close:hover { background: rgba(255, 255, 255, 0.12); color: #fff; }
+    .pat-actions {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+      margin-top: 12px;
+    }
+    .pat-btn {
+      flex: 1 1 140px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 7px;
+      min-height: 38px;
+      padding: 8px 12px;
+      border-radius: 10px;
+      font-size: 12.5px;
+      font-weight: 700;
+      text-decoration: none;
+      transition: transform .12s ease, filter .15s ease, background .15s ease;
+    }
+    .pat-btn:active { transform: scale(0.98); }
+    .pat-btn svg { width: 15px; height: 15px; flex-shrink: 0; }
+    .pat-btn-primary {
+      background: linear-gradient(135deg, #7c3aed 0%, #6366f1 100%);
+      color: #fff;
+      box-shadow: 0 6px 18px rgba(124, 58, 237, 0.34);
+    }
+    .pat-btn-primary:hover { filter: brightness(1.08); }
+    .portal-app-toast.is-maintenance .pat-btn-primary {
+      background: linear-gradient(135deg, #d97706 0%, #f59e0b 100%);
+      color: #0b0d17;
+      box-shadow: 0 6px 18px rgba(245, 158, 11, 0.34);
+    }
+    .pat-btn-secondary {
+      background: rgba(16, 185, 129, 0.14);
+      color: #6ee7b7;
+      border: 1px solid rgba(16, 185, 129, 0.38);
+    }
+    .pat-btn-secondary:hover { background: rgba(16, 185, 129, 0.24); }
+    @media (max-width: 640px) {
+      .portal-app-toast {
+        left: 12px;
+        right: 12px;
+        bottom: 78px;
+        width: auto;
+        padding: 14px;
+        border-radius: 16px;
+      }
+      .pat-actions { flex-direction: column; }
+      .pat-btn { width: 100%; min-height: 42px; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .portal-app-toast { animation: none; }
+    }
     /* Floating WhatsApp Support Button (Reseller / Platform) */
     .wa-float-btn {
       position: fixed;
@@ -4403,6 +4568,31 @@ $__pfMobLabel = 'Download Mobile App' . ($__pfMobApp['version'] !== '' ? (' (v' 
     <button type="button" class="corner-toast-close" id="cornerToastClose" aria-label="Close">&times;</button>
   </div>
 
+  <!-- User Portal App Recommendation / Extension Maintenance Popup Toast -->
+  <aside id="portalAppToast" class="portal-app-toast hidden" role="status" aria-live="polite" aria-label="App recommendation notice">
+    <div class="pat-top">
+      <div id="patIcon" class="pat-icon" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
+      </div>
+      <div class="pat-body">
+        <div id="patBadge" class="pat-badge">Recommended</div>
+        <h4 id="patTitle" class="pat-title">Use Desktop &amp; Mobile App</h4>
+        <p id="patMsg" class="pat-msg">Use the PakFlow Desktop App and Mobile App for a faster, smoother, and better experience.</p>
+      </div>
+      <button type="button" class="pat-close" id="patCloseBtn" aria-label="Dismiss notice">&times;</button>
+    </div>
+    <div id="patActions" class="pat-actions">
+      <a id="patDesktopBtn" class="pat-btn pat-btn-primary" href="/downloads/desktop" style="display:none;">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+        <span id="patDesktopTxt">Download Desktop App</span>
+      </a>
+      <a id="patMobileBtn" class="pat-btn pat-btn-secondary" href="/downloads/mobile-app" style="display:none;">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="2" width="14" height="20" rx="2"/><line x1="12" y1="18" x2="12.01" y2="18"/></svg>
+        <span id="patMobileTxt">Download Mobile App</span>
+      </a>
+    </div>
+  </aside>
+
   <!-- Floating WhatsApp Support Button (User Dashboard / Reseller-aware) -->
   <a id="waFloatBtn" class="wa-float-btn hidden" href="#" target="_blank" rel="noopener noreferrer" aria-label="WhatsApp Support">
     <svg viewBox="0 0 32 32" fill="currentColor" aria-hidden="true"><path d="M16.004 3C8.834 3 3 8.834 3 16.004c0 2.29.598 4.525 1.734 6.494L3 29l6.678-1.752A12.94 12.94 0 0 0 16.004 29C23.174 29 29 23.166 29 16.004 29 8.834 23.174 3 16.004 3zm7.584 18.374c-.317.893-1.857 1.706-2.556 1.81-.65.098-1.472.14-2.376-.148-.548-.175-1.25-.408-2.148-.797-3.778-1.631-6.246-5.436-6.434-5.687-.188-.251-1.536-2.044-1.536-3.898 0-1.855.972-2.767 1.317-3.144.345-.377.752-.472 1.003-.472.251 0 .502.002.721.013.232.012.543-.088.849.647.314.752 1.066 2.607 1.16 2.796.094.188.157.408.031.659-.125.251-.188.408-.377.628-.188.22-.396.49-.565.659-.188.188-.384.392-.165.768.22.377.977 1.612 2.099 2.612 1.442 1.286 2.658 1.685 3.035 1.873.377.188.596.157.816-.094.22-.251.941-1.098 1.192-1.475.251-.377.502-.314.847-.188.345.125 2.196 1.035 2.573 1.224.377.188.628.282.722.439.094.157.094.91-.223 1.803z"/></svg>
@@ -4565,6 +4755,26 @@ $__pfMobLabel = 'Download Mobile App' . ($__pfMobApp['version'] !== '' ? (' (v' 
           });
           if (heroMobTxt) heroMobTxt.textContent = mobLabel;
           if (ddMobTxt) ddMobTxt.textContent = mobLabel;
+
+          const allExtDisabled = Boolean(data && data.accessPolicy && data.accessPolicy.disableAllExtensions);
+          const rawCutoffMsg = String((data && data.accessPolicy && data.accessPolicy.disableAllExtensionsMessage) || '').trim();
+          const legacyCutoffDefault = 'Chrome Extension access is currently disabled by Admin. Please use the PakFlow Desktop App or Mobile App from your User Panel.';
+          const effectiveMaintMsg = (!rawCutoffMsg || rawCutoffMsg === legacyCutoffDefault)
+            ? 'Extension is currently under maintenance. We request all users to download the Desktop App for a better user experience.'
+            : rawCutoffMsg;
+          updatePortalAppToastState({
+            isMaintenance: allExtDisabled,
+            maintenanceMsg: effectiveMaintMsg,
+            showDesk,
+            deskUrl,
+            deskFileName: deskApp && deskApp.fileName ? deskApp.fileName : 'PakFlow-Setup.exe',
+            deskLabel: 'Desktop App' + (deskApp && deskApp.version ? (' v' + String(deskApp.version).replace(/^v/i, '')) : ''),
+            showMob,
+            mobUrl,
+            mobFileName: mobApp && mobApp.fileName ? mobApp.fileName : 'PakFlow_Android.apk',
+            mobLabel: 'Mobile App' + (mobApp && mobApp.version ? (' v' + String(mobApp.version).replace(/^v/i, '')) : ''),
+          });
+
           const flowExt = data && data.extensions && data.extensions.flow ? data.extensions.flow : null;
           if (!flowExt) return;
           const ver = String(flowExt.version || '1.7').replace(/^v/i, '');
@@ -4588,14 +4798,13 @@ $__pfMobLabel = 'Download Mobile App' . ($__pfMobApp['version'] !== '' ? (' (v' 
           const step1Title = document.getElementById('dashStep1Title');
           const step1Desc = document.getElementById('dashStep1Desc');
 
-          const allExtDisabled = Boolean(data && data.accessPolicy && data.accessPolicy.disableAllExtensions);
           if (allExtDisabled) {
             if (topLink) topLink.style.display = 'none';
             if (ddLink) ddLink.style.display = 'none';
             if (heroExtBtn) heroExtBtn.style.display = 'none';
             if (heroZipFallback) heroZipFallback.style.display = 'none';
-            if (step1Title) step1Title.textContent = 'Use Desktop or Mobile App';
-            if (step1Desc) step1Desc.textContent = String(data.accessPolicy.disableAllExtensionsMessage || 'Chrome Extension access is currently disabled. Please use the PakFlow Desktop App or Mobile App above.');
+            if (step1Title) step1Title.textContent = 'Extension Under Maintenance';
+            if (step1Desc) step1Desc.textContent = effectiveMaintMsg;
             return;
           } else {
             if (topLink) topLink.style.display = '';
@@ -4664,7 +4873,108 @@ $__pfMobLabel = 'Download Mobile App' . ($__pfMobApp['version'] !== '' ? (' (v' 
         } catch (_) {}
       }
 
+      const portalAppToast = document.getElementById('portalAppToast');
+      const patBadge = document.getElementById('patBadge');
+      const patTitle = document.getElementById('patTitle');
+      const patMsg = document.getElementById('patMsg');
+      const patIcon = document.getElementById('patIcon');
+      const patCloseBtn = document.getElementById('patCloseBtn');
+      const patDesktopBtn = document.getElementById('patDesktopBtn');
+      const patDesktopTxt = document.getElementById('patDesktopTxt');
+      const patMobileBtn = document.getElementById('patMobileBtn');
+      const patMobileTxt = document.getElementById('patMobileTxt');
+      const patActions = document.getElementById('patActions');
+      let portalAppToastState = {
+        loaded: false,
+        onDash: false,
+        isMaintenance: false,
+        dismissedMode: '',
+        maintenanceMsg: 'Extension is currently under maintenance. We request all users to download the Desktop App for a better user experience.',
+        showDesk: false,
+        deskUrl: '/downloads/desktop',
+        deskFileName: 'PakFlow-Setup.exe',
+        deskLabel: 'Download Desktop App',
+        showMob: false,
+        mobUrl: '/downloads/mobile-app',
+        mobFileName: 'PakFlow_Android.apk',
+        mobLabel: 'Download Mobile App',
+      };
+
+      function applyPortalAppToastLink(el, show, url, fileName) {
+        if (!el) return;
+        if (!show || !url) {
+          el.style.display = 'none';
+          return;
+        }
+        el.style.display = 'inline-flex';
+        el.setAttribute('href', url);
+        if (/^https?:\/\//i.test(url)) {
+          el.removeAttribute('download');
+          el.setAttribute('target', '_blank');
+          el.setAttribute('rel', 'noopener noreferrer');
+        } else {
+          el.setAttribute('download', fileName);
+          el.removeAttribute('target');
+          el.removeAttribute('rel');
+        }
+      }
+
+      function renderPortalAppToast() {
+        if (!portalAppToast) return;
+        if (!portalAppToastState.onDash || !portalAppToastState.loaded) {
+          portalAppToast.classList.add('hidden');
+          return;
+        }
+        const modeKey = portalAppToastState.isMaintenance ? 'maintenance' : 'normal';
+        if (portalAppToastState.dismissedMode === modeKey) {
+          portalAppToast.classList.add('hidden');
+          return;
+        }
+        portalAppToast.classList.toggle('is-maintenance', portalAppToastState.isMaintenance);
+        if (portalAppToastState.isMaintenance) {
+          if (patBadge) patBadge.textContent = 'Extension Maintenance';
+          if (patTitle) patTitle.textContent = 'Extension Under Maintenance';
+          if (patMsg) patMsg.textContent = portalAppToastState.maintenanceMsg;
+          if (patIcon) {
+            patIcon.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>';
+          }
+        } else {
+          if (patBadge) patBadge.textContent = 'Better Experience';
+          if (patTitle) patTitle.textContent = 'Use Desktop & Mobile App';
+          if (patMsg) patMsg.textContent = 'Use the PakFlow Desktop App and Mobile App for a faster, smoother, and better experience.';
+          if (patIcon) {
+            patIcon.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>';
+          }
+        }
+        applyPortalAppToastLink(patDesktopBtn, portalAppToastState.showDesk, portalAppToastState.deskUrl, portalAppToastState.deskFileName);
+        applyPortalAppToastLink(patMobileBtn, portalAppToastState.showMob, portalAppToastState.mobUrl, portalAppToastState.mobFileName);
+        if (patDesktopTxt) patDesktopTxt.textContent = portalAppToastState.isMaintenance ? ('Download ' + portalAppToastState.deskLabel) : portalAppToastState.deskLabel;
+        if (patMobileTxt) patMobileTxt.textContent = portalAppToastState.mobLabel;
+        if (patActions) {
+          patActions.style.display = (portalAppToastState.showDesk || portalAppToastState.showMob) ? 'flex' : 'none';
+        }
+        portalAppToast.classList.remove('hidden');
+      }
+
+      function updatePortalAppToastState(patch) {
+        portalAppToastState = Object.assign({}, portalAppToastState, patch, { loaded: true });
+        renderPortalAppToast();
+      }
+
+      function setPortalAppToastVisible(onDash) {
+        portalAppToastState.onDash = Boolean(onDash);
+        renderPortalAppToast();
+      }
+
+      if (patCloseBtn) {
+        patCloseBtn.addEventListener('click', () => {
+          portalAppToastState.dismissedMode = portalAppToastState.isMaintenance ? 'maintenance' : 'normal';
+          if (portalAppToast) portalAppToast.classList.add('hidden');
+        });
+      }
+
       function updateWhatsappButton(user, visible) {
+        setPortalAppToastVisible(Boolean(visible));
         if (!waFloatBtn) return;
         const wa = user && user.supportWhatsapp && user.supportWhatsapp.url ? user.supportWhatsapp : null;
         if (!visible || !wa || !wa.url) {
@@ -5076,6 +5386,7 @@ $__pfMobLabel = 'Download Mobile App' . ($__pfMobApp['version'] !== '' ? (' (v' 
 
       function showSettings() {
         hideBootLoader();
+        setPortalAppToastVisible(false);
         landingView.classList.add('hidden');
         aboutView.classList.add('hidden');
         authView.classList.add('hidden');
@@ -5091,6 +5402,7 @@ $__pfMobLabel = 'Download Mobile App' . ($__pfMobApp['version'] !== '' ? (' (v' 
 
       function showPricing() {
         hideBootLoader();
+        setPortalAppToastVisible(false);
         landingView.classList.add('hidden');
         aboutView.classList.add('hidden');
         authView.classList.add('hidden');

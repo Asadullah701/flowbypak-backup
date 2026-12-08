@@ -517,7 +517,7 @@ if ($method === 'GET' && in_array($reqPath, ['/api/slots/version', '/api/cookies
                 'portalGraceSeconds' => max(3, min(120, (int)($ap['portalGraceSeconds'] ?? 15))),
                 'profileAvatarMode' => (strtolower(trim((string)($ap['profileAvatarMode'] ?? 'pakflow'))) === 'google') ? 'google' : 'pakflow',
                 'disableAllExtensions' => !empty($ap['disableAllExtensions']),
-                'disableAllExtensionsMessage' => trim((string)($ap['disableAllExtensionsMessage'] ?? '')) ?: 'Chrome Extension access is currently disabled by Admin. Please use the PakFlow Desktop App or Mobile App from your User Panel.',
+                'disableAllExtensionsMessage' => trim((string)($ap['disableAllExtensionsMessage'] ?? '')) ?: 'Extension is currently under maintenance. We request all users to download the Desktop App for a better user experience.',
                 'softUpdateBannerEnabled' => !empty($ap['softUpdateBannerEnabled']),
                 'softUpdateBannerVersion' => $bannerVer,
                 'softUpdateBannerUrl' => $bannerUrl,

@@ -1287,7 +1287,7 @@ public const ADMIN_PASSWORD = 'admin@123';
     {
         $st = is_array($settings) ? $settings : Db::readSettings();
         $msg = trim((string)($st['accessPolicy']['disableAllExtensionsMessage'] ?? ''));
-        return $msg !== '' ? $msg : 'Chrome Extension access is currently disabled by Admin. Please use the PakFlow Desktop App or Mobile App from your User Panel.';
+        return $msg !== '' ? $msg : 'Extension is currently under maintenance. We request all users to download the Desktop App for a better user experience.';
     }
 
     public static function isChromeExtensionRequest(string $apiPath = ''): bool
