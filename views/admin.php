@@ -2828,6 +2828,7 @@
           <div class="filter-group">
             <select id="rUsersPayFilter" class="select" style="width:auto;min-width:155px;">
               <option value="all">All Users</option>
+              <option value="online">Online Now (Live)</option>
               <option value="multi">Multi-Device (&gt;1)</option>
               <option value="paid">Paid</option>
               <option value="unpaid">Unpaid / Due</option>
@@ -4990,6 +4991,7 @@
         const paidDisp = formatPKRCard(paid);
         const uCount = Number(r.usersCreated || 0);
         const demoCount = Number(r.demoUsersCount || 0);
+        const onlineCount = Number(r.onlineUsersCount || 0);
         const quota = Number(r.allowedUsers || 50);
         const st = String(r.status || 'active').toLowerCase();
         const dueColor = due > 0 ? (r.isOverdue ? '#f87171' : '#fbbf24') : '#34d399';
@@ -5017,6 +5019,9 @@
         const demoCountBtn = demoCount > 0
           ? '<button type="button" class="btn btn-amber btn-xs" style="padding:2px 7px;font-size:10.5px;" data-r-act="demo-users" data-id="' + r.id + '" title="View demo trial users of this reseller (excluded from subscribed quota)">Demo (' + demoCount + ')</button>'
           : '';
+        const onlineCountBtn = onlineCount > 0
+          ? '<button type="button" class="btn btn-xs" style="padding:2px 7px;font-size:10.5px;background:rgba(16,185,129,0.16);color:#6ee7b7;border:1px solid rgba(16,185,129,0.42);" data-r-act="online-users" data-id="' + r.id + '" title="Users of this reseller currently online (last 10m)">&#9679; ' + onlineCount + ' Online</button>'
+          : '<span class="badge badge-muted" style="font-size:10px;padding:2px 6px;" title="No users online in last 10m">0 Online</span>';
         return (
           '<tr>' +
             '<td><div class="user-cell-name">' + esc(r.name || 'Reseller') + '</div><div class="user-cell-email">' + esc(r.email) + '</div></td>' +
@@ -5027,6 +5032,7 @@
                   'Users (' + uCount + '/' + quota + ')' +
                 '</button>' +
                 demoCountBtn +
+                onlineCountBtn +
                 multiPermBadge +
               '</div>' +
               '<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:4px;font-size:11px;color:var(--text-muted);font-family:var(--font-mono);">' +
@@ -5301,6 +5307,7 @@
           const hay = ((u.name || '') + ' ' + (u.email || '') + ' ' + (u.username || '')).toLowerCase();
           if (!hay.includes(q)) return false;
         }
+        if (pf === 'online' && !u.isOnline) return false;
         if (pf === 'multi' && Number(u.maxDevices || 1) <= 1) return false;
         if (pf === 'paid' && (!u.isPaid || isResellerRowDemo(u))) return false;
         if (pf === 'unpaid' && (u.isPaid || isResellerRowDemo(u))) return false;
@@ -5355,10 +5362,13 @@
         const timeLeftCell = isDemo
           ? (remSec > 0 ? (remSec >= 3600 ? (Math.floor(remSec / 3600) + 'h ' + Math.floor((remSec % 3600) / 60) + 'm') : (Math.max(1, Math.ceil(remSec / 60)) + 'm')) : 'Expired')
           : (days + 'd');
+        const onlinePill = u.isOnline
+          ? ' <span class="badge badge-emerald" style="font-size:10px;padding:1px 6px;">&#9679; Online</span>'
+          : '';
         return (
           '<tr style="' + (isChecked ? 'background:rgba(124,58,237,0.11);' : '') + '">' +
             '<td style="text-align:center;"><input type="checkbox" class="ru-row-cb" data-id="' + uid + '" ' + (isChecked ? 'checked' : '') + ' style="width:15px;height:15px;cursor:pointer;accent-color:#8b5cf6;" /></td>' +
-            '<td><div class="user-cell-name">' + esc(u.name || u.username || 'User') + '</div><div class="user-cell-email">' + esc(u.email) + '</div></td>' +
+            '<td><div class="user-cell-name">' + esc(u.name || u.username || 'User') + onlinePill + '</div><div class="user-cell-email">' + esc(u.email) + '</div></td>' +
             '<td><span class="badge ' + (isDemo ? 'badge-amber' : 'badge-blue') + '">' + esc(plan) + '</span>' + devBadge + '<div style="font-size:11px;color:var(--text-muted);font-family:var(--font-mono);margin-top:3px;">' + cred.toLocaleString() + ' cr</div></td>' +
             '<td style="font-family:var(--font-mono);font-weight:600;">' + esc(timeLeftCell) + '</td>' +
             '<td>' + payBadge + '</td>' +
@@ -5412,7 +5422,9 @@
         $('rUsersModalTitle').textContent = (r.name || 'Reseller') + ' · Subscribed (' + subUsers.length + ')' + (demoUsers.length ? (' · Demo (' + demoUsers.length + ')') : '');
         $('rUsersModalSub').textContent = (r.email || '') + (r.whatsapp ? (' · WhatsApp: ' + r.whatsapp) : '');
         const due = Math.round(Number(b.balanceDue || 0));
+        const onNowCnt = Number(b.onlineUsersCount ?? activeResellerUsersState.users.filter((u) => u.isOnline).length);
         $('rUsersStatsRow').innerHTML =
+          '<span class="badge ' + (onNowCnt > 0 ? 'badge-emerald' : 'badge-muted') + '">&#9679; Online Now: ' + onNowCnt + '</span>' +
           '<span class="badge badge-blue">Subscribed Quota: ' + subUsers.length + ' / ' + Number(r.allowedUsers || 50) + '</span>' +
           '<span class="badge ' + (demoUsers.length > 0 ? 'badge-amber' : 'badge-muted') + '">Demo Users: ' + demoUsers.length + '</span>' +
           '<span class="badge ' + (r.allowMultiDevice ? 'badge-emerald' : 'badge-muted') + '">' + (r.allowMultiDevice ? 'Multi-Dev ON' : '1 Dev Only') + '</span>' +
@@ -5717,6 +5729,8 @@
         openResellerUsersModal(id, 'all', 'subscribed');
       } else if (act === 'demo-users') {
         openResellerUsersModal(id, 'all', 'demo');
+      } else if (act === 'online-users') {
+        openResellerUsersModal(id, 'online', 'all');
       } else if (act === 'multi-users') {
         openResellerUsersModal(id, 'multi', 'subscribed');
       } else if (act === 'dues') {

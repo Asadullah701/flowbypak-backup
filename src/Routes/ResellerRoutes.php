@@ -328,6 +328,26 @@ final class ResellerRoutes
         ]);
     }
 
+    private static function buildOnlineUsersMap(int $windowSec = 600): array
+    {
+        $rows = Helpers::readLiveActivityRows(time() - max(60, $windowSec));
+        $map = [];
+        foreach ($rows as $row) {
+            $uid = (int)($row['user_id'] ?? 0);
+            if ($uid <= 0) {
+                continue;
+            }
+            $ts = (int)($row['last_seen_at'] ?? 0);
+            if (!isset($map[$uid]) || $ts > $map[$uid]['lastSeenAt']) {
+                $map[$uid] = [
+                    'lastSeenAt' => $ts,
+                    'clientType' => (string)($row['client_type'] ?? ''),
+                ];
+            }
+        }
+        return $map;
+    }
+
     private static function resellerMe(array $r): void
     {
         $useMysqlFast = \App\Database::isEnabled();
@@ -363,14 +383,19 @@ final class ResellerRoutes
             $billedMap[$bu['id']] = $bu;
         }
 
+        $onlineMap = self::buildOnlineUsersMap(600);
         $activeUsers = 0;
         $activeDemoUsers = 0;
         $expiredUsers = 0;
         $subscribedCount = 0;
         $demoCount = 0;
+        $onlineUsersNow = 0;
+        $onlineDemoUsersNow = 0;
         $multiDeviceUsers = 0;
         $totalDevicesAllocated = 0;
         foreach ($myUsers as $u) {
+            $uidInt = (int)($u['id'] ?? 0);
+            $isOnlineU = ($uidInt > 0 && isset($onlineMap[$uidInt]));
             $exp = !empty($u['planExpiresAt']) ? (strtotime((string)$u['planExpiresAt']) ?: 0) : 0;
             $bu = $billedMap[$u['id']] ?? null;
             $isDm = Helpers::isDemoUser($u);
@@ -379,9 +404,15 @@ final class ResellerRoutes
                 if ($exp > $now) {
                     $activeDemoUsers++;
                 }
+                if ($isOnlineU) {
+                    $onlineDemoUsersNow++;
+                }
                 continue;
             }
             $subscribedCount++;
+            if ($isOnlineU) {
+                $onlineUsersNow++;
+            }
             $uMaxDev = max(1, (int)($u['maxDevices'] ?? 1));
             $totalDevicesAllocated += $uMaxDev;
             if ($uMaxDev > 1) {
@@ -427,6 +458,9 @@ final class ResellerRoutes
                 'totalAllUsers' => count($myUsers),
                 'activeUsers' => $activeUsers,
                 'activeDemoUsers' => $activeDemoUsers,
+                'onlineUsersNow' => $onlineUsersNow,
+                'onlineDemoUsersNow' => $onlineDemoUsersNow,
+                'totalOnlineNow' => $onlineUsersNow + $onlineDemoUsersNow,
                 'multiDeviceUsers' => $multiDeviceUsers,
                 'totalDevicesAllocated' => $totalDevicesAllocated,
                 'demoPlans' => $demoCount,
@@ -583,11 +617,18 @@ final class ResellerRoutes
             }
         }
         $myUsers = $useMysqlFast ? $users : (Db::getUserIndexes($users)['byResellerId'][(string)$reqReseller['id']] ?? []);
+        $onlineMap = self::buildOnlineUsersMap(600);
         $nowMs = (int)round(microtime(true) * 1000);
         $graceMs = 3 * 24 * 60 * 60 * 1000;
 
         $formatted = [];
+        $onlineCount = 0;
         foreach ($myUsers as $u) {
+            $uidInt = (int)($u['id'] ?? 0);
+            $onRow = ($uidInt > 0 && isset($onlineMap[$uidInt])) ? $onlineMap[$uidInt] : null;
+            if ($onRow !== null) {
+                $onlineCount++;
+            }
             $days = Db::calculateDaysRemaining($u['planExpiresAt'] ?? null);
             $createdMs = !empty($u['createdAt']) ? ((strtotime((string)$u['createdAt']) ?: time()) * 1000) : $nowMs;
             $ageMs = max(0, $nowMs - $createdMs);
@@ -654,6 +695,9 @@ final class ResellerRoutes
                 'inGracePeriod' => $inGracePeriod,
                 'isPastGrace' => $isPastGrace,
                 'hoursLeftInGrace' => $hoursLeftInGrace,
+                'isOnline' => $onRow !== null,
+                'lastSeenAt' => $onRow ? $onRow['lastSeenAt'] : null,
+                'onlineClientType' => $onRow ? $onRow['clientType'] : null,
                 'daysSinceCreation' => (int)floor($ageMs / 86400000),
             ];
         }
@@ -677,6 +721,7 @@ final class ResellerRoutes
             'total' => $subscribedTotal,
             'subscribedTotal' => $subscribedTotal,
             'demoTotal' => $demoTotal,
+            'onlineCount' => $onlineCount,
             'totalAll' => count($formatted),
             'allowedUsers' => $allowed,
             'remainingUsers' => max(0, $allowed - $subscribedTotal),
@@ -1494,15 +1539,25 @@ final class ResellerRoutes
                 $rawMap[(int)$su['id']] = $su;
             }
         }
+        $onlineMap = self::buildOnlineUsersMap(600);
+        $onlineUsersCount = 0;
         $usersOut = [];
         foreach ($billing['myUsers'] as $bu) {
-            $raw = $rawMap[(int)($bu['id'] ?? 0)] ?? [];
+            $uidInt = (int)($bu['id'] ?? 0);
+            $raw = $rawMap[$uidInt] ?? [];
+            $onRow = ($uidInt > 0 && isset($onlineMap[$uidInt])) ? $onlineMap[$uidInt] : null;
+            if ($onRow !== null) {
+                $onlineUsersCount++;
+            }
             $bu['credits'] = (int)($raw['credits'] ?? 0);
             $bu['creditsTotal'] = (int)($raw['creditsTotal'] ?? 0);
             $bu['deviceSwitchCount'] = (int)($raw['deviceSwitchCount'] ?? 0);
             $bu['isLocked'] = !empty($raw['isLocked']);
             $bu['maxDevices'] = max(1, (int)($raw['maxDevices'] ?? 1));
             $bu['activeDevicesCount'] = count(Helpers::normalizeActiveDeviceSessions($raw));
+            $bu['isOnline'] = $onRow !== null;
+            $bu['lastSeenAt'] = $onRow ? $onRow['lastSeenAt'] : null;
+            $bu['onlineClientType'] = $onRow ? $onRow['clientType'] : null;
             $usersOut[] = $bu;
         }
         usort($usersOut, static function ($a, $b) {
@@ -1540,6 +1595,7 @@ final class ResellerRoutes
                 'usersCount' => $billing['usersCount'],
                 'subscribedUsersCount' => $billing['subscribedUsersCount'] ?? $billing['usersCount'],
                 'demoUsersCount' => $billing['demoUsersCount'] ?? 0,
+                'onlineUsersCount' => $onlineUsersCount,
             ],
             'users' => $usersOut,
             'total' => $billing['usersCount'],
@@ -1852,6 +1908,7 @@ final class ResellerRoutes
         $resellers = Db::readResellers();
         $users = \App\Database::isEnabled() ? Db::readAllResellerUsersMysql() : Db::readUsers();
         $settings = Db::readSettings();
+        $onlineMap = self::buildOnlineUsersMap(600);
 
         $formatted = [];
         foreach ($resellers as $r) {
@@ -1861,12 +1918,22 @@ final class ResellerRoutes
             $ridInt = (int)($r['id'] ?? 0);
             $multiDevUsers = 0;
             $totalDevicesAlloc = 0;
+            $onlineSubscribed = 0;
+            $onlineDemo = 0;
             foreach ($users as $uItem) {
                 if ((int)($uItem['resellerId'] ?? 0) !== $ridInt) {
                     continue;
                 }
+                $uIdInt = (int)($uItem['id'] ?? 0);
+                $isOn = ($uIdInt > 0 && isset($onlineMap[$uIdInt]));
                 if (Helpers::isDemoUser($uItem)) {
+                    if ($isOn) {
+                        $onlineDemo++;
+                    }
                     continue;
+                }
+                if ($isOn) {
+                    $onlineSubscribed++;
                 }
                 $uMax = max(1, (int)($uItem['maxDevices'] ?? 1));
                 $totalDevicesAlloc += $uMax;
@@ -1884,6 +1951,9 @@ final class ResellerRoutes
                 'allowedUsers' => $allowed,
                 'usersCreated' => $info['usersCount'],
                 'demoUsersCount' => $info['demoUsersCount'] ?? 0,
+                'onlineUsersCount' => $onlineSubscribed + $onlineDemo,
+                'onlineSubscribedCount' => $onlineSubscribed,
+                'onlineDemoCount' => $onlineDemo,
                 'totalAllUsersCount' => $info['totalAllUsersCount'] ?? $info['usersCount'],
                 'remainingUsers' => max(0, $allowed - $info['usersCount']),
                 'allowMultiDevice' => !empty($r['allowMultiDevice']),

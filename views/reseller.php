@@ -396,6 +396,17 @@ $resellerTitle = 'PakFlow Reseller Portal';
     .badge-amber { background: rgba(245, 158, 11, 0.14); color: #fcd34d; border: 1px solid rgba(245, 158, 11, 0.34); }
     .badge-rose { background: rgba(239, 68, 68, 0.14); color: #fca5a5; border: 1px solid rgba(239, 68, 68, 0.34); }
     .badge-muted { background: rgba(148, 163, 184, 0.12); color: #cbd5e1; border: 1px solid rgba(148, 163, 184, 0.24); }
+    .online-dot {
+      display: inline-block; width: 7px; height: 7px; border-radius: 50%;
+      background: #10b981; box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.7);
+      animation: onlinePulse 1.8s infinite; flex-shrink: 0;
+    }
+    .online-dot.idle { background: #64748b; animation: none; box-shadow: none; }
+    @keyframes onlinePulse {
+      0% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.7); }
+      70% { box-shadow: 0 0 0 6px rgba(16, 185, 129, 0); }
+      100% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0); }
+    }
 
     /* ── DESKTOP TABLES + MOBILE CARD LISTS ── */
     .table-wrap {
@@ -635,6 +646,7 @@ $resellerTitle = 'PakFlow Reseller Portal';
             <button type="button" class="curr-btn" data-curr="USD">$ USD</button>
           </div>
           <div class="top-pill-group">
+            <button id="topOnlineBadge" type="button" class="badge badge-emerald" style="cursor:pointer;" title="Click to filter online users right now"><span id="topOnlineDot" class="online-dot idle"></span><span id="topOnlineText">0 Online</span></button>
             <span id="topWalletBadge" class="badge badge-emerald">Wallet: Rs. 0</span>
             <span id="topQuotaBadge" class="badge badge-purple">Quota: 0 / 50</span>
           </div>
@@ -689,7 +701,10 @@ $resellerTitle = 'PakFlow Reseller Portal';
           </div>
           <span id="kpiUsers" class="kpi-val" style="color:#c4b5fd;">0 / 50</span>
           <div class="quota-bar"><div id="kpiQuotaFill" class="quota-bar-fill" style="width:0%;"></div></div>
-          <span id="kpiActiveSub" class="kpi-sub">Active: 0 · Expired: 0</span>
+          <div class="kpi-foot" style="flex-wrap:wrap;">
+            <span id="kpiActiveSub" class="kpi-sub">Active: 0 · Expired: 0</span>
+            <button id="kpiOnlinePill" type="button" class="badge badge-emerald" style="cursor:pointer;padding:2px 8px;font-size:10.5px;" title="Users active in the last 10 minutes"><span id="kpiOnlineDot" class="online-dot idle"></span><span id="kpiOnlineText">0 Online</span></button>
+          </div>
         </div>
 
         <div class="kpi-card">
@@ -753,6 +768,7 @@ $resellerTitle = 'PakFlow Reseller Portal';
             <input id="userSearchInput" class="input" type="search" placeholder="Search email, name, or password..." />
             <select id="userPlanFilter" class="select" aria-label="Filter by plan">
               <option value="subscribed">Subscribed Only (Pro / Max)</option>
+              <option value="online">Online Now (Live)</option>
               <option value="all">All Accounts (Incl. Demo)</option>
               <option value="pro">PRO Plan</option>
               <option value="max">MAX Plan</option>
@@ -1305,6 +1321,7 @@ $resellerTitle = 'PakFlow Reseller Portal';
       const paid = Math.round(Number(b.totalPaid || 0));
       const totalUsers = Number(mt.subscribedUsers ?? mt.totalUsers ?? 0);
       const demoUsers = Number(mt.demoUsersCount ?? mt.demoPlans ?? 0);
+      const onlineNow = Number(mt.totalOnlineNow ?? mt.onlineUsersNow ?? 0);
       const allowedUsers = Math.max(1, Number(r.allowedUsers || 50));
       const quotaPct = Math.min(100, Math.round((totalUsers / allowedUsers) * 100));
 
@@ -1312,6 +1329,10 @@ $resellerTitle = 'PakFlow Reseller Portal';
       $('topResellerEmail').textContent = r.email || '';
       $('topWalletBadge').textContent = 'Wallet: ' + fmtMoney(wallet);
       $('topQuotaBadge').textContent = 'Quota: ' + totalUsers + ' / ' + allowedUsers;
+      if ($('topOnlineText')) $('topOnlineText').textContent = onlineNow + ' Online';
+      if ($('topOnlineDot')) $('topOnlineDot').classList.toggle('idle', onlineNow <= 0);
+      if ($('kpiOnlineText')) $('kpiOnlineText').textContent = onlineNow + ' Online Now';
+      if ($('kpiOnlineDot')) $('kpiOnlineDot').classList.toggle('idle', onlineNow <= 0);
       if ($('tabUsersCount')) $('tabUsersCount').textContent = String(totalUsers);
 
       $('kpiWallet').textContent = fmtMoney(wallet);
@@ -1399,8 +1420,9 @@ $resellerTitle = 'PakFlow Reseller Portal';
       const subCount = state.users.filter((u) => !(u.isDemo || String(u.plan || '').toLowerCase() === 'demo')).length;
       const list = state.users.filter((u) => {
         const isD = Boolean(u.isDemo || String(u.plan || '').toLowerCase() === 'demo');
+        if (pf === 'online' && !u.isOnline) return false;
         if (pf === 'subscribed' && isD) return false;
-        if (pf !== 'all' && pf !== 'subscribed' && String(u.plan || '').toLowerCase() !== pf) return false;
+        if (pf !== 'all' && pf !== 'subscribed' && pf !== 'online' && String(u.plan || '').toLowerCase() !== pf) return false;
         if (q) {
           const hay = ((u.email || '') + ' ' + (u.name || '') + ' ' + (u.plainPasswordHint || '')).toLowerCase();
           if (!hay.includes(q)) return false;
@@ -1429,9 +1451,12 @@ $resellerTitle = 'PakFlow Reseller Portal';
         const exp = u.planExpiresAt ? new Date(u.planExpiresAt).toLocaleDateString() : '-';
         const daysTxt = Number(u.daysRemaining || 0) > 0 ? (u.daysRemaining + 'd left') : 'Expired';
         const daysColor = Number(u.daysRemaining || 0) > 0 ? 'var(--text)' : '#fca5a5';
+        const onlineTag = u.isOnline
+          ? ' <span class="badge badge-emerald" style="padding:2px 7px;font-size:10px;vertical-align:middle;"><span class="online-dot"></span>Online' + (u.onlineClientType ? (' · ' + esc(String(u.onlineClientType).toUpperCase())) : '') + '</span>'
+          : '';
         return (
           '<tr>' +
-            '<td><div style="font-weight:700;">' + esc(u.email) + '</div>' +
+            '<td><div style="font-weight:700;">' + esc(u.email) + onlineTag + '</div>' +
             '<div class="mono" style="font-size:11.5px;color:var(--muted);margin-top:2px;">Pass: ' + esc(u.plainPasswordHint || '••••') + (u.name ? (' · ' + esc(u.name)) : '') + '</div></td>' +
             '<td><span class="badge ' + planBadge + '">' + esc(pLow.toUpperCase()) + '</span>' +
             '<div class="mono" style="font-size:11.5px;color:var(--muted);margin-top:4px;">' + Number(u.credits ?? 0).toLocaleString() + ' Cr</div></td>' +
@@ -1455,11 +1480,14 @@ $resellerTitle = 'PakFlow Reseller Portal';
             ? '<span class="badge badge-emerald">Paid</span>'
             : (u.isUnpaidOverdue ? '<span class="badge badge-rose">Overdue</span>' : '<span class="badge badge-amber">Grace</span>'));
         const daysTxt = Number(u.daysRemaining || 0) > 0 ? (u.daysRemaining + 'd left') : 'Expired';
+        const mOnlineTag = u.isOnline
+          ? ' <span class="badge badge-emerald" style="padding:2px 6px;font-size:10px;vertical-align:middle;"><span class="online-dot"></span>Online</span>'
+          : '';
         return (
           '<article class="m-item">' +
             '<div class="m-item-head">' +
               '<div style="min-width:0;">' +
-                '<div class="m-email">' + esc(u.email) + '</div>' +
+                '<div class="m-email">' + esc(u.email) + mOnlineTag + '</div>' +
                 '<div class="m-sub mono">Pass: ' + esc(u.plainPasswordHint || '••••') + (u.name ? (' · ' + esc(u.name)) : '') + '</div>' +
               '</div>' +
               payBadge +
@@ -1794,6 +1822,23 @@ $resellerTitle = 'PakFlow Reseller Portal';
       } catch (err) { showToast(err.message, true); }
       finally { btn.disabled = false; }
     });
+
+    function jumpToOnlineUsersFilter() {
+      switchTab('users');
+      if ($('userPlanFilter')) {
+        $('userPlanFilter').value = 'online';
+        renderUsers();
+      }
+    }
+    $('topOnlineBadge')?.addEventListener('click', jumpToOnlineUsersFilter);
+    $('kpiOnlinePill')?.addEventListener('click', jumpToOnlineUsersFilter);
+
+    // Auto-refresh live online count every 45s while portal tab is visible
+    setInterval(() => {
+      if (state.token && !document.hidden && !$('portalView').classList.contains('hidden')) {
+        loadAllData(false);
+      }
+    }, 45000);
 
     // Boot
     syncCurrencyUI();
