@@ -169,6 +169,7 @@ final class ResellerRoutes
                 'broadcast' => $settings['resellerBroadcast'] ?? $defaults['resellerBroadcast'],
                 'rates' => $settings['resellerRates'] ?? $defaults['resellerRates'],
                 'usdRate' => (float)($settings['resellerUsdRate'] ?? 300),
+                'showOnlineStatus' => !array_key_exists('resellerShowOnlineStatus', $settings) || !empty($settings['resellerShowOnlineStatus']),
                 'planCredits' => Helpers::getResellerPlanCredits(null, $settings),
                 'planDurations' => Helpers::getPlanDurations($settings),
             ]);
@@ -266,12 +267,18 @@ final class ResellerRoutes
             } elseif (!isset($settings['resellerUsdRate']) || !is_numeric($settings['resellerUsdRate'])) {
                 $settings['resellerUsdRate'] = 300;
             }
+            if (array_key_exists('showOnlineStatus', $body)) {
+                $settings['resellerShowOnlineStatus'] = (bool)$body['showOnlineStatus'];
+            } elseif (!array_key_exists('resellerShowOnlineStatus', $settings)) {
+                $settings['resellerShowOnlineStatus'] = true;
+            }
             Db::writeSettings($settings);
             Http::json([
                 'success' => true,
-                'message' => 'Reseller plan rates, credits, durations & USD currency rate updated successfully',
+                'message' => 'Reseller plan rates, credits, durations & settings updated successfully',
                 'rates' => $settings['resellerRates'],
                 'usdRate' => (float)$settings['resellerUsdRate'],
+                'showOnlineStatus' => (bool)$settings['resellerShowOnlineStatus'],
                 'planCredits' => $settings['resellerPlanCredits'],
                 'planDurations' => $settings['planDurations'],
             ]);
@@ -461,6 +468,7 @@ final class ResellerRoutes
                 'onlineUsersNow' => $onlineUsersNow,
                 'onlineDemoUsersNow' => $onlineDemoUsersNow,
                 'totalOnlineNow' => $onlineUsersNow + $onlineDemoUsersNow,
+                'showOnlineStatus' => !array_key_exists('resellerShowOnlineStatus', $settings) || !empty($settings['resellerShowOnlineStatus']),
                 'multiDeviceUsers' => $multiDeviceUsers,
                 'totalDevicesAllocated' => $totalDevicesAllocated,
                 'demoPlans' => $demoCount,
@@ -494,6 +502,7 @@ final class ResellerRoutes
                 'isOverdue' => $billingInfo['isOverdue'],
                 'currency' => 'PKR',
                 'usdRate' => (float)($settings['resellerUsdRate'] ?? 300),
+                'showOnlineStatus' => !array_key_exists('resellerShowOnlineStatus', $settings) || !empty($settings['resellerShowOnlineStatus']),
                 'usdtRate' => (float)($settings['resellerUsdRate'] ?? 300),
             ],
             'bankDetails' => $settings['resellerBankDetails'] ?? $defaults['resellerBankDetails'],

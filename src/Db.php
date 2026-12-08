@@ -1275,6 +1275,7 @@ final class Db
                 'vibe' => 0,
             ],
             'resellerUsdRate' => 300,
+            'resellerShowOnlineStatus' => true,
             'maintenance' => [
                 'enabled' => false,
                 'title' => 'Scheduled System Maintenance',

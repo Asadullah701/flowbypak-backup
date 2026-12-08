@@ -477,6 +477,32 @@ $resellerTitle = 'PakFlow Reseller Portal';
     .check-row:hover { border-color: rgba(139, 92, 246, 0.4); background: rgba(139, 92, 246, 0.05); }
     .check-row input[type="checkbox"] { width: 18px; height: 18px; accent-color: var(--primary-hi); flex-shrink: 0; }
 
+    /* Toggle Switch */
+    .toggle-setting-row {
+      display: flex; align-items: center; justify-content: space-between; gap: 14px;
+      padding: 14px 16px; border-radius: 13px;
+      background: rgba(6, 8, 17, 0.72); border: 1px solid var(--border);
+    }
+    .toggle-setting-row strong { display: block; font-size: 13.5px; color: var(--text); margin-bottom: 2px; }
+    .toggle-setting-row span { display: block; font-size: 12px; color: var(--muted); line-height: 1.45; }
+    .pf-switch {
+      position: relative; width: 46px; height: 26px; flex-shrink: 0;
+      appearance: none; -webkit-appearance: none;
+      background: rgba(148, 163, 184, 0.28); border: 1px solid rgba(148, 163, 184, 0.35);
+      border-radius: 999px; cursor: pointer; transition: background .18s, border-color .18s;
+    }
+    .pf-switch::after {
+      content: ''; position: absolute; top: 2px; left: 2px;
+      width: 20px; height: 20px; border-radius: 50%; background: #fff;
+      box-shadow: 0 2px 6px rgba(0, 0, 0, 0.4); transition: transform .18s ease;
+    }
+    .pf-switch:checked {
+      background: linear-gradient(135deg, #059669, #10b981);
+      border-color: rgba(16, 185, 129, 0.6);
+    }
+    .pf-switch:checked::after { transform: translateX(20px); }
+    .pf-switch:disabled { opacity: 0.45; cursor: not-allowed; }
+
     /* Bank Copy Rows */
     .bank-row {
       display: flex; align-items: center; justify-content: space-between; gap: 10px;
@@ -769,6 +795,7 @@ $resellerTitle = 'PakFlow Reseller Portal';
             <select id="userPlanFilter" class="select" aria-label="Filter by plan">
               <option value="subscribed">Subscribed Only (Pro / Max)</option>
               <option value="online">Online Now (Live)</option>
+              <option value="offline">Offline Only</option>
               <option value="all">All Accounts (Incl. Demo)</option>
               <option value="pro">PRO Plan</option>
               <option value="max">MAX Plan</option>
@@ -968,6 +995,22 @@ $resellerTitle = 'PakFlow Reseller Portal';
 
       <!-- TAB 4: TEMPLATE & SETTINGS -->
       <section id="tab-settings" class="tab-pane hidden">
+        <div class="card">
+          <div class="card-head" style="margin-bottom:12px;">
+            <div>
+              <h2 class="card-title">Display &amp; Live Activity Settings</h2>
+              <p class="card-desc">Control whether live online and offline user status indicators are shown in your Reseller Portal.</p>
+            </div>
+          </div>
+          <label class="toggle-setting-row" for="resShowOnlineToggle">
+            <div>
+              <strong>Show Live Online / Offline Status</strong>
+              <span id="resShowOnlineDesc">Displays live Online user count in header &amp; KPI card, plus Online / Offline status pills on every user.</span>
+            </div>
+            <input id="resShowOnlineToggle" type="checkbox" class="pf-switch" checked />
+          </label>
+        </div>
+
         <div class="grid-2">
           <div class="card">
             <div class="card-head">
@@ -1084,12 +1127,56 @@ $resellerTitle = 'PakFlow Reseller Portal';
     const state = {
       token: localStorage.getItem(TOKEN_KEY) || '',
       currency: localStorage.getItem('resellerCurrency') === 'USD' ? 'USD' : 'PKR',
+      showOnlinePref: localStorage.getItem('resellerShowOnline') !== '0',
       me: null,
       users: [],
       payments: [],
       template: '',
       lastBulk: null,
     };
+
+    function isOnlineStatusEnabled() {
+      const adminAllowed = state.me?.metrics?.showOnlineStatus !== false;
+      return adminAllowed && Boolean(state.showOnlinePref);
+    }
+
+    function syncOnlineToggleUI() {
+      const adminAllowed = state.me?.metrics?.showOnlineStatus !== false;
+      const enabled = isOnlineStatusEnabled();
+      const sw = $('resShowOnlineToggle');
+      const desc = $('resShowOnlineDesc');
+      if (sw) {
+        sw.checked = enabled;
+        sw.disabled = !adminAllowed;
+      }
+      if (desc) {
+        desc.textContent = !adminAllowed
+          ? 'Online / Offline status visibility is currently disabled by Admin.'
+          : (enabled
+            ? 'ON — Showing live Online count, Online / Offline pills, and Online/Offline filters.'
+            : 'OFF — Online & Offline indicators are hidden. Switch ON anytime to view live status.');
+      }
+      if ($('topOnlineBadge')) $('topOnlineBadge').style.display = enabled ? '' : 'none';
+      if ($('kpiOnlinePill')) $('kpiOnlinePill').style.display = enabled ? '' : 'none';
+      const pf = $('userPlanFilter');
+      if (pf) {
+        const optOn = pf.querySelector('option[value="online"]');
+        const optOff = pf.querySelector('option[value="offline"]');
+        if (optOn) optOn.hidden = !enabled;
+        if (optOff) optOff.hidden = !enabled;
+        if (!enabled && (pf.value === 'online' || pf.value === 'offline')) {
+          pf.value = 'subscribed';
+        }
+      }
+    }
+
+    $('resShowOnlineToggle')?.addEventListener('change', (e) => {
+      state.showOnlinePref = Boolean(e.target.checked);
+      localStorage.setItem('resellerShowOnline', state.showOnlinePref ? '1' : '0');
+      syncOnlineToggleUI();
+      renderUsers();
+      showToast(state.showOnlinePref ? 'Live Online / Offline status enabled' : 'Online / Offline status hidden');
+    });
 
     function getUsdRate() {
       const r = Number(state.me?.billing?.usdRate || state.me?.billing?.usdtRate || 300);
@@ -1334,6 +1421,7 @@ $resellerTitle = 'PakFlow Reseller Portal';
       if ($('kpiOnlineText')) $('kpiOnlineText').textContent = onlineNow + ' Online Now';
       if ($('kpiOnlineDot')) $('kpiOnlineDot').classList.toggle('idle', onlineNow <= 0);
       if ($('tabUsersCount')) $('tabUsersCount').textContent = String(totalUsers);
+      syncOnlineToggleUI();
 
       $('kpiWallet').textContent = fmtMoney(wallet);
       $('kpiDue').textContent = fmtMoney(due);
@@ -1421,8 +1509,9 @@ $resellerTitle = 'PakFlow Reseller Portal';
       const list = state.users.filter((u) => {
         const isD = Boolean(u.isDemo || String(u.plan || '').toLowerCase() === 'demo');
         if (pf === 'online' && !u.isOnline) return false;
+        if (pf === 'offline' && u.isOnline) return false;
         if (pf === 'subscribed' && isD) return false;
-        if (pf !== 'all' && pf !== 'subscribed' && pf !== 'online' && String(u.plan || '').toLowerCase() !== pf) return false;
+        if (pf !== 'all' && pf !== 'subscribed' && pf !== 'online' && pf !== 'offline' && String(u.plan || '').toLowerCase() !== pf) return false;
         if (q) {
           const hay = ((u.email || '') + ' ' + (u.name || '') + ' ' + (u.plainPasswordHint || '')).toLowerCase();
           if (!hay.includes(q)) return false;
@@ -1451,9 +1540,12 @@ $resellerTitle = 'PakFlow Reseller Portal';
         const exp = u.planExpiresAt ? new Date(u.planExpiresAt).toLocaleDateString() : '-';
         const daysTxt = Number(u.daysRemaining || 0) > 0 ? (u.daysRemaining + 'd left') : 'Expired';
         const daysColor = Number(u.daysRemaining || 0) > 0 ? 'var(--text)' : '#fca5a5';
-        const onlineTag = u.isOnline
-          ? ' <span class="badge badge-emerald" style="padding:2px 7px;font-size:10px;vertical-align:middle;"><span class="online-dot"></span>Online' + (u.onlineClientType ? (' · ' + esc(String(u.onlineClientType).toUpperCase())) : '') + '</span>'
-          : '';
+        const showOn = isOnlineStatusEnabled();
+        const onlineTag = !showOn
+          ? ''
+          : (u.isOnline
+            ? ' <span class="badge badge-emerald" style="padding:2px 7px;font-size:10px;vertical-align:middle;"><span class="online-dot"></span>Online' + (u.onlineClientType ? (' · ' + esc(String(u.onlineClientType).toUpperCase())) : '') + '</span>'
+            : ' <span class="badge badge-muted" style="padding:2px 7px;font-size:10px;vertical-align:middle;"><span class="online-dot idle"></span>Offline</span>');
         return (
           '<tr>' +
             '<td><div style="font-weight:700;">' + esc(u.email) + onlineTag + '</div>' +
@@ -1480,9 +1572,12 @@ $resellerTitle = 'PakFlow Reseller Portal';
             ? '<span class="badge badge-emerald">Paid</span>'
             : (u.isUnpaidOverdue ? '<span class="badge badge-rose">Overdue</span>' : '<span class="badge badge-amber">Grace</span>'));
         const daysTxt = Number(u.daysRemaining || 0) > 0 ? (u.daysRemaining + 'd left') : 'Expired';
-        const mOnlineTag = u.isOnline
-          ? ' <span class="badge badge-emerald" style="padding:2px 6px;font-size:10px;vertical-align:middle;"><span class="online-dot"></span>Online</span>'
-          : '';
+        const showOnM = isOnlineStatusEnabled();
+        const mOnlineTag = !showOnM
+          ? ''
+          : (u.isOnline
+            ? ' <span class="badge badge-emerald" style="padding:2px 6px;font-size:10px;vertical-align:middle;"><span class="online-dot"></span>Online</span>'
+            : ' <span class="badge badge-muted" style="padding:2px 6px;font-size:10px;vertical-align:middle;"><span class="online-dot idle"></span>Offline</span>');
         return (
           '<article class="m-item">' +
             '<div class="m-item-head">' +
@@ -1842,6 +1937,7 @@ $resellerTitle = 'PakFlow Reseller Portal';
 
     // Boot
     syncCurrencyUI();
+    syncOnlineToggleUI();
     if (state.token) {
       bootPortal();
     }

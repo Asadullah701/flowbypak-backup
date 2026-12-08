@@ -2332,22 +2332,36 @@ $__pfMobLabel = 'Download Mobile App' . ($__pfMobApp['version'] !== '' ? (' (v' 
     }
     .corner-toast-close:hover { color: #fff; }
 
-    /* User Portal App Promo / Extension Maintenance Popup Toast */
-    .portal-app-toast {
+    /* User Portal Centered App Recommendation / Extension Maintenance Popup */
+    .portal-app-backdrop {
       position: fixed;
-      left: 22px;
-      bottom: 22px;
-      z-index: 82;
-      width: min(410px, calc(100vw - 44px));
-      background: linear-gradient(155deg, rgba(18, 20, 36, 0.96) 0%, rgba(10, 12, 22, 0.98) 100%);
+      inset: 0;
+      z-index: 120;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 20px 16px;
+      background: rgba(4, 6, 14, 0.72);
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+      animation: portalBackdropIn .2s ease-out;
+    }
+    @keyframes portalBackdropIn {
+      from { opacity: 0; }
+      to { opacity: 1; }
+    }
+    .portal-app-toast {
+      position: relative;
+      width: min(460px, 100%);
+      max-height: 90dvh;
+      overflow-y: auto;
+      background: linear-gradient(160deg, rgba(20, 23, 42, 0.98) 0%, rgba(11, 13, 24, 0.99) 100%);
       border: 1px solid rgba(139, 92, 246, 0.42);
-      border-radius: 18px;
-      padding: 16px 16px 14px;
-      box-shadow: 0 22px 54px rgba(0, 0, 0, 0.72), 0 0 0 1px rgba(255, 255, 255, 0.05) inset;
-      backdrop-filter: blur(18px);
-      -webkit-backdrop-filter: blur(18px);
-      overflow: hidden;
-      animation: portalToastIn .28s cubic-bezier(0.22, 1, 0.36, 1);
+      border-radius: 22px;
+      padding: 28px 26px 22px;
+      text-align: center;
+      box-shadow: 0 30px 80px rgba(0, 0, 0, 0.78), 0 0 0 1px rgba(255, 255, 255, 0.06) inset;
+      animation: portalToastIn .26s cubic-bezier(0.22, 1, 0.36, 1);
     }
     .portal-app-toast::before {
       content: '';
@@ -2357,55 +2371,68 @@ $__pfMobLabel = 'Download Mobile App' . ($__pfMobApp['version'] !== '' ? (' (v' 
       background: linear-gradient(90deg, #8b5cf6 0%, #06b6d4 52%, #10b981 100%);
     }
     .portal-app-toast.is-maintenance {
-      border-color: rgba(245, 158, 11, 0.58);
-      background: linear-gradient(155deg, rgba(34, 24, 14, 0.97) 0%, rgba(15, 13, 22, 0.98) 100%);
-      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.78), 0 0 32px rgba(245, 158, 11, 0.16);
+      border-color: rgba(245, 158, 11, 0.56);
+      background: linear-gradient(160deg, rgba(34, 24, 15, 0.98) 0%, rgba(14, 13, 22, 0.99) 100%);
+      box-shadow: 0 30px 80px rgba(0, 0, 0, 0.82), 0 0 42px rgba(245, 158, 11, 0.16);
     }
     .portal-app-toast.is-maintenance::before {
-      background: linear-gradient(90deg, #f59e0b 0%, #ef4444 100%);
+      background: linear-gradient(90deg, #f59e0b 0%, #fbbf24 50%, #ef4444 100%);
     }
     @keyframes portalToastIn {
-      from { opacity: 0; transform: translateY(18px) scale(0.97); }
+      from { opacity: 0; transform: translateY(14px) scale(0.96); }
       to { opacity: 1; transform: translateY(0) scale(1); }
     }
-    .pat-top {
-      display: flex;
-      align-items: flex-start;
-      gap: 12px;
+    .pat-close {
+      position: absolute;
+      top: 14px;
+      right: 14px;
+      width: 34px;
+      height: 34px;
+      border-radius: 10px;
+      border: 1px solid rgba(255, 255, 255, 0.10);
+      background: rgba(255, 255, 255, 0.05);
+      color: #94a3b8;
+      font-size: 20px;
+      line-height: 1;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      transition: background .15s, color .15s;
     }
+    .pat-close:hover { background: rgba(255, 255, 255, 0.13); color: #fff; }
     .pat-icon {
-      width: 40px;
-      height: 40px;
-      border-radius: 12px;
-      flex-shrink: 0;
+      width: 56px;
+      height: 56px;
+      margin: 0 auto 14px;
+      border-radius: 16px;
       display: flex;
       align-items: center;
       justify-content: center;
       background: linear-gradient(135deg, rgba(124, 58, 237, 0.28), rgba(16, 185, 129, 0.22));
-      border: 1px solid rgba(139, 92, 246, 0.42);
-      color: #c4b5fd;
+      border: 1px solid rgba(139, 92, 246, 0.45);
+      color: #ddd6fe;
     }
     .portal-app-toast.is-maintenance .pat-icon {
       background: rgba(245, 158, 11, 0.18);
-      border-color: rgba(245, 158, 11, 0.48);
+      border-color: rgba(245, 158, 11, 0.5);
       color: #fbbf24;
     }
-    .pat-icon svg { width: 20px; height: 20px; }
-    .pat-body { flex: 1; min-width: 0; }
+    .pat-icon svg { width: 26px; height: 26px; }
     .pat-badge {
       display: inline-flex;
       align-items: center;
       gap: 5px;
-      font-size: 10px;
+      font-size: 10.5px;
       font-weight: 800;
-      letter-spacing: 0.06em;
+      letter-spacing: 0.07em;
       text-transform: uppercase;
-      padding: 2px 8px;
+      padding: 3px 11px;
       border-radius: 999px;
-      background: rgba(139, 92, 246, 0.20);
+      background: rgba(139, 92, 246, 0.18);
       color: #ddd6fe;
       border: 1px solid rgba(139, 92, 246, 0.36);
-      margin-bottom: 5px;
+      margin-bottom: 10px;
     }
     .portal-app-toast.is-maintenance .pat-badge {
       background: rgba(245, 158, 11, 0.18);
@@ -2413,67 +2440,52 @@ $__pfMobLabel = 'Download Mobile App' . ($__pfMobApp['version'] !== '' ? (' (v' 
       border-color: rgba(245, 158, 11, 0.44);
     }
     .pat-title {
-      font-size: 14.5px;
+      font-size: 19px;
       font-weight: 800;
       color: #f8fafc;
+      letter-spacing: -0.02em;
       line-height: 1.3;
-      margin: 0 0 4px;
+      margin: 0 0 9px;
     }
     .pat-msg {
-      font-size: 12.6px;
+      font-size: 13.5px;
       color: #cbd5e1;
-      line-height: 1.48;
-      margin: 0;
+      line-height: 1.62;
+      margin: 0 auto;
+      max-width: 380px;
     }
-    .pat-close {
-      width: 30px;
-      height: 30px;
-      border-radius: 9px;
-      border: 1px solid rgba(255, 255, 255, 0.08);
-      background: rgba(255, 255, 255, 0.04);
-      color: #94a3b8;
-      font-size: 18px;
-      line-height: 1;
-      cursor: pointer;
-      flex-shrink: 0;
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      transition: background .15s, color .15s;
-    }
-    .pat-close:hover { background: rgba(255, 255, 255, 0.12); color: #fff; }
     .pat-actions {
       display: flex;
-      gap: 8px;
+      gap: 10px;
       flex-wrap: wrap;
-      margin-top: 12px;
+      margin-top: 20px;
     }
     .pat-btn {
-      flex: 1 1 140px;
+      flex: 1 1 170px;
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      gap: 7px;
-      min-height: 38px;
-      padding: 8px 12px;
-      border-radius: 10px;
-      font-size: 12.5px;
+      gap: 8px;
+      min-height: 44px;
+      padding: 10px 14px;
+      border-radius: 12px;
+      font-size: 13px;
       font-weight: 700;
       text-decoration: none;
       transition: transform .12s ease, filter .15s ease, background .15s ease;
     }
     .pat-btn:active { transform: scale(0.98); }
-    .pat-btn svg { width: 15px; height: 15px; flex-shrink: 0; }
+    .pat-btn svg { width: 16px; height: 16px; flex-shrink: 0; }
     .pat-btn-primary {
       background: linear-gradient(135deg, #7c3aed 0%, #6366f1 100%);
       color: #fff;
-      box-shadow: 0 6px 18px rgba(124, 58, 237, 0.34);
+      box-shadow: 0 8px 22px rgba(124, 58, 237, 0.36);
     }
     .pat-btn-primary:hover { filter: brightness(1.08); }
     .portal-app-toast.is-maintenance .pat-btn-primary {
       background: linear-gradient(135deg, #d97706 0%, #f59e0b 100%);
       color: #0b0d17;
-      box-shadow: 0 6px 18px rgba(245, 158, 11, 0.34);
+      box-shadow: 0 8px 22px rgba(245, 158, 11, 0.36);
     }
     .pat-btn-secondary {
       background: rgba(16, 185, 129, 0.14);
@@ -2481,20 +2493,31 @@ $__pfMobLabel = 'Download Mobile App' . ($__pfMobApp['version'] !== '' ? (' (v' 
       border: 1px solid rgba(16, 185, 129, 0.38);
     }
     .pat-btn-secondary:hover { background: rgba(16, 185, 129, 0.24); }
-    @media (max-width: 640px) {
+    .pat-dismiss-link {
+      margin-top: 12px;
+      background: transparent;
+      border: none;
+      color: #94a3b8;
+      font-size: 12.5px;
+      font-weight: 600;
+      cursor: pointer;
+      padding: 6px 12px;
+      border-radius: 8px;
+      transition: color .15s, background .15s;
+    }
+    .pat-dismiss-link:hover { color: #f8fafc; background: rgba(255, 255, 255, 0.05); }
+    @media (max-width: 520px) {
       .portal-app-toast {
-        left: 12px;
-        right: 12px;
-        bottom: 78px;
-        width: auto;
-        padding: 14px;
-        border-radius: 16px;
+        padding: 24px 18px 18px;
+        border-radius: 18px;
       }
+      .pat-title { font-size: 17px; }
+      .pat-msg { font-size: 13px; }
       .pat-actions { flex-direction: column; }
-      .pat-btn { width: 100%; min-height: 42px; }
+      .pat-btn { width: 100%; }
     }
     @media (prefers-reduced-motion: reduce) {
-      .portal-app-toast { animation: none; }
+      .portal-app-backdrop, .portal-app-toast { animation: none; }
     }
     /* Floating WhatsApp Support Button (Reseller / Platform) */
     .wa-float-btn {
@@ -4568,30 +4591,29 @@ $__pfMobLabel = 'Download Mobile App' . ($__pfMobApp['version'] !== '' ? (' (v' 
     <button type="button" class="corner-toast-close" id="cornerToastClose" aria-label="Close">&times;</button>
   </div>
 
-  <!-- User Portal App Recommendation / Extension Maintenance Popup Toast -->
-  <aside id="portalAppToast" class="portal-app-toast hidden" role="status" aria-live="polite" aria-label="App recommendation notice">
-    <div class="pat-top">
+  <!-- User Portal Centered App Recommendation / Extension Maintenance Popup -->
+  <div id="portalAppBackdrop" class="portal-app-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="patTitle">
+    <div id="portalAppToast" class="portal-app-toast">
+      <button type="button" class="pat-close" id="patCloseBtn" aria-label="Dismiss notice">&times;</button>
       <div id="patIcon" class="pat-icon" aria-hidden="true">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
       </div>
-      <div class="pat-body">
-        <div id="patBadge" class="pat-badge">Recommended</div>
-        <h4 id="patTitle" class="pat-title">Use Desktop &amp; Mobile App</h4>
-        <p id="patMsg" class="pat-msg">Use the PakFlow Desktop App and Mobile App for a faster, smoother, and better experience.</p>
+      <div id="patBadge" class="pat-badge">Friendly Recommendation</div>
+      <h4 id="patTitle" class="pat-title">Enjoy an Even Smoother Experience</h4>
+      <p id="patMsg" class="pat-msg">Dear User, for faster performance and a smoother experience, we kindly recommend using the PakFlow Desktop App or Mobile App. Thank you for being with us!</p>
+      <div id="patActions" class="pat-actions">
+        <a id="patDesktopBtn" class="pat-btn pat-btn-primary" href="/downloads/desktop" style="display:none;">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+          <span id="patDesktopTxt">Download Desktop App</span>
+        </a>
+        <a id="patMobileBtn" class="pat-btn pat-btn-secondary" href="/downloads/mobile-app" style="display:none;">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="2" width="14" height="20" rx="2"/><line x1="12" y1="18" x2="12.01" y2="18"/></svg>
+          <span id="patMobileTxt">Download Mobile App</span>
+        </a>
       </div>
-      <button type="button" class="pat-close" id="patCloseBtn" aria-label="Dismiss notice">&times;</button>
+      <button type="button" class="pat-dismiss-link" id="patDismissLink">Continue to Dashboard</button>
     </div>
-    <div id="patActions" class="pat-actions">
-      <a id="patDesktopBtn" class="pat-btn pat-btn-primary" href="/downloads/desktop" style="display:none;">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-        <span id="patDesktopTxt">Download Desktop App</span>
-      </a>
-      <a id="patMobileBtn" class="pat-btn pat-btn-secondary" href="/downloads/mobile-app" style="display:none;">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="2" width="14" height="20" rx="2"/><line x1="12" y1="18" x2="12.01" y2="18"/></svg>
-        <span id="patMobileTxt">Download Mobile App</span>
-      </a>
-    </div>
-  </aside>
+  </div>
 
   <!-- Floating WhatsApp Support Button (User Dashboard / Reseller-aware) -->
   <a id="waFloatBtn" class="wa-float-btn hidden" href="#" target="_blank" rel="noopener noreferrer" aria-label="WhatsApp Support">
@@ -4758,9 +4780,13 @@ $__pfMobLabel = 'Download Mobile App' . ($__pfMobApp['version'] !== '' ? (' (v' 
 
           const allExtDisabled = Boolean(data && data.accessPolicy && data.accessPolicy.disableAllExtensions);
           const rawCutoffMsg = String((data && data.accessPolicy && data.accessPolicy.disableAllExtensionsMessage) || '').trim();
-          const legacyCutoffDefault = 'Chrome Extension access is currently disabled by Admin. Please use the PakFlow Desktop App or Mobile App from your User Panel.';
-          const effectiveMaintMsg = (!rawCutoffMsg || rawCutoffMsg === legacyCutoffDefault)
-            ? 'Extension is currently under maintenance. We request all users to download the Desktop App for a better user experience.'
+          const legacyCutoffDefaults = [
+            'Chrome Extension access is currently disabled by Admin. Please use the PakFlow Desktop App or Mobile App from your User Panel.',
+            'Extension is currently under maintenance. We request all users to download the Desktop App for a better user experience.',
+          ];
+          const politeMaintDefault = 'Dear User, our Chrome Extension is currently under maintenance to serve you better. We kindly request you to download and use the PakFlow Desktop App or Mobile App for a smoother, uninterrupted experience. Thank you for your patience!';
+          const effectiveMaintMsg = (!rawCutoffMsg || legacyCutoffDefaults.includes(rawCutoffMsg))
+            ? politeMaintDefault
             : rawCutoffMsg;
           updatePortalAppToastState({
             isMaintenance: allExtDisabled,
@@ -4873,12 +4899,14 @@ $__pfMobLabel = 'Download Mobile App' . ($__pfMobApp['version'] !== '' ? (' (v' 
         } catch (_) {}
       }
 
+      const portalAppBackdrop = document.getElementById('portalAppBackdrop');
       const portalAppToast = document.getElementById('portalAppToast');
       const patBadge = document.getElementById('patBadge');
       const patTitle = document.getElementById('patTitle');
       const patMsg = document.getElementById('patMsg');
       const patIcon = document.getElementById('patIcon');
       const patCloseBtn = document.getElementById('patCloseBtn');
+      const patDismissLink = document.getElementById('patDismissLink');
       const patDesktopBtn = document.getElementById('patDesktopBtn');
       const patDesktopTxt = document.getElementById('patDesktopTxt');
       const patMobileBtn = document.getElementById('patMobileBtn');
@@ -4889,7 +4917,7 @@ $__pfMobLabel = 'Download Mobile App' . ($__pfMobApp['version'] !== '' ? (' (v' 
         onDash: false,
         isMaintenance: false,
         dismissedMode: '',
-        maintenanceMsg: 'Extension is currently under maintenance. We request all users to download the Desktop App for a better user experience.',
+        maintenanceMsg: 'Dear User, our Chrome Extension is currently under maintenance to serve you better. We kindly request you to download and use the PakFlow Desktop App or Mobile App for a smoother, uninterrupted experience. Thank you for your patience!',
         showDesk: false,
         deskUrl: '/downloads/desktop',
         deskFileName: 'PakFlow-Setup.exe',
@@ -4920,40 +4948,42 @@ $__pfMobLabel = 'Download Mobile App' . ($__pfMobApp['version'] !== '' ? (' (v' 
       }
 
       function renderPortalAppToast() {
-        if (!portalAppToast) return;
+        if (!portalAppBackdrop || !portalAppToast) return;
         if (!portalAppToastState.onDash || !portalAppToastState.loaded) {
-          portalAppToast.classList.add('hidden');
+          portalAppBackdrop.classList.add('hidden');
           return;
         }
         const modeKey = portalAppToastState.isMaintenance ? 'maintenance' : 'normal';
         if (portalAppToastState.dismissedMode === modeKey) {
-          portalAppToast.classList.add('hidden');
+          portalAppBackdrop.classList.add('hidden');
           return;
         }
         portalAppToast.classList.toggle('is-maintenance', portalAppToastState.isMaintenance);
         if (portalAppToastState.isMaintenance) {
-          if (patBadge) patBadge.textContent = 'Extension Maintenance';
+          if (patBadge) patBadge.textContent = 'Scheduled Maintenance';
           if (patTitle) patTitle.textContent = 'Extension Under Maintenance';
           if (patMsg) patMsg.textContent = portalAppToastState.maintenanceMsg;
+          if (patDismissLink) patDismissLink.textContent = 'Got It, Continue to Dashboard';
           if (patIcon) {
             patIcon.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>';
           }
         } else {
-          if (patBadge) patBadge.textContent = 'Better Experience';
-          if (patTitle) patTitle.textContent = 'Use Desktop & Mobile App';
-          if (patMsg) patMsg.textContent = 'Use the PakFlow Desktop App and Mobile App for a faster, smoother, and better experience.';
+          if (patBadge) patBadge.textContent = 'Friendly Recommendation';
+          if (patTitle) patTitle.textContent = 'Enjoy an Even Smoother Experience';
+          if (patMsg) patMsg.textContent = 'Dear User, for faster performance and a smoother experience, we kindly recommend using the PakFlow Desktop App or Mobile App. Thank you for being with us!';
+          if (patDismissLink) patDismissLink.textContent = 'Continue to Dashboard';
           if (patIcon) {
             patIcon.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>';
           }
         }
         applyPortalAppToastLink(patDesktopBtn, portalAppToastState.showDesk, portalAppToastState.deskUrl, portalAppToastState.deskFileName);
         applyPortalAppToastLink(patMobileBtn, portalAppToastState.showMob, portalAppToastState.mobUrl, portalAppToastState.mobFileName);
-        if (patDesktopTxt) patDesktopTxt.textContent = portalAppToastState.isMaintenance ? ('Download ' + portalAppToastState.deskLabel) : portalAppToastState.deskLabel;
-        if (patMobileTxt) patMobileTxt.textContent = portalAppToastState.mobLabel;
+        if (patDesktopTxt) patDesktopTxt.textContent = 'Download ' + portalAppToastState.deskLabel;
+        if (patMobileTxt) patMobileTxt.textContent = 'Download ' + portalAppToastState.mobLabel;
         if (patActions) {
           patActions.style.display = (portalAppToastState.showDesk || portalAppToastState.showMob) ? 'flex' : 'none';
         }
-        portalAppToast.classList.remove('hidden');
+        portalAppBackdrop.classList.remove('hidden');
       }
 
       function updatePortalAppToastState(patch) {
@@ -4966,12 +4996,22 @@ $__pfMobLabel = 'Download Mobile App' . ($__pfMobApp['version'] !== '' ? (' (v' 
         renderPortalAppToast();
       }
 
-      if (patCloseBtn) {
-        patCloseBtn.addEventListener('click', () => {
-          portalAppToastState.dismissedMode = portalAppToastState.isMaintenance ? 'maintenance' : 'normal';
-          if (portalAppToast) portalAppToast.classList.add('hidden');
+      function dismissPortalAppToast() {
+        portalAppToastState.dismissedMode = portalAppToastState.isMaintenance ? 'maintenance' : 'normal';
+        if (portalAppBackdrop) portalAppBackdrop.classList.add('hidden');
+      }
+      if (patCloseBtn) patCloseBtn.addEventListener('click', dismissPortalAppToast);
+      if (patDismissLink) patDismissLink.addEventListener('click', dismissPortalAppToast);
+      if (portalAppBackdrop) {
+        portalAppBackdrop.addEventListener('click', (e) => {
+          if (e.target === portalAppBackdrop) dismissPortalAppToast();
         });
       }
+      document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape' && portalAppBackdrop && !portalAppBackdrop.classList.contains('hidden')) {
+          dismissPortalAppToast();
+        }
+      });
 
       function updateWhatsappButton(user, visible) {
         setPortalAppToastVisible(Boolean(visible));

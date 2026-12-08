@@ -1196,6 +1196,13 @@
                       <span id="rrUsdPreview" style="font-size:12px;color:var(--text-muted);font-family:var(--font-mono);">1$ = 300 PKR · Abroad resellers see USD prices automatically</span>
                     </div>
                   </div>
+                  <div class="toggle-row" style="grid-column:1 / -1;margin-bottom:4px;">
+                    <div>
+                      <strong>Show Live Online / Offline Status in Reseller Portal</strong>
+                      <span>Allows resellers to see how many of their users are online/offline right now (with an on/off toggle in their Settings too).</span>
+                    </div>
+                    <input id="rrShowOnlineToggle" type="checkbox" class="switch" checked />
+                  </div>
                 </div>
                 <button id="saveResellerRatesBtn" type="button" class="btn btn-primary" style="margin-bottom:18px;">Save Rates, Credits, Days &amp; USD Rate</button>
 
@@ -5136,6 +5143,9 @@
           $('rrUsdPreview').textContent = '1$ = ' + ur + ' PKR · Pro: $' + ((Number(rates.pro || 500)) / ur).toFixed(2) + ' · Max: $' + ((Number(rates.max || 800)) / ur).toFixed(2);
         }
       }
+      if ($('rrShowOnlineToggle')) {
+        $('rrShowOnlineToggle').checked = cfg.showOnlineStatus !== false;
+      }
 
       const pc = cfg.planCredits || {};
       if ($('rcPro')) $('rcPro').value = pc.pro ?? 25000;
@@ -5202,6 +5212,7 @@
             ultra: maxRateVal,
             basic: 0,
             usdRate: usdRateVal,
+            showOnlineStatus: $('rrShowOnlineToggle') ? Boolean($('rrShowOnlineToggle').checked) : true,
             proCredits: parseInt($('rcPro')?.value || '25000', 10) || 25000,
             maxCredits: parseInt($('rcMax')?.value || '45000', 10) || 45000,
             proDays: proDaysVal,
