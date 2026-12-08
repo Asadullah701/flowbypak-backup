@@ -910,10 +910,10 @@ public const ADMIN_PASSWORD = 'admin@123';
                 $prevClientType = is_array($existing) ? (string)($existing['client_type'] ?? '') : '';
                 $prevDeskVer = is_array($existing) ? (string)($existing['desktop_version'] ?? '') : '';
 
-                $finalExtVer = $extVer !== '' ? $extVer : ($clientType === 'web' && self::isAllExtensionsDisabled() ? '' : $prevExtVer);
+                $finalExtVer = $extVer !== '' ? $extVer : ($clientType === 'web' && self::isAllExtensionsDisabledForCurrentClient() ? '' : $prevExtVer);
                 $finalClientType = ($clientType === 'desktop' || $clientType === 'android' || $clientType === 'extension')
                     ? $clientType
-                    : (($clientType === 'web' && self::isAllExtensionsDisabled()) ? 'web' : ($prevClientType !== '' ? $prevClientType : $clientType));
+                    : (($clientType === 'web' && self::isAllExtensionsDisabledForCurrentClient()) ? 'web' : ($prevClientType !== '' ? $prevClientType : $clientType));
                 $finalDeskVer = $desktopVer !== '' ? $desktopVer : (($finalClientType === 'desktop' || $finalClientType === 'android') ? $prevDeskVer : '');
                 $finalDevId = $deviceId !== '' ? $deviceId : (is_array($existing) ? (string)($existing['device_id'] ?? '') : '');
                 $finalExtOriginId = $extOriginId !== '' ? $extOriginId : (is_array($existing) ? (string)($existing['ext_origin_id'] ?? '') : '');
@@ -1277,10 +1277,40 @@ public const ADMIN_PASSWORD = 'admin@123';
         return ['min' => $minVer, 'max' => $maxVer];
     }
 
+    public static function isRequestFromMacOS(): bool
+    {
+        $ua = Http::header('user-agent');
+        $plat = strtolower(trim(Http::header('sec-ch-ua-platform')));
+        if (
+            stripos($ua, 'Windows') !== false
+            || stripos($ua, 'Android') !== false
+            || stripos($ua, 'iPhone') !== false
+            || stripos($ua, 'iPad') !== false
+            || stripos($ua, 'iPod') !== false
+        ) {
+            return false;
+        }
+        return stripos($ua, 'Macintosh') !== false
+            || stripos($ua, 'Mac OS X') !== false
+            || str_contains($plat, 'macos');
+    }
+
     public static function isAllExtensionsDisabled(?array $settings = null): bool
     {
         $st = is_array($settings) ? $settings : Db::readSettings();
         return !empty($st['accessPolicy']['disableAllExtensions']);
+    }
+
+    public static function isAllExtensionsDisabledForCurrentClient(?array $settings = null): bool
+    {
+        $st = is_array($settings) ? $settings : Db::readSettings();
+        if (empty($st['accessPolicy']['disableAllExtensions'])) {
+            return false;
+        }
+        if (!empty($st['accessPolicy']['allowMacExtensions']) && self::isRequestFromMacOS()) {
+            return false;
+        }
+        return true;
     }
 
     public static function getAllExtensionsDisabledMessage(?array $settings = null): string
@@ -1324,7 +1354,7 @@ public const ADMIN_PASSWORD = 'admin@123';
         if (stripos($ua, 'PakFlowDesktop/') !== false || stripos($ua, 'Pakflow-Android/') !== false) {
             return true;
         }
-        if (self::isAllExtensionsDisabled($settings)) {
+        if (self::isAllExtensionsDisabledForCurrentClient($settings)) {
             return false;
         }
         $c = self::normalizeExtVersionString($clientVer ?? self::getPakFlowExtVersionString(), '0.0');

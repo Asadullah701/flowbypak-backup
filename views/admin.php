@@ -1494,6 +1494,13 @@
                       <span style="display:block;font-size:11px;color:var(--text-muted);margin-top:2px;">ON karne par <strong>har version</strong> ki Chrome Extension (1.x, 2.0, 2.1, Web Store, Unpacked) 100% cut off ho jayegi aur User Panel se Extension download hide ho jayega. <strong>Desktop App &amp; Mobile App 100% chalti rahengi.</strong></span>
                     </span>
                   </label>
+                  <label style="display:flex;align-items:flex-start;gap:10px;cursor:pointer;margin-top:8px;padding-left:26px;">
+                    <input id="secAllowMacExtToggle" type="checkbox" style="margin-top:2px;width:15px;height:15px;accent-color:#10b981;" />
+                    <span>
+                      <strong style="display:block;font-size:12px;color:#6ee7b7;">Allow Chrome Extension on macOS (Mac Only)</strong>
+                      <span style="display:block;font-size:11px;color:var(--text-muted);margin-top:2px;">Windows users stay cut off &amp; see Maintenance popup, while Mac users keep using existing Chrome Extension with zero warnings.</span>
+                    </span>
+                  </label>
                 </div>
               </div>
             </div>
@@ -2011,6 +2018,13 @@
                 <span>1-click ON = Full Extension Cutoff across entire platform · OFF = Extensions normal resume.</span>
               </div>
               <input id="extCutoffAllToggle" type="checkbox" class="switch" />
+            </div>
+            <div class="toggle-row" style="margin-bottom:10px;border-color:rgba(16,185,129,0.32);background:rgba(16,185,129,0.06);">
+              <div>
+                <strong style="color:#6ee7b7;">Allow Chrome Extension on macOS (Mac Only)</strong>
+                <span>When Cutoff is ON: Windows extensions stay 100% blocked + see Maintenance popup, while Mac users keep using their existing Chrome Extension with zero warnings.</span>
+              </div>
+              <input id="extAllowMacToggle" type="checkbox" class="switch" />
             </div>
             <div class="field" style="margin-bottom:10px;">
               <label for="extCutoffMsgInput">Cutoff Message Shown to Extension Users</label>
@@ -4276,14 +4290,19 @@
         $('polProfileAvatarMode').value = ap.profileAvatarMode === 'google' ? 'google' : 'pakflow';
       }
       const extCutoffOn = Boolean(ap.disableAllExtensions);
+      const allowMacOn = Boolean(ap.allowMacExtensions);
       if ($('extCutoffAllToggle')) $('extCutoffAllToggle').checked = extCutoffOn;
       if ($('secDisableAllExtToggle')) $('secDisableAllExtToggle').checked = extCutoffOn;
+      if ($('extAllowMacToggle')) $('extAllowMacToggle').checked = allowMacOn;
+      if ($('secAllowMacExtToggle')) $('secAllowMacExtToggle').checked = allowMacOn;
       if ($('extCutoffMsgInput') && document.activeElement !== $('extCutoffMsgInput')) {
         $('extCutoffMsgInput').value = String(ap.disableAllExtensionsMessage || 'Extension is currently under maintenance. We request all users to download the Desktop App for a better user experience.');
       }
       if ($('extCutoffLiveBadge')) {
-        $('extCutoffLiveBadge').textContent = extCutoffOn ? 'ALL EXTENSIONS CUT OFF' : 'Extensions: ACTIVE';
-        $('extCutoffLiveBadge').className = 'badge ' + (extCutoffOn ? 'badge-rose' : 'badge-emerald');
+        $('extCutoffLiveBadge').textContent = extCutoffOn
+          ? (allowMacOn ? 'WINDOWS CUT OFF (Mac Allowed)' : 'ALL EXTENSIONS CUT OFF')
+          : 'Extensions: ACTIVE';
+        $('extCutoffLiveBadge').className = 'badge ' + (extCutoffOn ? (allowMacOn ? 'badge-amber' : 'badge-rose') : 'badge-emerald');
       }
 
       const tpl = cfg.messageTemplate || DEFAULT_TEMPLATE;
@@ -4298,19 +4317,30 @@
     }
 
     // Master Full Chrome Extension Cutoff Kill Switch
-    async function saveExtensionCutoffPolicy(isEnabled) {
+    async function saveExtensionCutoffPolicy(isEnabled, allowMacOverride) {
+      const allowMac = (typeof allowMacOverride === 'boolean')
+        ? allowMacOverride
+        : Boolean($('extAllowMacToggle')?.checked);
       const msg = ($('extCutoffMsgInput') ? $('extCutoffMsgInput').value.trim() : '') ||
         'Extension is currently under maintenance. We request all users to download the Desktop App for a better user experience.';
       const res = await api('/api/admin/controls/access-policy', {
         method: 'PUT',
         body: JSON.stringify({
           disableAllExtensions: Boolean(isEnabled),
+          allowMacExtensions: allowMac,
           disableAllExtensionsMessage: msg,
         }),
       });
       if ($('secDisableAllExtToggle')) $('secDisableAllExtToggle').checked = Boolean(isEnabled);
       if ($('extCutoffAllToggle')) $('extCutoffAllToggle').checked = Boolean(isEnabled);
-      showToast(isEnabled ? 'ALL Chrome Extensions CUT OFF immediately! (Desktop & Mobile stay online)' : 'Chrome Extensions re-enabled!', false);
+      if ($('secAllowMacExtToggle')) $('secAllowMacExtToggle').checked = allowMac;
+      if ($('extAllowMacToggle')) $('extAllowMacToggle').checked = allowMac;
+      showToast(
+        isEnabled
+          ? (allowMac ? 'Windows Chrome Extensions CUT OFF! (macOS Extension + Desktop & Mobile stay online)' : 'ALL Chrome Extensions CUT OFF immediately! (Desktop & Mobile stay online)')
+          : 'Chrome Extensions re-enabled!',
+        false
+      );
       await loadControlsOnly();
       return res;
     }
@@ -4322,6 +4352,17 @@
         } catch (err) {
           $('extCutoffAllToggle').checked = !checked;
           showToast(err.message || 'Failed to update extension cutoff', true);
+        }
+      });
+    }
+    if ($('extAllowMacToggle')) {
+      $('extAllowMacToggle').addEventListener('change', async () => {
+        const allowMac = Boolean($('extAllowMacToggle').checked);
+        try {
+          await saveExtensionCutoffPolicy(Boolean($('extCutoffAllToggle')?.checked), allowMac);
+        } catch (err) {
+          $('extAllowMacToggle').checked = !allowMac;
+          showToast(err.message || 'Failed to update macOS extension setting', true);
         }
       });
     }
@@ -6233,6 +6274,7 @@
       }
       if ($('secEnforceNewProtoToggle')) $('secEnforceNewProtoToggle').checked = Boolean(policy.enforceNewExtProto ?? false);
       if ($('secDisableAllExtToggle')) $('secDisableAllExtToggle').checked = Boolean(policy.disableAllExtensions ?? false);
+      if ($('secAllowMacExtToggle')) $('secAllowMacExtToggle').checked = Boolean(policy.allowMacExtensions ?? false);
       const detBox = $('secDetectedExtIdsBox');
       if (detBox) {
         const detIds = Array.isArray(data.detectedExtensionIds) ? data.detectedExtensionIds : [];
@@ -7150,6 +7192,7 @@
             softUpdateBannerUrl: ($('secSoftBannerUrlInput')?.value || '/downloads/latest').trim(),
             enforceNewExtProto: Boolean($('secEnforceNewProtoToggle')?.checked),
             disableAllExtensions: Boolean($('secDisableAllExtToggle')?.checked),
+            allowMacExtensions: Boolean($('secAllowMacExtToggle')?.checked),
           };
           const res = await api('/api/admin/controls/access-policy', { method: 'PUT', body: JSON.stringify(payload) });
           showToast(res.message || 'Security policy saved!');

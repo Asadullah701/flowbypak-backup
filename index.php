@@ -517,6 +517,7 @@ if ($method === 'GET' && in_array($reqPath, ['/api/slots/version', '/api/cookies
                 'portalGraceSeconds' => max(3, min(120, (int)($ap['portalGraceSeconds'] ?? 15))),
                 'profileAvatarMode' => (strtolower(trim((string)($ap['profileAvatarMode'] ?? 'pakflow'))) === 'google') ? 'google' : 'pakflow',
                 'disableAllExtensions' => !empty($ap['disableAllExtensions']),
+                'allowMacExtensions' => !empty($ap['allowMacExtensions']),
                 'disableAllExtensionsMessage' => trim((string)($ap['disableAllExtensionsMessage'] ?? '')) ?: 'Extension is currently under maintenance. We request all users to download the Desktop App for a better user experience.',
                 'softUpdateBannerEnabled' => !empty($ap['softUpdateBannerEnabled']),
                 'softUpdateBannerVersion' => $bannerVer,
@@ -604,16 +605,30 @@ if ($method === 'GET' && in_array($reqPath, ['/api/slots/version', '/api/cookies
     $downloadVerOut = $cachedSnap['latestExtVersion'] ?? $enforcedMinExt;
     $reqProto = trim(Http::header('x-pakflow-proto'));
     $reqUa = Http::header('user-agent');
+    $reqPlatformHdr = strtolower(trim(Http::header('sec-ch-ua-platform')));
     $isNativeApp = (stripos($reqUa, 'PakFlowDesktop/') !== false) || (stripos($reqUa, 'Pakflow-Android/') !== false);
+    $isMacClient = (stripos($reqUa, 'Macintosh') !== false || stripos($reqUa, 'Mac OS X') !== false || str_contains($reqPlatformHdr, 'macos'))
+        && stripos($reqUa, 'Windows') === false
+        && stripos($reqUa, 'Android') === false
+        && stripos($reqUa, 'iPhone') === false
+        && stripos($reqUa, 'iPad') === false
+        && stripos($reqUa, 'iPod') === false;
     $isNewProtoOrDesktop = ($reqProto === '3') || $isNativeApp;
+    $policyMetaOut = is_array($policyMeta) ? $policyMeta : null;
+    $macAllowedUnderCutoff = is_array($policyMetaOut) && !empty($policyMetaOut['allowMacExtensions']) && $isMacClient;
     // Master Full Extension Cutoff: force minExtVersion=99.0 on /api/slots/version for ALL non-native clients
-    // so even legacy v1.x / v2.0 extensions (which don't understand disableAllExtensions) immediately wipe cookies & lock Flow!
-    if (is_array($policyMeta) && !empty($policyMeta['disableAllExtensions']) && !$isNativeApp) {
-        $enforcedMinExt = '99.0';
+    // (EXCEPT macOS Chrome when Admin enabled allowMacExtensions!) so legacy v1.x / v2.0 Windows extensions immediately wipe cookies & lock Flow!
+    if (is_array($policyMetaOut) && !empty($policyMetaOut['disableAllExtensions']) && !$isNativeApp) {
+        if ($macAllowedUnderCutoff) {
+            // Let Mac Chrome extensions (both legacy and new) continue working seamlessly with zero cutoff warning
+            $policyMetaOut['disableAllExtensions'] = false;
+        } else {
+            $enforcedMinExt = '99.0';
+        }
     } elseif (!empty($cachedSnap['enforceNewExtProto']) && !$isNewProtoOrDesktop) {
         // When "Kill Old Extensions" is ON, immediately push the new release version floor to legacy extensions
         // (which lack X-PakFlow-Proto: 3) so they wipe cached cookies & show the Update Required overlay within 1 tick!
-        $bannerTargetVer = is_array($policyMeta) ? ltrim(trim((string)($policyMeta['softUpdateBannerVersion'] ?? '')), 'vV') : '';
+        $bannerTargetVer = is_array($policyMetaOut) ? ltrim(trim((string)($policyMetaOut['softUpdateBannerVersion'] ?? '')), 'vV') : '';
         $killVer = $downloadVerOut ?: ($bannerTargetVer ?: '2.0');
         if ($bannerTargetVer !== '' && version_compare($bannerTargetVer, $killVer, '>')) {
             $killVer = $bannerTargetVer;
@@ -630,7 +645,7 @@ if ($method === 'GET' && in_array($reqPath, ['/api/slots/version', '/api/cookies
         'latestExtVersion' => $enforcedMinExt,
         'minExtVersion' => $enforcedMinExt,
         'downloadExtVersion' => $downloadVerOut,
-        'accessPolicy' => $policyMeta,
+        'accessPolicy' => $policyMetaOut,
         'serverShuffle' => $shuffleMeta,
     ]);
 }

@@ -1832,7 +1832,7 @@ final class AdminRoutes
         unset($deskResolved['proxies']);
         $flowExt = $settings['extensions']['flow'] ?? ($defaults['extensions']['flow'] ?? []);
         $extRange = Helpers::getAllowedExtVersionRange($settings);
-        $sigHash = substr(md5(json_encode([$rev, $mobResolved, $deskResolved, $flowExt, $extRange['min'], $extRange['max'], !empty($settings['accessPolicy']['disableAllExtensions'])])), 0, 12);
+        $sigHash = substr(md5(json_encode([$rev, $mobResolved, $deskResolved, $flowExt, $extRange['min'], $extRange['max'], !empty($settings['accessPolicy']['disableAllExtensions']), !empty($settings['accessPolicy']['allowMacExtensions'])])), 0, 12);
         $etag = "W/\"pubset-{$rev}-{$sigHash}\"";
         header('Cache-Control: no-cache');
         header("ETag: $etag");
@@ -1969,6 +1969,7 @@ final class AdminRoutes
                 : trim((string)($cur['softUpdateBannerUrl'] ?? '/downloads/latest')),
             'enforceNewExtProto' => array_key_exists('enforceNewExtProto', $body) ? (bool)$body['enforceNewExtProto'] : (bool)($cur['enforceNewExtProto'] ?? false),
             'disableAllExtensions' => array_key_exists('disableAllExtensions', $body) ? (bool)$body['disableAllExtensions'] : (bool)($cur['disableAllExtensions'] ?? false),
+            'allowMacExtensions' => array_key_exists('allowMacExtensions', $body) ? (bool)$body['allowMacExtensions'] : (bool)($cur['allowMacExtensions'] ?? false),
             'disableAllExtensionsMessage' => array_key_exists('disableAllExtensionsMessage', $body)
                 ? trim(substr((string)$body['disableAllExtensionsMessage'], 0, 260))
                 : trim((string)($cur['disableAllExtensionsMessage'] ?? 'Extension is currently under maintenance. We request all users to download the Desktop App for a better user experience.')),

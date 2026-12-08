@@ -4778,7 +4778,20 @@ $__pfMobLabel = 'Download Mobile App' . ($__pfMobApp['version'] !== '' ? (' (v' 
           if (heroMobTxt) heroMobTxt.textContent = mobLabel;
           if (ddMobTxt) ddMobTxt.textContent = mobLabel;
 
-          const allExtDisabled = Boolean(data && data.accessPolicy && data.accessPolicy.disableAllExtensions);
+          const isMacOSBrowser = (() => {
+            try {
+              const ua = navigator.userAgent || '';
+              const plat = (navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || '';
+              if (/iPhone|iPad|iPod|Android|Windows/i.test(ua)) return false;
+              return /Mac/i.test(plat) || /Macintosh|Mac OS X/i.test(ua);
+            } catch (_) {
+              return false;
+            }
+          })();
+          const rawAllExtDisabled = Boolean(data && data.accessPolicy && data.accessPolicy.disableAllExtensions);
+          const allowMacExt = Boolean(data && data.accessPolicy && data.accessPolicy.allowMacExtensions);
+          const macExempt = isMacOSBrowser && allowMacExt;
+          const allExtDisabled = rawAllExtDisabled && !macExempt;
           const rawCutoffMsg = String((data && data.accessPolicy && data.accessPolicy.disableAllExtensionsMessage) || '').trim();
           const legacyCutoffDefaults = [
             'Chrome Extension access is currently disabled by Admin. Please use the PakFlow Desktop App or Mobile App from your User Panel.',
@@ -4788,8 +4801,11 @@ $__pfMobLabel = 'Download Mobile App' . ($__pfMobApp['version'] !== '' ? (' (v' 
           const effectiveMaintMsg = (!rawCutoffMsg || legacyCutoffDefaults.includes(rawCutoffMsg))
             ? politeMaintDefault
             : rawCutoffMsg;
+          // On macOS: never show Windows Desktop App nag popup when Extension is allowed/working cleanly on Mac
+          const suppressPopupOnMac = isMacOSBrowser && !allExtDisabled;
           updatePortalAppToastState({
             isMaintenance: allExtDisabled,
+            suppressed: suppressPopupOnMac,
             maintenanceMsg: effectiveMaintMsg,
             showDesk,
             deskUrl,
@@ -4915,6 +4931,7 @@ $__pfMobLabel = 'Download Mobile App' . ($__pfMobApp['version'] !== '' ? (' (v' 
       let portalAppToastState = {
         loaded: false,
         onDash: false,
+        suppressed: false,
         isMaintenance: false,
         dismissedMode: '',
         maintenanceMsg: 'Dear User, our Chrome Extension is currently under maintenance to serve you better. We kindly request you to download and use the PakFlow Desktop App or Mobile App for a smoother, uninterrupted experience. Thank you for your patience!',
@@ -4949,7 +4966,7 @@ $__pfMobLabel = 'Download Mobile App' . ($__pfMobApp['version'] !== '' ? (' (v' 
 
       function renderPortalAppToast() {
         if (!portalAppBackdrop || !portalAppToast) return;
-        if (!portalAppToastState.onDash || !portalAppToastState.loaded) {
+        if (!portalAppToastState.onDash || !portalAppToastState.loaded || portalAppToastState.suppressed) {
           portalAppBackdrop.classList.add('hidden');
           return;
         }

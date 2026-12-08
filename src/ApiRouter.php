@@ -29,7 +29,7 @@ final class ApiRouter
         if (!$isAdminPath && !$isLogoutPath && !$isSlotsVersionPath && !$isPublicSettingsPath && Helpers::isChromeExtensionRequest($apiPath)) {
             $stCut = null;
             try { $stCut = Db::readSettings(); } catch (\Throwable $_e) {}
-            if (Helpers::isAllExtensionsDisabled(is_array($stCut) ? $stCut : null)) {
+            if (Helpers::isAllExtensionsDisabledForCurrentClient(is_array($stCut) ? $stCut : null)) {
                 $cutMsg = Helpers::getAllExtensionsDisabledMessage(is_array($stCut) ? $stCut : null);
                 Http::json([
                     'success' => false,
