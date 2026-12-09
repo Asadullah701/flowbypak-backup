@@ -240,8 +240,27 @@ if (($method === 'GET' || $method === 'HEAD') && str_starts_with($reqPath, '/dow
         $isFeedMeta = ($extLow === 'yml' || $extLow === 'yaml');
         $targetDesk = null;
 
-        // 1) Check exact versioned file in local VPS cache first (for latest.yml, refresh every 5 min if upstream is configured)
-        if ($expectedFile !== '') {
+        // 1) FAST ZERO-PHP-WORKER SERVE: If the .exe/.dmg/.zip sits in dist/downloads/ or public/downloads/,
+        //    redirect to that first-party static path on flowbypak.com so Nginx serves all 86MB in C with 0 PHP workers
+        //    and ZERO GitHub repo exposure!
+        if (!$isFeedMeta && $expectedFile !== '') {
+            $distStatic = $distDir . DIRECTORY_SEPARATOR . 'downloads' . DIRECTORY_SEPARATOR . $expectedFile;
+            if (is_file($distStatic) && is_readable($distStatic) && (@filesize($distStatic) ?: 0) > 1024) {
+                header('Cache-Control: no-cache, must-revalidate');
+                header('Location: /dist/downloads/' . rawurlencode($expectedFile), true, 302);
+                exit;
+            }
+            $pubStatic = $publicDir . DIRECTORY_SEPARATOR . 'downloads' . DIRECTORY_SEPARATOR . $expectedFile;
+            if (is_file($pubStatic) && is_readable($pubStatic) && (@filesize($pubStatic) ?: 0) > 1024) {
+                header('Cache-Control: no-cache, must-revalidate');
+                header('Location: /public/downloads/' . rawurlencode($expectedFile), true, 302);
+                exit;
+            }
+        }
+
+        // 2) For tiny files (latest.yml / .blockmap <= 2MB), serve from local cache or proxy safely (never holds PHP workers!)
+        $isSmallMetaFile = ($isFeedMeta || $extLow === 'blockmap');
+        if ($expectedFile !== '' && $isSmallMetaFile) {
             $cand = $safeResolve($deskDir, $expectedFile);
             if ($cand !== null && is_file($cand) && is_readable($cand) && (@filesize($cand) ?: 0) > 0) {
                 $cacheStale = ($isFeedMeta && $upstreamUrl !== '' && (time() - (@filemtime($cand) ?: 0)) > 300);
@@ -250,165 +269,51 @@ if (($method === 'GET' || $method === 'HEAD') && str_starts_with($reqPath, '/dow
                 }
             }
         }
-        // 2) If no upstream URL configured, fall back to latest manually uploaded installer in data/desktop_app/
-        if ($targetDesk === null && $safeSubBase === '' && $upstreamUrl === '' && is_dir($deskDir)) {
-            $installers = array_merge(
-                glob($deskDir . DIRECTORY_SEPARATOR . '*.exe') ?: [],
-                glob($deskDir . DIRECTORY_SEPARATOR . '*.dmg') ?: [],
-                glob($deskDir . DIRECTORY_SEPARATOR . '*.zip') ?: []
-            );
-            if (!empty($installers)) {
-                usort($installers, static fn($a, $b) => ((@filemtime($b) ?: 0) <=> (@filemtime($a) ?: 0)));
-                $targetDesk = $installers[0];
-            }
-        }
-
         if ($targetDesk !== null && is_file($targetDesk) && is_readable($targetDesk)) {
             $bName = basename($targetDesk);
             $bExt = strtolower(pathinfo($bName, PATHINFO_EXTENSION));
             $mime = ($bExt === 'yml' || $bExt === 'yaml') ? 'text/yaml; charset=utf-8' : 'application/octet-stream';
-            $dispName = ($bExt === 'yml' || $bExt === 'yaml' || $bExt === 'blockmap') ? null : $bName;
-            Http::sendFile($targetDesk, $mime, $dispName, 'no-cache, must-revalidate');
+            Http::sendFile($targetDesk, $mime, null, 'no-cache, must-revalidate');
         }
 
-        // 3) Transparent Server-Side Stream + Cache Proxy (NO 302 redirect -> GitHub repo URL stays 100% hidden!)
-        if ($upstreamUrl !== '' && function_exists('curl_init')) {
+        // 3) Small metadata proxy (latest.yml / .blockmap only — NEVER proxy 86MB .exe through PHP-FPM workers!)
+        if ($isSmallMetaFile && $upstreamUrl !== '' && function_exists('curl_init')) {
             if (!is_dir($deskDir)) {
                 @mkdir($deskDir, 0755, true);
             }
-            $isHeadReq = ($method === 'HEAD');
-            $mime = $isFeedMeta ? 'text/yaml; charset=utf-8' : 'application/octet-stream';
-            $dispName = ($isFeedMeta || $extLow === 'blockmap') ? null : ($expectedFile ?: ('PakFlow-Setup-' . $dVer . '.exe'));
-
-            if ($isHeadReq) {
-                $chH = curl_init($upstreamUrl);
-                curl_setopt_array($chH, [
-                    CURLOPT_NOBODY => true,
-                    CURLOPT_FOLLOWLOCATION => true,
-                    CURLOPT_MAXREDIRS => 5,
-                    CURLOPT_TIMEOUT => 15,
-                    CURLOPT_CONNECTTIMEOUT => 8,
-                    CURLOPT_USERAGENT => 'PakFlow-Release-Proxy/1.0',
-                    CURLOPT_SSL_VERIFYPEER => true,
-                ]);
-                curl_exec($chH);
-                $codeH = (int)curl_getinfo($chH, CURLINFO_HTTP_CODE);
-                $lenH = (int)curl_getinfo($chH, CURLINFO_CONTENT_LENGTH_DOWNLOAD);
-                curl_close($chH);
-                if ($codeH >= 200 && $codeH < 300) {
-                    http_response_code(200);
-                    header('Content-Type: ' . $mime);
-                    header('Cache-Control: no-cache, must-revalidate');
-                    header('Accept-Ranges: bytes');
-                    if ($dispName !== null) {
-                        header('Content-Disposition: attachment; filename="' . str_replace('"', '', $dispName) . '"');
-                    }
-                    if ($lenH > 0) {
-                        header('Content-Length: ' . $lenH);
-                    }
-                    exit;
-                }
-                Http::json(['success' => false, 'error' => 'DesktopAppUnavailable', 'message' => 'Desktop App release is currently unavailable.'], 502);
-            }
-
-            while (ob_get_level() > 0) {
-                ob_end_clean();
-            }
-            if (session_status() === PHP_SESSION_ACTIVE) {
-                @session_write_close();
-            }
-            @ini_set('zlib.output_compression', '0');
-            @set_time_limit(0);
-
-            $cacheFinalPath = ($expectedFile !== '' && is_dir($deskDir) && is_writable($deskDir))
-                ? ($deskDir . DIRECTORY_SEPARATOR . $expectedFile)
-                : '';
-            $cacheTmpPath = $cacheFinalPath !== ''
-                ? ($deskDir . DIRECTORY_SEPARATOR . '.tmp_' . $expectedFile . '.' . getmypid() . '.' . mt_rand(1000, 9999))
-                : '';
-            $cacheFp = $cacheTmpPath !== '' ? @fopen($cacheTmpPath, 'wb') : false;
-
-            $upstreamStatus = 0;
-            $upstreamLen = -1;
-            $headersSentToClient = false;
-            $bytesWritten = 0;
-            $clientAborted = false;
-
             $ch = curl_init($upstreamUrl);
             curl_setopt_array($ch, [
+                CURLOPT_RETURNTRANSFER => true,
                 CURLOPT_FOLLOWLOCATION => true,
-                CURLOPT_MAXREDIRS => 6,
-                CURLOPT_CONNECTTIMEOUT => 12,
-                CURLOPT_TIMEOUT => 0,
-                CURLOPT_BUFFERSIZE => 262144,
+                CURLOPT_MAXREDIRS => 5,
+                CURLOPT_CONNECTTIMEOUT => 5,
+                CURLOPT_TIMEOUT => 12,
                 CURLOPT_USERAGENT => 'PakFlow-Release-Proxy/1.0',
                 CURLOPT_SSL_VERIFYPEER => true,
-                CURLOPT_HEADERFUNCTION => static function ($chH, string $hdrLine) use (&$upstreamStatus, &$upstreamLen): int {
-                    $trimmed = trim($hdrLine);
-                    if (preg_match('#^HTTP/\S+\s+(\d{3})#i', $trimmed, $hm)) {
-                        $upstreamStatus = (int)$hm[1];
-                        $upstreamLen = -1;
-                    } elseif (stripos($trimmed, 'Content-Length:') === 0) {
-                        $val = (int)trim(substr($trimmed, strlen('Content-Length:')));
-                        if ($val >= 0) {
-                            $upstreamLen = $val;
-                        }
-                    }
-                    return strlen($hdrLine);
-                },
-                CURLOPT_WRITEFUNCTION => static function ($chW, string $chunk) use (
-                    &$headersSentToClient, &$upstreamStatus, &$upstreamLen, &$bytesWritten, &$clientAborted,
-                    $cacheFp, $mime, $dispName
-                ): int {
-                    if ($upstreamStatus >= 400) {
-                        return 0;
-                    }
-                    if (!$headersSentToClient) {
-                        $headersSentToClient = true;
-                        http_response_code(200);
-                        header('Content-Type: ' . $mime);
-                        header('Cache-Control: no-cache, must-revalidate');
-                        header('X-Accel-Buffering: no');
-                        header('X-LiteSpeed-Cache-Control: no-cache');
-                        header('Content-Transfer-Encoding: binary');
-                        if ($dispName !== null) {
-                            header('Content-Disposition: attachment; filename="' . str_replace('"', '', $dispName) . '"');
-                        }
-                        if ($upstreamLen > 0) {
-                            header('Content-Length: ' . $upstreamLen);
-                        }
-                    }
-                    $len = strlen($chunk);
-                    if ($cacheFp !== false) {
-                        @fwrite($cacheFp, $chunk);
-                    }
-                    echo $chunk;
-                    flush();
-                    $bytesWritten += $len;
-                    if (connection_aborted()) {
-                        $clientAborted = true;
-                        return 0;
-                    }
-                    return $len;
-                },
             ]);
-            $ok = curl_exec($ch);
-            $finalCode = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
+            $body = curl_exec($ch);
+            $code = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
             curl_close($ch);
-
-            if ($cacheFp !== false) {
-                @fclose($cacheFp);
-            }
-            $completeDownload = $ok && !$clientAborted && $finalCode >= 200 && $finalCode < 300
-                && $bytesWritten > 0 && ($upstreamLen <= 0 || $bytesWritten >= $upstreamLen);
-            if ($completeDownload && $cacheTmpPath !== '' && $cacheFinalPath !== '' && is_file($cacheTmpPath)) {
-                @rename($cacheTmpPath, $cacheFinalPath);
-            } elseif ($cacheTmpPath !== '' && is_file($cacheTmpPath)) {
-                @unlink($cacheTmpPath);
-            }
-            if ($headersSentToClient) {
+            if (is_string($body) && $code >= 200 && $code < 300 && strlen($body) > 0) {
+                if ($expectedFile !== '' && is_writable($deskDir)) {
+                    @file_put_contents($deskDir . DIRECTORY_SEPARATOR . $expectedFile, $body);
+                }
+                http_response_code(200);
+                header('Content-Type: ' . ($isFeedMeta ? 'text/yaml; charset=utf-8' : 'application/octet-stream'));
+                header('Cache-Control: no-cache, must-revalidate');
+                header('Content-Length: ' . strlen($body));
+                if ($method !== 'HEAD') {
+                    echo $body;
+                }
                 exit;
             }
+        }
+
+        // 4) Fallback for large .exe if not yet placed in dist/downloads/: never block PHP-FPM workers!
+        if ($upstreamUrl !== '') {
+            header('Cache-Control: no-store');
+            header('Location: ' . $upstreamUrl, true, 302);
+            exit;
         }
         Http::json(['success' => false, 'error' => 'DesktopAppNotFound', 'message' => 'Desktop App release file has not been uploaded yet.'], 404);
     }
