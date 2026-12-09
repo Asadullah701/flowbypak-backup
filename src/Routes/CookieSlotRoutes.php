@@ -482,9 +482,16 @@ final class CookieSlotRoutes
         $isNanoMode = in_array($rawMode, ['nano', 'nano_banana', 'nanobanana'], true);
         $isAllMode = ($rawMode === 'all');
 
-        $scopedSlots = $isAllMode
-            ? Db::readSlots()
-            : ($isNanoMode ? Db::readSlotsByMode('nano_banana') : Db::readSlotsByMode('google_flow'));
+        $settings = Db::readSettings();
+        $accessPolicy = Helpers::resolveEffectiveAccessPolicyForClient(array_merge(
+            Db::defaultSettings()['accessPolicy'],
+            is_array($settings['accessPolicy'] ?? null) ? $settings['accessPolicy'] : []
+        ));
+        $needInlineCookies = $includeCookies && empty($accessPolicy['enforceNewExtProto']);
+
+        $scopedSlots = $needInlineCookies
+            ? ($isAllMode ? Db::readSlots() : ($isNanoMode ? Db::readSlotsByMode('nano_banana') : Db::readSlotsByMode('google_flow')))
+            : ($isAllMode ? Db::readSlotsMeta() : ($isNanoMode ? Db::readSlotsMetaByMode('nano_banana') : Db::readSlotsMetaByMode('google_flow')));
 
         // Keep legacy (pre-dynamic) extensions strictly within Slots 1..10 so old users never break when Admin adds Slot #16+
         if (!$isNanoMode && !$isAllMode && !Helpers::clientSupportsDynamicSlots()) {
@@ -498,14 +505,9 @@ final class CookieSlotRoutes
             $scopedSlots = array_values(array_filter($scopedSlots, fn($s) => in_array((int)$s['slotNumber'], $forcedTrialSlots, true)));
         }
 
-        $settings = Db::readSettings();
         $assignedServer = !$isNanoMode
             ? Helpers::computeUserAssignedSlot($access['user'] ?? null, $scopedSlots, $settings)
             : null;
-        $accessPolicy = Helpers::resolveEffectiveAccessPolicyForClient(array_merge(
-            Db::defaultSettings()['accessPolicy'],
-            is_array($settings['accessPolicy'] ?? null) ? $settings['accessPolicy'] : []
-        ));
         $singleSlotInlineOnly = !isset($accessPolicy['singleSlotInlineCookies']) || !empty($accessPolicy['singleSlotInlineCookies']);
         $allowedInlineSlotNum = 0;
         if ($includeCookies && $singleSlotInlineOnly) {

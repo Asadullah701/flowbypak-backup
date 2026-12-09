@@ -67,6 +67,7 @@ final class Db
         $dir = self::dataDir();
         if ($includeVersion) {
             @unlink($dir . DIRECTORY_SEPARATOR . 'version_cache.json');
+            @unlink($dir . DIRECTORY_SEPARATOR . 'slots_meta_cache.json');
         }
         if ($includeSettings) {
             @unlink($dir . DIRECTORY_SEPARATOR . 'settings_cache.json');
@@ -189,6 +190,19 @@ final class Db
             return false;
         }
         $idKey = (string)$userId;
+        if (self::$deletedUsersCache !== null) {
+            return !empty(self::$deletedUsersCache['ids'][$idKey]);
+        }
+        // Fast O(1) indexed PK lookup on hot auth paths instead of loading the entire deleted_users table on every request!
+        if (Database::isEnabled()) {
+            try {
+                $stmt = Database::pdo()->prepare('SELECT 1 FROM deleted_users WHERE entry_type = ? AND entry_val = ? LIMIT 1');
+                $stmt->execute(['id', $idKey]);
+                return $stmt->fetchColumn() !== false;
+            } catch (\Throwable $e) {
+                return false;
+            }
+        }
         $tracker = self::readDeletedUserTracker();
         return !empty($tracker['ids'][$idKey]);
     }
@@ -1485,7 +1499,7 @@ final class Db
             clearstatcache(true, $cacheFile);
             if (is_file($cacheFile) && is_readable($cacheFile)) {
                 $age = time() - (@filemtime($cacheFile) ?: 0);
-                if ($age >= 0 && $age <= 8) {
+                if ($age >= 0 && $age <= 60) {
                     $cached = self::readJsonFile($cacheFile, null);
                     if (is_array($cached)) {
                         self::$settingsCache = array_replace($defaults, $cached);
@@ -2165,6 +2179,72 @@ final class Db
             self::readSlots(),
             static fn($s): bool => (int)($s['slotNumber'] ?? 0) >= $minSlot && (int)($s['slotNumber'] ?? 0) <= $maxSlot
         ));
+    }
+
+    /**
+     * Lightweight metadata-only slot reader (NO cookies_json!) with 30s disk cache (instantly invalidated on slot writes).
+     * Eliminates heavy SELECT * FROM cookie_slots + 15x json_decode on hot /api/auth/me and /api/slots endpoints!
+     */
+    public static function readSlotsMeta(): array
+    {
+        if (self::$slotsCache !== null && count(self::$slotsCache) >= 15) {
+            return self::$slotsCache;
+        }
+        if (Database::isEnabled()) {
+            $cacheFile = self::dataDir() . DIRECTORY_SEPARATOR . 'slots_meta_cache.json';
+            clearstatcache(true, $cacheFile);
+            if (is_file($cacheFile) && is_readable($cacheFile)) {
+                $age = time() - (@filemtime($cacheFile) ?: 0);
+                if ($age >= 0 && $age <= 30) {
+                    $cached = self::readJsonFile($cacheFile, null);
+                    if (is_array($cached) && count($cached) >= 1) {
+                        return $cached;
+                    }
+                }
+            }
+            $rows = Database::pdo()->query('SELECT slot_number, name, server_type, status, cookie_count, updated_at, updated_by, version_ts FROM cookie_slots ORDER BY slot_number ASC')->fetchAll();
+            if (!empty($rows)) {
+                $out = [];
+                foreach ($rows as $r) {
+                    $num = (int)$r['slot_number'];
+                    $rawType = (string)($r['server_type'] ?? '');
+                    if ($rawType === '') {
+                        $rawType = $num >= 11 ? 'Nano Banana Pro' : ($num === 1 ? 'Video' : 'Images');
+                    }
+                    $cnt = (int)($r['cookie_count'] ?? 0);
+                    $status = (string)($r['status'] ?? ($cnt > 0 ? 'ACTIVE' : 'EMPTY'));
+                    $slot = [
+                        'slotNumber' => $num,
+                        'name' => (string)($r['name'] ?? ("Server {$num}")),
+                        'serverType' => $rawType,
+                        'status' => $status,
+                        'cookieCount' => $cnt,
+                        'updatedAt' => $r['updated_at'] ?? null,
+                        'updatedBy' => (string)($r['updated_by'] ?? 'Super Admin'),
+                        'versionTs' => (int)($r['version_ts'] ?? 0),
+                        'cookies' => [],
+                    ];
+                    $slot['mode'] = self::getSlotMode($slot);
+                    $out[] = $slot;
+                }
+                $ensured = self::ensureAllFifteenSlots($out);
+                self::writeFileAtomic($cacheFile, $ensured, false);
+                return $ensured;
+            }
+        }
+        return self::readSlots();
+    }
+
+    public static function readSlotsMetaByMode(string $mode): array
+    {
+        $wantNano = in_array(strtolower(trim($mode)), ['nano', 'nano_banana', 'nanobanana'], true);
+        $all = self::readSlotsMeta();
+        $filtered = array_values(array_filter(
+            $all,
+            static fn($s): bool => self::isNanoSlot($s) === $wantNano
+        ));
+        usort($filtered, static fn($a, $b): int => ((int)($a['slotNumber'] ?? 0)) <=> ((int)($b['slotNumber'] ?? 0)));
+        return $filtered;
     }
 
     public static function readSlotsByMode(string $mode): array

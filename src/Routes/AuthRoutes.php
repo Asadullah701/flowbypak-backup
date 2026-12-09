@@ -684,7 +684,7 @@ final class AuthRoutes
             Db::defaultSettings()['accessPolicy'],
             is_array($settings['accessPolicy'] ?? null) ? $settings['accessPolicy'] : []
         ));
-        $flowSlotsForUser = Db::readSlotsByMode('google_flow');
+        $flowSlotsForUser = Db::readSlotsMetaByMode('google_flow');
         if (!Helpers::clientSupportsDynamicSlots()) {
             $flowSlotsForUser = array_values(array_filter($flowSlotsForUser, static fn($s): bool => (int)($s['slotNumber'] ?? 0) <= 10));
         }
@@ -738,7 +738,7 @@ final class AuthRoutes
             Db::defaultSettings()['accessPolicy'],
             is_array($settings['accessPolicy'] ?? null) ? $settings['accessPolicy'] : []
         ));
-        $flowSlotsForUser = Db::readSlotsByMode('google_flow');
+        $flowSlotsForUser = Db::readSlotsMetaByMode('google_flow');
         if (!Helpers::clientSupportsDynamicSlots()) {
             $flowSlotsForUser = array_values(array_filter($flowSlotsForUser, static fn($s): bool => (int)($s['slotNumber'] ?? 0) <= 10));
         }
