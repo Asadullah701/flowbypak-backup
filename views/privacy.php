@@ -357,6 +357,7 @@ $__pfUpdated = 'December 4, 2026';
             <li><a href="/login">Sign In</a></li>
             <li><a href="/signup">Get Started Free</a></li>
             <li><a href="/privacy-policy">Privacy Policy</a></li>
+            <li><a href="/refund-policy">Refund Policy</a></li>
           </ul>
         </div>
         <div class="pf-footer-col">

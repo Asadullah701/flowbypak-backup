@@ -518,6 +518,13 @@ if (($method === 'GET' || $method === 'HEAD') && in_array($normalizedRoute, ['/p
     }
 }
 
+if (($method === 'GET' || $method === 'HEAD') && in_array($normalizedRoute, ['/refund', '/refund-policy', '/refunds'], true)) {
+    $refundView = __DIR__ . DIRECTORY_SEPARATOR . 'views' . DIRECTORY_SEPARATOR . 'refund.php';
+    if (is_file($refundView)) {
+        $servePhpView($refundView);
+    }
+}
+
 if (($method === 'GET' || $method === 'HEAD') && in_array($normalizedRoute, ['/home', '/index', '/index.html', '/index.php'], true)) {
     header('Location: /', true, 302);
     exit;
