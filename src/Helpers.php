@@ -448,11 +448,9 @@ public const ADMIN_PASSWORD = 'admin@123';
                 'desktopVersion' => substr($xAppVer !== '' ? ltrim($xAppVer, 'vV') : '2.0', 0, 24),
             ];
         }
-        $isDesktop = !$isChromeExtOrigin
-            && (
-                stripos($ua, 'PakFlowDesktop/') !== false
-                || ($xClient === 'desktop' && $xDeskVer !== '')
-            );
+        $hasDesktopUa = stripos($ua, 'PakFlowDesktop/') !== false;
+        $isDesktop = $hasDesktopUa
+            || (!$isChromeExtOrigin && $xClient === 'desktop' && $xDeskVer !== '');
 
         if ($isDesktop) {
             return [
@@ -1132,7 +1130,7 @@ public const ADMIN_PASSWORD = 'admin@123';
                     $pdo->prepare('DELETE FROM live_activity WHERE last_seen_at < ? LIMIT 300')->execute([$now - 48 * 3600]);
                 }
 
-                return ['cookieFetches1h' => $cookie1h, 'cookieFetches5m' => $cookie5m, 'slotsHitCount' => count($slotsHit1h)];
+                return ['cookieFetches1h' => $cookie1h, 'cookieFetches5m' => $cookie5m, 'slotsHitCount' => count($slotsHit1h), 'creditsUsedToday' => $creditsToday];
             } catch (\Throwable $e) {
                 return ['cookieFetches1h' => 0, 'cookieFetches5m' => 0, 'slotsHitCount' => 0];
             }
@@ -1268,7 +1266,7 @@ public const ADMIN_PASSWORD = 'admin@123';
             }
         }
         @file_put_contents($file, json_encode($map, JSON_UNESCAPED_SLASHES), LOCK_EX);
-        return ['cookieFetches1h' => $cookie1h, 'cookieFetches5m' => $cookie5m, 'slotsHitCount' => count($slotsHit1h)];
+        return ['cookieFetches1h' => $cookie1h, 'cookieFetches5m' => $cookie5m, 'slotsHitCount' => count($slotsHit1h), 'creditsUsedToday' => $creditsToday];
     }
 
     public static function readLiveActivityRows(int $sinceUnix = 0): array

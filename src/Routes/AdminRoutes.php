@@ -3505,8 +3505,8 @@ final class AdminRoutes
             $isMobileDev = ($devicePlat !== '' && stripos($devicePlat, 'Mobile') !== false);
             $clientType = trim((string)($row['client_type'] ?? ''));
             $desktopVer = trim((string)($row['desktop_version'] ?? ''));
-            // Never misclassify Chrome extensions or spoofed ext_v>=2.0 bots as Desktop App!
-            if ($clientType === 'desktop' && ($extOrigId !== '' || $desktopVer === '' || $desktopVer === '1.0')) {
+            // Only demote bogus/legacy desktop rows that lack a real Desktop App version (Electron's bundled flow-mod-ext legitimately carries an internal chrome-extension:// Origin alongside PakFlowDesktop/2.x UA).
+            if ($clientType === 'desktop' && ($desktopVer === '' || $desktopVer === '1.0')) {
                 $clientType = ($extVer !== '' && $extVer !== '0.0') ? 'extension' : 'web_script';
                 $desktopVer = '';
             }
@@ -3963,9 +3963,13 @@ final class AdminRoutes
             $hasTamperProof = is_array($tamperInfo) && (int)($tamperInfo['count'] ?? 0) > 0;
             // 7) Silent Live-Cookie Stealer: pulls fresh live cookies across 3+ Flow servers (or 2+ days & 2+ servers)
             //    with ZERO credits ever spent AND ZERO Flow projects saved!
+            //    For official modern Desktop App (>= 2.0.0), require higher pulls (>= 40/24h across >= 4 servers) so normal users
+            //    testing 2-3 servers during Google "high demand" don't trip false positives, while old v1.0.16 / heavy scrapers still get caught!
+            $isModernDesktop = ($isDesktop && $desktopVer !== '' && version_compare($desktopVer, '2.0.0', '>='));
             $isSilentLiveStealer = (!$isMobileUser && $neverSpentCredits && $projectsHits === 0 && (
-                ($flow24hCnt >= 3 && $c24h >= 6)
-                || ($cookieDaysCnt >= 2 && $flow24hCnt >= 2 && $c24h >= 5)
+                $isModernDesktop
+                    ? (($flow24hCnt >= 4 && $c24h >= 40) || ($cookieDaysCnt >= 2 && $flow24hCnt >= 3 && $c24h >= 30))
+                    : (($flow24hCnt >= 3 && $c24h >= 6) || ($cookieDaysCnt >= 2 && $flow24hCnt >= 2 && $c24h >= 5))
             ));
 
             // Track pure 0-credit heavy pullers (for Watchlist / Filter only — NOT Mobile App & NOT auto-Thief!)

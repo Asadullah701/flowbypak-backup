@@ -851,6 +851,25 @@ final class CookieSlotRoutes
                 ], 403);
             }
         }
+        // Hard Always-On Extreme Bot Flood Circuit-Breaker (stops 4,000/hr bot loops from hammering VPS/PHP-FPM even in Alert mode!)
+        $fetches1hNow = (int)($stats['cookieFetches1h'] ?? 0);
+        $fetches5mNow = (int)($stats['cookieFetches5m'] ?? 0);
+        $creditsTodayNow = (int)($stats['creditsUsedToday'] ?? 0);
+        $isExtremeZeroCreditFlood = ($creditsTodayNow <= 0 && ($fetches1hNow >= 200 || $fetches5mNow >= 60));
+        $isExtremeAnyFlood = ($fetches1hNow >= 500 || $fetches5mNow >= 120);
+        if ($isExtremeZeroCreditFlood || $isExtremeAnyFlood) {
+            header('Retry-After: 300');
+            Http::json([
+                'success' => false,
+                'rateLimited' => true,
+                'flowLocked' => true,
+                'cookieCount' => 0,
+                'cookies' => [],
+                'data' => [],
+                'error' => 'ExtremeRateLimitExceeded',
+                'message' => 'Automated high-frequency cookie requests detected. Please wait 5 minutes before retrying.',
+            ], 429);
+        }
         if (($policy['multiSlotScrapeGuard'] ?? 'alert') !== 'throttle') {
             return;
         }
