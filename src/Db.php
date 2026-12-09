@@ -73,6 +73,41 @@ final class Db
             @unlink($dir . DIRECTORY_SEPARATOR . 'settings_cache.json');
             @unlink($dir . DIRECTORY_SEPARATOR . 'desktop_config_cache.json');
         }
+        // Bump global /api/auth/me cache epoch so any settings/slot/cutoff/shuffle change takes effect immediately
+        if ($includeSettings || $includeVersion) {
+            if (!is_dir($dir)) {
+                @mkdir($dir, 0775, true);
+            }
+            @file_put_contents($dir . DIRECTORY_SEPARATOR . 'me_cache_epoch.txt', (string)time());
+        }
+    }
+
+    public static function invalidateUserMeCache(int $uid, bool $alsoProjects = false): void
+    {
+        if ($uid <= 0) {
+            return;
+        }
+        $dir = self::dataDir();
+        $meDir = $dir . DIRECTORY_SEPARATOR . 'me_cache';
+        if (is_dir($meDir)) {
+            $matches = @glob($meDir . DIRECTORY_SEPARATOR . 'u_' . $uid . '_*.json');
+            if (is_array($matches)) {
+                foreach ($matches as $f) {
+                    @unlink($f);
+                }
+            }
+        }
+        if ($alsoProjects) {
+            $projDir = $dir . DIRECTORY_SEPARATOR . 'proj_cache';
+            if (is_dir($projDir)) {
+                $pMatches = @glob($projDir . DIRECTORY_SEPARATOR . 'u_' . $uid . '_*.json');
+                if (is_array($pMatches)) {
+                    foreach ($pMatches as $pf) {
+                        @unlink($pf);
+                    }
+                }
+            }
+        }
     }
 
     public static function isoNow(?int $offsetSeconds = null): string
@@ -215,6 +250,7 @@ final class Db
             $stmt = Database::pdo()->prepare('INSERT IGNORE INTO deleted_users (entry_type, entry_val) VALUES (?, ?)');
             if ($userId !== null && $userId !== '') {
                 $stmt->execute(['id', (string)$userId]);
+                self::invalidateUserMeCache((int)$userId, true);
             }
             if ($cleanE !== '') {
                 $stmt->execute(['email', $cleanE]);
@@ -226,6 +262,7 @@ final class Db
         $now = (int)round(microtime(true) * 1000);
         if ($userId !== null && $userId !== '') {
             $tracker['ids'][(string)$userId] = $now;
+            self::invalidateUserMeCache((int)$userId, true);
         }
         if ($cleanE !== '') {
             $tracker['emails'][$cleanE] = $now;
@@ -604,6 +641,10 @@ final class Db
         $ok = $stmt->execute($params);
         $uid = (int)$params[0];
         if ($uid > 0) {
+            $dropProj = (($user['status'] ?? '') === 'suspended')
+                || !empty($user['isLocked'])
+                || !empty($user['sessionLoggedOut']);
+            self::invalidateUserMeCache($uid, $dropProj);
             self::$mysqlUserSnapshots[$uid] = $user;
             if (is_array(self::$usersCache)) {
                 $replaced = false;
@@ -991,6 +1032,12 @@ final class Db
                     $newSnaps[$uid] = $u;
                     if (!isset(self::$mysqlUserSnapshots[$uid]) || self::$mysqlUserSnapshots[$uid] !== $u) {
                         $stmt->execute(self::userToDbParams($u));
+                        if ($uid > 0) {
+                            $dropProj = (($u['status'] ?? '') === 'suspended')
+                                || !empty($u['isLocked'])
+                                || !empty($u['sessionLoggedOut']);
+                            self::invalidateUserMeCache($uid, $dropProj);
+                        }
                     }
                 }
                 if (!empty(self::$mysqlUserSnapshots)) {
@@ -999,6 +1046,9 @@ final class Db
                         $placeholders = implode(',', array_fill(0, count($deletedIds), '?'));
                         $delStmt = $pdo->prepare("DELETE FROM users WHERE id IN ($placeholders)");
                         $delStmt->execute(array_values(array_map('intval', $deletedIds)));
+                        foreach ($deletedIds as $dUid) {
+                            self::invalidateUserMeCache((int)$dUid, true);
+                        }
                     }
                 }
                 $pdo->commit();

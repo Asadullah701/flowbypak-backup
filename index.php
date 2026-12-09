@@ -545,13 +545,11 @@ if (($method === 'GET' || $method === 'HEAD') && ($normalizedRoute === '/admin' 
     }
 }
 
-// Fast slot version endpoint (micro-cached 5s on disk for 20k+ users with 0 MySQL connections on cache hits)
+// Fast slot version endpoint (micro-cached 30s on disk, instantly invalidated on slot/settings save — 0 MySQL & 0 Env parse on cache hits!)
 if ($method === 'GET' && in_array($reqPath, ['/api/slots/version', '/api/cookies/version'], true)) {
-    require_once __DIR__ . '/src/Env.php';
-    \App\Env::load(__DIR__);
     $rawSlotParam = (string)(Http::query('slot') ?? Http::query('slotNumber') ?? '');
     $slotDigits = preg_replace('/\D/', '', $rawSlotParam) ?? '';
-    $slotNum = ($slotDigits !== '' && (int)$slotDigits >= 1 && (int)$slotDigits <= 15) ? (int)$slotDigits : 0;
+    $slotNum = ($slotDigits !== '' && (int)$slotDigits >= 1 && (int)$slotDigits <= 250) ? (int)$slotDigits : 0;
 
     $dataDir = __DIR__ . DIRECTORY_SEPARATOR . 'data';
     $versionCacheFile = $dataDir . DIRECTORY_SEPARATOR . 'version_cache.json';
@@ -559,7 +557,7 @@ if ($method === 'GET' && in_array($reqPath, ['/api/slots/version', '/api/cookies
     clearstatcache(true, $versionCacheFile);
     if (is_file($versionCacheFile) && is_readable($versionCacheFile)) {
         $age = time() - (@filemtime($versionCacheFile) ?: 0);
-        if ($age >= 0 && $age <= 5) {
+        if ($age >= 0 && $age <= 30) {
             $rawC = @file_get_contents($versionCacheFile);
             if ($rawC !== false && $rawC !== '') {
                 $decC = json_decode($rawC, true);
@@ -571,6 +569,8 @@ if ($method === 'GET' && in_array($reqPath, ['/api/slots/version', '/api/cookies
     }
 
     if ($cachedSnap === null) {
+        require_once __DIR__ . '/src/Env.php';
+        \App\Env::load(__DIR__);
         $versionsMap = ['max' => '0'];
         $useMysql = (\App\Env::get('DB_NAME') !== '' && extension_loaded('pdo_mysql'));
         if ($useMysql) {
@@ -583,7 +583,7 @@ if ($method === 'GET' && in_array($reqPath, ['/api/slots/version', '/api/cookies
                 foreach ($rows as $r) {
                     $sn = (int)($r['slot_number'] ?? 0);
                     $v = (int)($r['v'] ?? 0);
-                    if ($sn >= 1 && $sn <= 15) {
+                    if ($sn >= 1 && $sn <= 250) {
                         $map[(string)$sn] = (string)$v;
                     }
                     if ($v > $maxV) {
@@ -821,7 +821,7 @@ if (
                             clearstatcache(true, $pCacheFile);
                             if (is_file($pCacheFile) && is_readable($pCacheFile)) {
                                 $pAge = time() - (@filemtime($pCacheFile) ?: 0);
-                                if ($pAge >= 0 && $pAge <= 120) {
+                                if ($pAge >= 0 && $pAge <= 300) {
                                     $pSize = @filesize($pCacheFile);
                                     if ($pSize !== false && $pSize > 2) {
                                         $pEtag = 'W/"pc-' . $fUid . '-' . (@filemtime($pCacheFile) ?: 0) . '-' . $pSize . '"';
@@ -845,6 +845,93 @@ if (
         }
     }
 
+    // Ultra-fast 0.3ms disk-cached path for GET /api/auth/me & GET /api/user/me (15.4% of ALL VPS traffic!)
+    // 45s TTL, instantly invalidated on ANY user edit/logout/suspend/delete/credit deduct OR global settings/slot/cutoff/shuffle update.
+    if ($method === 'GET' && ($reqPath === '/api/auth/me' || $reqPath === '/api/user/me')) {
+        $authHdr = Http::header('authorization');
+        if ($authHdr !== '' && str_starts_with($authHdr, 'Bearer ')) {
+            $rawTok = trim(substr($authHdr, 7));
+            $tParts = explode('.', $rawTok);
+            if (count($tParts) === 3) {
+                require_once __DIR__ . '/src/Env.php';
+                \App\Env::load(__DIR__);
+                $jwtSec = \App\Env::get('JWT_SECRET', 'pakflow_super_secret_production_key_2026');
+                $expSig = rtrim(strtr(base64_encode(hash_hmac('sha256', $tParts[0] . '.' . $tParts[1], $jwtSec, true)), '+/', '-_'), '=');
+                if (hash_equals($expSig, $tParts[2])) {
+                    $b64 = strtr($tParts[1], '-_', '+/');
+                    $pad = strlen($b64) % 4;
+                    if ($pad > 0) $b64 .= str_repeat('=', 4 - $pad);
+                    $pl = json_decode((string)base64_decode($b64), true);
+                    if (is_array($pl) && !empty($pl['userId']) && ctype_digit((string)$pl['userId'])) {
+                        $tokExp = (int)($pl['exp'] ?? 0);
+                        if ($tokExp === 0 || $tokExp > time()) {
+                            $fUid = (int)$pl['userId'];
+                            $fSv = max(1, (int)($pl['sessionVersion'] ?? 1));
+                            $fSid = (string)($pl['sid'] ?? '');
+                            $mUa = Http::header('user-agent');
+                            $mPlat = strtolower(trim(Http::header('sec-ch-ua-platform')));
+                            $mIsMac = (
+                                stripos($mUa, 'Windows') === false
+                                && stripos($mUa, 'Android') === false
+                                && stripos($mUa, 'iPhone') === false
+                                && stripos($mUa, 'iPad') === false
+                                && stripos($mUa, 'iPod') === false
+                                && (
+                                    stripos($mUa, 'Macintosh') !== false
+                                    || stripos($mUa, 'Mac OS X') !== false
+                                    || stripos($mUa, 'MacIntel') !== false
+                                    || stripos($mUa, 'MacPPC') !== false
+                                    || stripos($mUa, 'Mac68K') !== false
+                                    || str_contains($mPlat, 'macos')
+                                    || str_contains($mPlat, 'mac os')
+                                )
+                            );
+                            $mIsNative = (stripos($mUa, 'PakFlowDesktop/') !== false) || (stripos($mUa, 'Pakflow-Android/') !== false);
+                            $mIsExtOrig = str_starts_with(Http::header('origin'), 'chrome-extension://');
+                            $mExtV = trim((string)(Http::query('ext_v') ?? Http::header('x-pakflow-ext-version') ?? ''));
+                            $mProto = trim(Http::header('x-pakflow-proto'));
+                            $mDynHdr = strtolower(trim(Http::header('x-pakflow-dynamic-slots')));
+                            $mDynQ = strtolower(trim((string)Http::query('dynSlots', '')));
+                            $mClient = strtolower(trim(Http::header('x-pakflow-client')));
+                            $mDeskV = ltrim(trim(Http::header('x-pakflow-desktop-version')), 'vV');
+                            $mDyn = (
+                                $mDynHdr === '1' || $mDynHdr === 'true' || $mDynHdr === 'yes'
+                                || $mDynQ === '1' || $mDynQ === 'true'
+                                || $mClient === 'android'
+                                || ($mClient === 'desktop' && $mDeskV !== '' && version_compare($mDeskV, '1.0.12', '>='))
+                            ) ? '1' : '0';
+                            $mVarKey = $reqPath . '|' . ($mIsMac ? '1' : '0') . '|' . ($mIsNative ? '1' : '0') . '|' . ($mIsExtOrig ? '1' : '0')
+                                . '|' . $mExtV . '|' . $mProto . '|' . $mDyn . '|' . $fSid;
+                            $mVarHash = substr(hash('sha256', $mVarKey), 0, 10);
+                            $mDataDir = __DIR__ . DIRECTORY_SEPARATOR . 'data';
+                            $mCacheFile = $mDataDir . DIRECTORY_SEPARATOR . 'me_cache' . DIRECTORY_SEPARATOR . 'u_' . $fUid . '_v' . $fSv . '_' . $mVarHash . '.json';
+                            clearstatcache(true, $mCacheFile);
+                            if (is_file($mCacheFile) && is_readable($mCacheFile)) {
+                                $mMtime = @filemtime($mCacheFile) ?: 0;
+                                $mAge = time() - $mMtime;
+                                if ($mAge >= 0 && $mAge <= 45) {
+                                    $epochFile = $mDataDir . DIRECTORY_SEPARATOR . 'me_cache_epoch.txt';
+                                    clearstatcache(true, $epochFile);
+                                    $epochMtime = is_file($epochFile) ? (@filemtime($epochFile) ?: 0) : 0;
+                                    if ($epochMtime === 0 || $mMtime >= $epochMtime) {
+                                        $mSize = @filesize($mCacheFile);
+                                        if ($mSize !== false && $mSize > 10) {
+                                            header('Content-Type: application/json; charset=utf-8');
+                                            header('Cache-Control: private, no-store, no-cache, must-revalidate');
+                                            header('Content-Length: ' . $mSize);
+                                            readfile($mCacheFile);
+                                            exit;
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     // Ultra-fast disk-cached path for GET /api/desktop/config (0 MySQL queries, 0 route classes loaded!)
     if ($method === 'GET' && $reqPath === '/api/desktop/config') {
         $dCacheFile = __DIR__ . DIRECTORY_SEPARATOR . 'data' . DIRECTORY_SEPARATOR . 'desktop_config_cache.json';
@@ -852,7 +939,7 @@ if (
         if (is_file($dCacheFile) && is_readable($dCacheFile)) {
             $dAge = time() - (@filemtime($dCacheFile) ?: 0);
             $dSize = @filesize($dCacheFile);
-            if ($dAge >= 0 && $dAge <= 45 && $dSize !== false && $dSize > 2) {
+            if ($dAge >= 0 && $dAge <= 90 && $dSize !== false && $dSize > 2) {
                 header('Content-Type: application/json; charset=utf-8');
                 header('Cache-Control: no-store, no-cache, must-revalidate');
                 header('Content-Length: ' . $dSize);

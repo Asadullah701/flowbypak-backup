@@ -760,7 +760,7 @@ final class AuthRoutes
         }
         $refreshedToken = Db::generateToken($tokClaims);
 
-        Http::json(array_merge([
+        $responsePayload = array_merge([
             'success' => true,
             'authenticated' => true,
             'token' => $refreshedToken,
@@ -768,7 +768,45 @@ final class AuthRoutes
             'supportWhatsapp' => $supportWa,
             'accessPolicy' => $accessPolicy,
             'assignedServer' => $assignedServer,
-        ], $safeUser));
+        ], $safeUser);
+
+        // Write 45s per-user/client disk fast-cache for index.php (eliminates ~15 req/sec MySQL+PHP on /api/auth/me)
+        // Skip caching if user plan expires within 120s so expiring accounts lock to the exact second.
+        $meUid = (int)($user['id'] ?? 0);
+        $expTs = !empty($user['planExpiresAt']) ? @strtotime((string)$user['planExpiresAt']) : false;
+        $nearExpiry = ($expTs !== false && $expTs > 0 && ($expTs - time()) <= 120);
+        if ($meUid > 0 && !$nearExpiry) {
+            $meSv = max(1, (int)($user['sessionVersion'] ?? 1));
+            $meSid = (string)($inPayload['sid'] ?? '');
+            $ua = Http::header('user-agent');
+            $plat = strtolower(trim(Http::header('sec-ch-ua-platform')));
+            $isMac = Helpers::isRequestFromMacOS();
+            $isNative = (stripos($ua, 'PakFlowDesktop/') !== false) || (stripos($ua, 'Pakflow-Android/') !== false);
+            $isExtOrig = str_starts_with(Http::header('origin'), 'chrome-extension://');
+            $extV = trim((string)(Http::query('ext_v') ?? Http::header('x-pakflow-ext-version') ?? ''));
+            $proto = trim(Http::header('x-pakflow-proto'));
+            $dyn = Helpers::clientSupportsDynamicSlots() ? '1' : '0';
+            $fullApiPath = str_starts_with($path, '/api/') ? $path : ('/api' . $path);
+            $varKey = $fullApiPath . '|' . ($isMac ? '1' : '0') . '|' . ($isNative ? '1' : '0') . '|' . ($isExtOrig ? '1' : '0')
+                . '|' . $extV . '|' . $proto . '|' . $dyn . '|' . $meSid;
+            $varHash = substr(hash('sha256', $varKey), 0, 10);
+            $meDir = Db::dataDir() . DIRECTORY_SEPARATOR . 'me_cache';
+            if (!is_dir($meDir)) {
+                @mkdir($meDir, 0755, true);
+            }
+            $encodedMe = json_encode($responsePayload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+            if (is_string($encodedMe) && $encodedMe !== '') {
+                $targetMe = $meDir . DIRECTORY_SEPARATOR . 'u_' . $meUid . '_v' . $meSv . '_' . $varHash . '.json';
+                $tmpMe = $targetMe . '.tmp.' . getmypid();
+                if (@file_put_contents($tmpMe, $encodedMe) !== false) {
+                    if (!@rename($tmpMe, $targetMe)) {
+                        @unlink($tmpMe);
+                    }
+                }
+            }
+        }
+
+        Http::json($responsePayload);
     }
 
     private static function deductCredits(string $path): void
@@ -797,6 +835,7 @@ final class AuthRoutes
             $pdo = \App\Database::pdo();
             $stmt = $pdo->prepare('UPDATE users SET credits = GREATEST(0, credits - ?), credits_total = CASE WHEN credits_total > 0 THEN credits_total ELSE ? END, updated_at = ? WHERE id = ? AND credits > 0');
             $stmt->execute([$amount, $total, $nowIso, $uid]);
+            Db::invalidateUserMeCache($uid);
             $fresh = Db::findUserByIdMysql($uid);
             $nextCredits = $fresh ? max(0, (int)($fresh['credits'] ?? 0)) : max(0, $current - $amount);
             $nextTotal = ($fresh && (int)($fresh['creditsTotal'] ?? 0) > 0) ? (int)$fresh['creditsTotal'] : $total;
