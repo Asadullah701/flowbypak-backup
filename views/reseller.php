@@ -608,6 +608,33 @@ $resellerTitle = 'PakFlow Reseller Portal';
         padding: 20px 16px calc(20px + env(safe-area-inset-bottom, 0px));
         border-left: none; border-right: none; border-bottom: none;
       }
+      .upg-plan-grid { grid-template-columns: 1fr; }
+    }
+    .upg-plan-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-bottom: 12px; }
+    .upg-plan-card {
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      padding: 13px 14px;
+      border-radius: 13px;
+      border: 1.5px solid rgba(148, 163, 184, 0.22);
+      background: rgba(15, 23, 42, 0.58);
+      cursor: pointer;
+      transition: border-color 0.16s ease, background 0.16s ease, transform 0.14s ease;
+    }
+    .upg-plan-card:hover { border-color: rgba(139, 92, 246, 0.55); transform: translateY(-1px); }
+    .upg-plan-card.is-selected {
+      border-color: #8b5cf6;
+      background: linear-gradient(135deg, rgba(139, 92, 246, 0.18), rgba(16, 185, 129, 0.08));
+      box-shadow: 0 0 0 1px rgba(139, 92, 246, 0.35);
+    }
+    .upg-plan-card input[type="radio"] { position: absolute; opacity: 0; pointer-events: none; }
+    .upg-plan-title { font-size: 14px; font-weight: 800; color: #fff; display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+    .upg-plan-spec { font-size: 12px; color: #cbd5e1; font-weight: 600; }
+    .upg-plan-price { font-size: 13px; font-weight: 800; color: #34d399; margin-top: 4px; font-family: var(--font-mono, monospace); }
+    @media (max-width: 760px) {
+      .upg-plan-grid { grid-template-columns: 1fr; }
     }
   </style>
 </head>
@@ -1120,6 +1147,62 @@ $resellerTitle = 'PakFlow Reseller Portal';
     </div>
   </div>
 
+  <!-- UPGRADE DEMO ACCOUNT TO PRO / MAX MODAL -->
+  <div id="upgradeDemoModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="upgradeDemoTitle">
+    <div class="modal-box">
+      <div class="modal-head">
+        <h3 id="upgradeDemoTitle">Upgrade Demo to Full Plan</h3>
+        <button id="closeUpgradeDemoBtn" type="button" class="btn btn-ghost btn-xs" aria-label="Close modal">✕</button>
+      </div>
+      <form id="upgradeDemoForm">
+        <input id="upgDemoUserId" type="hidden" value="" />
+        <div style="padding:10px 12px;border-radius:11px;border:1px solid rgba(245,158,11,0.30);background:rgba(245,158,11,0.08);margin-bottom:12px;">
+          <div style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.05em;color:#fbbf24;">Upgrading Demo Account</div>
+          <div id="upgDemoUserEmail" style="font-size:14px;font-weight:800;color:#fff;margin-top:2px;word-break:break-all;">-</div>
+          <div id="upgDemoUserMeta" style="font-size:11.5px;color:#cbd5e1;margin-top:2px;">Same login &amp; password will stay active — upgraded instantly!</div>
+        </div>
+
+        <label style="display:block;font-size:12px;font-weight:700;color:var(--muted);margin-bottom:6px;">Choose Paid Plan</label>
+        <div class="upg-plan-grid">
+          <label class="upg-plan-card is-selected" id="upgCardPro">
+            <input type="radio" name="upgPlanChoice" value="pro" checked />
+            <div class="upg-plan-title">
+              <span>PRO Plan</span>
+              <span class="badge badge-emerald" style="font-size:10px;padding:2px 6px;">Popular</span>
+            </div>
+            <div class="upg-plan-spec" id="upgProSpec">25,000 Credits · 20 Days</div>
+            <div class="upg-plan-price" id="upgProPrice">Rs. 500</div>
+          </label>
+          <label class="upg-plan-card" id="upgCardMax">
+            <input type="radio" name="upgPlanChoice" value="max" />
+            <div class="upg-plan-title">
+              <span>MAX Plan</span>
+              <span class="badge badge-purple" style="font-size:10px;padding:2px 6px;">Best Value</span>
+            </div>
+            <div class="upg-plan-spec" id="upgMaxSpec">45,000 Credits · 30 Days</div>
+            <div class="upg-plan-price" id="upgMaxPrice">Rs. 800</div>
+          </label>
+        </div>
+
+        <div class="field" id="upgDevicesField" style="display:none;margin-bottom:10px;">
+          <label for="upgDevicesSelect">Devices</label>
+          <select id="upgDevicesSelect" class="select">
+            <option value="1">1 Device</option>
+            <option value="2">2 Devices</option>
+            <option value="3">3 Devices</option>
+          </select>
+        </div>
+
+        <div id="upgCostSummary" style="padding:10px 12px;border-radius:10px;border:1px solid rgba(148,163,184,0.18);background:rgba(15,23,42,0.5);font-size:12px;color:#cbd5e1;margin-bottom:12px;"></div>
+
+        <div style="display:flex;gap:8px;justify-content:flex-end;">
+          <button id="cancelUpgradeDemoBtn" type="button" class="btn btn-ghost">Cancel</button>
+          <button id="confirmUpgradeDemoBtn" type="submit" class="btn btn-primary">Upgrade to PRO Plan</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
   <script>
     'use strict';
     const $ = (id) => document.getElementById(id);
@@ -1506,6 +1589,11 @@ $resellerTitle = 'PakFlow Reseller Portal';
       const q = ($('userSearchInput')?.value || '').trim().toLowerCase();
       const pf = $('userPlanFilter')?.value || 'subscribed';
       const subCount = state.users.filter((u) => !(u.isDemo || String(u.plan || '').toLowerCase() === 'demo')).length;
+      const demoCount = state.users.length - subCount;
+      const demoOpt = $('userPlanFilter')?.querySelector('option[value="demo"]');
+      if (demoOpt) {
+        demoOpt.textContent = demoCount > 0 ? ('Demo Trials Only (' + demoCount + ' · Upgrade Ready)') : 'Demo Trials Only';
+      }
       const list = state.users.filter((u) => {
         const isD = Boolean(u.isDemo || String(u.plan || '').toLowerCase() === 'demo');
         if (pf === 'online' && !u.isOnline) return false;
@@ -1555,6 +1643,7 @@ $resellerTitle = 'PakFlow Reseller Portal';
             '<td><div style="font-weight:700;color:' + daysColor + ';">' + esc(daysTxt) + '</div><div style="font-size:11px;color:var(--muted);">' + esc(exp) + '</div></td>' +
             '<td>' + payBadge + '</td>' +
             '<td><div class="actions-row">' +
+              (isD ? '<button type="button" class="btn btn-primary btn-xs" data-u-act="upgrade" data-id="' + u.id + '">Upgrade</button>' : '') +
               '<button type="button" class="btn btn-emerald btn-xs" data-u-act="copy" data-id="' + u.id + '">Copy Login</button>' +
               '<button type="button" class="btn btn-danger btn-xs" data-u-act="del" data-id="' + u.id + '">Delete</button>' +
             '</div></td>' +
@@ -1593,6 +1682,7 @@ $resellerTitle = 'PakFlow Reseller Portal';
               '<div><div class="m-meta-lbl">Expiry</div><div class="m-meta-val">' + esc(daysTxt) + '</div></div>' +
             '</div>' +
             '<div class="m-actions">' +
+              (isD ? '<button type="button" class="btn btn-primary btn-sm" data-u-act="upgrade" data-id="' + u.id + '">Upgrade to Pro/Max</button>' : '') +
               '<button type="button" class="btn btn-emerald btn-sm" data-u-act="copy" data-id="' + u.id + '">Copy Login Message</button>' +
               '<button type="button" class="btn btn-danger btn-sm" data-u-act="del" data-id="' + u.id + '">Delete</button>' +
             '</div>' +
@@ -1611,6 +1701,8 @@ $resellerTitle = 'PakFlow Reseller Portal';
       if (!u) return;
       if (btn.dataset.uAct === 'copy') {
         copyText(buildClientWelcome(u), 'Welcome login copied for ' + u.email);
+      } else if (btn.dataset.uAct === 'upgrade') {
+        openUpgradeDemoModal(u);
       } else if (btn.dataset.uAct === 'del') {
         if (!confirm('Delete user ' + u.email + '?')) return;
         btn.disabled = true;
@@ -1640,7 +1732,118 @@ $resellerTitle = 'PakFlow Reseller Portal';
     $('closeUserModalBtn').addEventListener('click', closeUserModal);
     $('cancelUserModalBtn').addEventListener('click', closeUserModal);
     $('userModal').addEventListener('click', (e) => { if (e.target === $('userModal')) closeUserModal(); });
-    document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('userModal').classList.contains('hidden')) closeUserModal(); });
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        if (!$('userModal').classList.contains('hidden')) closeUserModal();
+        if ($('upgradeDemoModal') && !$('upgradeDemoModal').classList.contains('hidden')) closeUpgradeDemoModal();
+      }
+    });
+
+    // Upgrade Demo Modal
+    function getSelectedUpgradePlan() {
+      const checked = document.querySelector('input[name="upgPlanChoice"]:checked');
+      return (checked && checked.value === 'max') ? 'max' : 'pro';
+    }
+    function syncUpgradeDemoPreview() {
+      const plan = getSelectedUpgradePlan();
+      const b = state.me?.billing || {};
+      const r = state.me?.reseller || {};
+      const rates = b.rates || { pro: 500, max: 800 };
+      const pc = b.planCredits || { pro: 25000, max: 45000 };
+      const pd = b.planDurations || { pro: 20, max: 30 };
+      const allowMulti = Boolean(r.allowMultiDevice);
+      const devs = allowMulti ? Math.max(1, parseInt($('upgDevicesSelect')?.value || '1', 10) || 1) : 1;
+
+      const proCr = Number(pc.pro || 25000);
+      const maxCr = Number(pc.max || 45000);
+      const proDays = Number(pd.pro || 20);
+      const maxDays = Number(pd.max || 30);
+      const proRate = Number(rates.pro || 500) * devs;
+      const maxRate = Number(rates.max || 800) * devs;
+
+      if ($('upgProSpec')) $('upgProSpec').textContent = proCr.toLocaleString() + ' Credits · ' + proDays + ' Days';
+      if ($('upgMaxSpec')) $('upgMaxSpec').textContent = maxCr.toLocaleString() + ' Credits · ' + maxDays + ' Days';
+      if ($('upgProPrice')) $('upgProPrice').textContent = fmtMoney(proRate) + (devs > 1 ? (' (' + devs + ' Dev)') : '');
+      if ($('upgMaxPrice')) $('upgMaxPrice').textContent = fmtMoney(maxRate) + (devs > 1 ? (' (' + devs + ' Dev)') : '');
+
+      if ($('upgCardPro')) $('upgCardPro').classList.toggle('is-selected', plan === 'pro');
+      if ($('upgCardMax')) $('upgCardMax').classList.toggle('is-selected', plan === 'max');
+      if ($('upgDevicesField')) $('upgDevicesField').style.display = allowMulti ? '' : 'none';
+
+      const chosenCost = plan === 'max' ? maxRate : proRate;
+      const chosenCr = plan === 'max' ? maxCr : proCr;
+      const chosenDays = plan === 'max' ? maxDays : proDays;
+      const wallet = Number(b.walletBalance || 0);
+      const walletNote = wallet >= chosenCost
+        ? ('Covered by Wallet (Remaining: ' + fmtMoney(wallet - chosenCost) + ')')
+        : ('Added to Balance Due (3-day grace active)');
+
+      if ($('upgCostSummary')) {
+        $('upgCostSummary').innerHTML =
+          '<strong style="color:#fff;">' + plan.toUpperCase() + ' Upgrade:</strong> ' +
+          chosenCr.toLocaleString() + ' Credits · ' + chosenDays + ' Days · ' +
+          '<strong style="color:#34d399;">' + fmtMoney(chosenCost) + '</strong>' +
+          '<div style="font-size:11.5px;color:var(--muted);margin-top:3px;">' + esc(walletNote) + '</div>';
+      }
+      if ($('confirmUpgradeDemoBtn')) {
+        $('confirmUpgradeDemoBtn').textContent = 'Upgrade to ' + plan.toUpperCase() + ' Plan (' + fmtMoney(chosenCost) + ')';
+      }
+    }
+    function openUpgradeDemoModal(u) {
+      if (!u || !$('upgradeDemoModal')) return;
+      $('upgDemoUserId').value = String(u.id);
+      $('upgDemoUserEmail').textContent = u.email || ('User #' + u.id);
+      $('upgDemoUserMeta').textContent = (u.name ? (u.name + ' · ') : '') + 'Same email & password stays active — upgraded to full credits & days immediately.';
+      const proRadio = document.querySelector('input[name="upgPlanChoice"][value="pro"]');
+      if (proRadio) proRadio.checked = true;
+      if ($('upgDevicesSelect')) $('upgDevicesSelect').value = '1';
+      syncUpgradeDemoPreview();
+      $('upgradeDemoModal').classList.remove('hidden');
+    }
+    function closeUpgradeDemoModal() {
+      if ($('upgradeDemoModal')) $('upgradeDemoModal').classList.add('hidden');
+    }
+    if ($('closeUpgradeDemoBtn')) $('closeUpgradeDemoBtn').addEventListener('click', closeUpgradeDemoModal);
+    if ($('cancelUpgradeDemoBtn')) $('cancelUpgradeDemoBtn').addEventListener('click', closeUpgradeDemoModal);
+    if ($('upgradeDemoModal')) {
+      $('upgradeDemoModal').addEventListener('click', (e) => { if (e.target === $('upgradeDemoModal')) closeUpgradeDemoModal(); });
+    }
+    document.querySelectorAll('input[name="upgPlanChoice"]').forEach((r) => {
+      r.addEventListener('change', syncUpgradeDemoPreview);
+    });
+    if ($('upgDevicesSelect')) $('upgDevicesSelect').addEventListener('change', syncUpgradeDemoPreview);
+    if ($('upgradeDemoForm')) {
+      $('upgradeDemoForm').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const uid = Number($('upgDemoUserId')?.value || 0);
+        if (!uid) return;
+        const plan = getSelectedUpgradePlan();
+        const allowMulti = Boolean(state.me?.reseller?.allowMultiDevice);
+        const maxDevices = allowMulti ? Math.max(1, parseInt($('upgDevicesSelect')?.value || '1', 10) || 1) : 1;
+        const btn = $('confirmUpgradeDemoBtn');
+        btn.disabled = true;
+        btn.textContent = 'Upgrading...';
+        try {
+          const res = await api('/reseller/users/' + uid, {
+            method: 'PUT',
+            body: JSON.stringify({ plan, maxDevices }),
+          });
+          closeUpgradeDemoModal();
+          showToast(res.message || ('Demo upgraded to ' + plan.toUpperCase() + '!'));
+          await loadAllData(false);
+          // Switch to Subscribed filter so the newly upgraded PRO/MAX account is immediately visible
+          if ($('userPlanFilter') && $('userPlanFilter').value === 'demo') {
+            $('userPlanFilter').value = 'subscribed';
+            renderUsers();
+          }
+        } catch (err) {
+          showToast(err.message || 'Upgrade failed', true);
+        } finally {
+          btn.disabled = false;
+          syncUpgradeDemoPreview();
+        }
+      });
+    }
 
     function randStr(len, chars) {
       let s = '';

@@ -1264,6 +1264,11 @@ final class ResellerRoutes
             $user = $users[$idx];
         }
         $body = Http::body();
+        $resellerId = (int)$reqReseller['id'];
+        $freshReseller = $useMysqlFast ? (Db::findResellerByIdMysql($resellerId) ?: $reqReseller) : $reqReseller;
+        if (($freshReseller['status'] ?? '') === 'suspended') {
+            Http::json(['error' => 'ResellerSuspended', 'message' => 'Your reseller account has been suspended by administrator.'], 403);
+        }
         $isLockedByAdmin = (strtolower((string)($user['status'] ?? '')) === 'suspended' || !empty($user['isLocked']))
             && (strtolower((string)($user['suspendedBy'] ?? '')) === 'admin' || !empty($user['suspensionSnapshot']) || !empty($user['isLocked']) || strtolower((string)($user['status'] ?? '')) === 'suspended');
         if ($isLockedByAdmin && (!empty($body['status']) && strtolower((string)$body['status']) !== 'suspended')) {
@@ -1274,6 +1279,7 @@ final class ResellerRoutes
         }
         if (!empty($body['name'])) $user['name'] = Db::sanitizeCredential($body['name']);
         $wasDemoBefore = Helpers::isDemoUser($user);
+        $upgradeSummaryMsg = null;
         if (!empty($body['plan'])) {
             $reqPlanLow = strtolower(trim((string)$body['plan']));
             if ($reqPlanLow === 'demo' && !$wasDemoBefore) {
@@ -1283,7 +1289,7 @@ final class ResellerRoutes
             $prevPlan = $wasDemoBefore ? 'demo' : (strtolower((string)($user['plan'] ?? 'pro')) === 'max' ? 'max' : 'pro');
             if ($nextPlan !== $prevPlan) {
                 $curSettings = Db::readSettings();
-                $planCr = Helpers::getResellerPlanCredits($reqReseller, $curSettings);
+                $planCr = Helpers::getResellerPlanCredits($freshReseller, $curSettings);
                 $planDur = Helpers::getPlanDurations($curSettings);
                 $proCr = (int)$planCr['pro'];
                 $maxCr = (int)$planCr['max'];
@@ -1293,19 +1299,45 @@ final class ResellerRoutes
                 $curExpTs = !empty($user['planExpiresAt']) ? (strtotime((string)$user['planExpiresAt']) ?: 0) : 0;
 
                 if ($prevPlan === 'demo' && ($nextPlan === 'pro' || $nextPlan === 'max')) {
+                    if ($isLockedByAdmin) {
+                        Http::json(['error' => 'SuspendedByAdmin', 'message' => 'This demo account was suspended by Super Admin and cannot be upgraded. Contact Admin.'], 403);
+                    }
+                    // Enforce subscribed users quota when converting a free Demo into a paid PRO/MAX account
+                    $allowed = (int)($freshReseller['allowedUsers'] ?? ($reqReseller['allowedUsers'] ?? 50));
+                    $myUsersCount = $useMysqlFast
+                        ? Db::countUsersByResellerMysql($resellerId, true)
+                        : count(array_filter(is_array($users) ? $users : [], static fn($u) => (int)($u['resellerId'] ?? 0) === $resellerId && !Helpers::isDemoUser($u)));
+                    if ($myUsersCount >= $allowed) {
+                        Http::json([
+                            'error' => 'QuotaExceeded',
+                            'message' => "Your subscribed users quota ($allowed users) is full. Please contact Flow by Pak admin to increase your quota.",
+                        ], 403);
+                    }
+
                     // Upgrading a Demo trial account to full paid Pro/Max plan
                     $upgDays = $nextPlan === 'max' ? $maxDays : $proDays;
                     $upgCr = $nextPlan === 'max' ? $maxCr : $proCr;
+                    $nowIso = Db::isoNow();
                     $user['isDemo'] = false;
+                    $user['isSiteTrial'] = false;
                     $user['demoHours'] = null;
                     $user['status'] = 'active';
+                    $user['isLocked'] = false;
+                    $user['lockReason'] = null;
+                    $user['lockedAt'] = null;
                     $user['credits'] = $upgCr;
                     $user['creditsTotal'] = $upgCr;
                     $user['planExpiresAt'] = Db::isoNow($upgDays * 86400);
                     $user['daysRemaining'] = $upgDays;
                     $user['requestedDays'] = $upgDays;
-                    $user['createdAt'] = Db::isoNow();
+                    $user['createdAt'] = $nowIso;
+                    $user['demoUpgradedAt'] = $nowIso;
+                    $user['upgradedFromDemo'] = true;
+                    $user['maxDevices'] = 1;
+                    $user['billedDevices'] = 1;
                     $wasDemoBefore = false;
+                    $planLabel = strtoupper($nextPlan);
+                    $upgradeSummaryMsg = "Demo upgraded to {$planLabel} (" . number_format($upgCr) . " Credits · {$upgDays} Days)!";
                 } elseif ($nextPlan === 'max') {
                     // Upgrading Pro -> Max: top up credits AND add difference days (capped strictly at maxDays)
                     $deltaCr = max(0, $maxCr - $proCr);
@@ -1383,9 +1415,15 @@ final class ResellerRoutes
             $users[$idx] = $user;
             Db::writeUsers($users, ['immediate' => true]);
         }
+        Db::invalidateUserMeCache((int)($user['id'] ?? $userId), false);
         $safe = $user;
         unset($safe['passwordHash']);
-        Http::json(['success' => true, 'message' => 'User updated successfully', 'user' => $safe]);
+        Http::json([
+            'success' => true,
+            'message' => $upgradeSummaryMsg ?: 'User updated successfully',
+            'upgradedFromDemo' => $upgradeSummaryMsg !== null,
+            'user' => $safe,
+        ]);
     }
 
     private static function resellerDeleteUser(array $reqReseller, int $userId): void
