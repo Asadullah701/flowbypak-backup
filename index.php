@@ -149,6 +149,7 @@ if (($method === 'GET' || $method === 'HEAD') && str_starts_with($reqPath, '/dow
         $dVer = '2.0.3';
         $expectedFile = $safeSubBase;
         $upstreamUrl = '';
+        $feedBase = 'https://github.com/pakrizwan69/flow/releases/latest/download';
         try {
             require_once __DIR__ . '/src/Env.php';
             require_once __DIR__ . '/src/Database.php';
@@ -158,32 +159,82 @@ if (($method === 'GET' || $method === 'HEAD') && str_starts_with($reqPath, '/dow
             $dDef = \App\Db::defaultSettings()['desktopApp'] ?? [];
             $dCfg = is_array($dSettings['desktopApp'] ?? null) ? $dSettings['desktopApp'] : [];
             $cfgVer = ltrim(trim((string)($dCfg['version'] ?? '')), 'vV');
-            $defVer = ltrim(trim((string)($dDef['version'] ?? '2.0.2')), 'vV') ?: '2.0.2';
+            $defVer = ltrim(trim((string)($dDef['version'] ?? '2.0.3')), 'vV') ?: '2.0.3';
+            $pkgPath = __DIR__ . DIRECTORY_SEPARATOR . 'desktop-app' . DIRECTORY_SEPARATOR . 'package.json';
+            if (is_file($pkgPath)) {
+                $pkgData = json_decode((string)@file_get_contents($pkgPath), true);
+                $pkgVer = is_array($pkgData) ? ltrim(trim((string)($pkgData['version'] ?? '')), 'vV') : '';
+                if ($pkgVer !== '' && version_compare($pkgVer, $defVer, '>')) {
+                    $defVer = $pkgVer;
+                }
+            }
             $useDef = ($cfgVer === '' || version_compare($defVer, $cfgVer, '>'));
             $dVer = $useDef ? $defVer : $cfgVer;
-            $feedBase = rtrim(trim((string)(($useDef ? ($dDef['updateFeedUrl'] ?? '') : ($dCfg['updateFeedUrl'] ?? '')) ?: 'https://github.com/pakrizwan69/flow/releases/latest/download')), '/');
+            $rawFeed = rtrim(trim((string)(($useDef ? ($dDef['updateFeedUrl'] ?? '') : ($dCfg['updateFeedUrl'] ?? '')) ?: $feedBase)), '/');
+            if (preg_match('#^https?://#i', $rawFeed) && stripos($rawFeed, '/downloads/desktop') === false) {
+                $feedBase = $rawFeed;
+            }
             $cfgDlUrl = trim((string)($useDef ? ($dDef['downloadUrl'] ?? '') : ($dCfg['downloadUrl'] ?? '')));
             $cfgFileName = basename(trim((string)($useDef ? ($dDef['fileName'] ?? '') : ($dCfg['fileName'] ?? ''))));
 
             if ($safeSubBase === '') {
-                if (preg_match('#^https?://#i', $cfgDlUrl)) {
+                $dlHasStaleVer = ($cfgDlUrl !== '' && preg_match('/PakFlow-Setup-([0-9]+(?:\.[0-9]+)+)\.exe/i', $cfgDlUrl, $dm) && version_compare($dm[1], $dVer, '<'));
+                if (preg_match('#^https?://#i', $cfgDlUrl) && stripos($cfgDlUrl, '/downloads/desktop') === false && !$dlHasStaleVer) {
                     $upstreamUrl = $cfgDlUrl;
                     $urlPathBase = basename((string)(parse_url($cfgDlUrl, PHP_URL_PATH) ?: ''));
                     if ($urlPathBase !== '' && preg_match('/\.(?:exe|dmg|zip)$/i', $urlPathBase)) {
                         $expectedFile = $urlPathBase;
                     }
-                } elseif (preg_match('#^https?://#i', $feedBase) && stripos($feedBase, '/downloads/desktop') === false) {
+                } else {
                     $upstreamUrl = $feedBase . '/PakFlow-Setup-' . rawurlencode($dVer) . '.exe';
                 }
                 if ($expectedFile === '') {
-                    $expectedFile = ($cfgFileName !== '' && preg_match('/\.(?:exe|dmg|zip)$/i', $cfgFileName))
+                    $expectedFile = ($cfgFileName !== '' && !$dlHasStaleVer && preg_match('/\.(?:exe|dmg|zip)$/i', $cfgFileName))
                         ? $cfgFileName
                         : ('PakFlow-Setup-' . $dVer . '.exe');
                 }
-            } elseif (preg_match('#^https?://#i', $feedBase) && stripos($feedBase, '/downloads/desktop') === false) {
+            } else {
                 $upstreamUrl = $feedBase . '/' . rawurlencode($safeSubBase);
             }
         } catch (\Throwable $_) {}
+
+        // Self-healing release resolver: if /downloads/desktop has no local file yet, check latest.yml (5-min cache)
+        // so /downloads/desktop ALWAYS resolves the exact latest .exe filename on GitHub and NEVER 404s on version mismatch!
+        if ($safeSubBase === '' && $feedBase !== '' && function_exists('curl_init')) {
+            $ymlCache = $deskDir . DIRECTORY_SEPARATOR . 'latest.yml';
+            $ymlText = '';
+            if (is_file($ymlCache) && (time() - (@filemtime($ymlCache) ?: 0)) <= 300) {
+                $ymlText = (string)@file_get_contents($ymlCache);
+            } else {
+                $chY = curl_init($feedBase . '/latest.yml');
+                curl_setopt_array($chY, [
+                    CURLOPT_RETURNTRANSFER => true,
+                    CURLOPT_FOLLOWLOCATION => true,
+                    CURLOPT_MAXREDIRS => 5,
+                    CURLOPT_CONNECTTIMEOUT => 5,
+                    CURLOPT_TIMEOUT => 8,
+                    CURLOPT_USERAGENT => 'PakFlow-Release-Proxy/1.0',
+                    CURLOPT_SSL_VERIFYPEER => true,
+                ]);
+                $yRes = curl_exec($chY);
+                $yCode = (int)curl_getinfo($chY, CURLINFO_HTTP_CODE);
+                curl_close($chY);
+                if (is_string($yRes) && $yCode >= 200 && $yCode < 300 && stripos($yRes, 'path:') !== false) {
+                    $ymlText = $yRes;
+                    if (!is_dir($deskDir)) {
+                        @mkdir($deskDir, 0755, true);
+                    }
+                    @file_put_contents($ymlCache, $ymlText);
+                }
+            }
+            if ($ymlText !== '' && preg_match('/^\s*path:\s*([A-Za-z0-9._-]+\.(?:exe|dmg|zip))\s*$/mi', $ymlText, $ym)) {
+                $ymlFile = basename(trim($ym[1]));
+                if ($ymlFile !== '') {
+                    $expectedFile = $ymlFile;
+                    $upstreamUrl = $feedBase . '/' . rawurlencode($ymlFile);
+                }
+            }
+        }
 
         $extLow = strtolower(pathinfo($expectedFile, PATHINFO_EXTENSION));
         $isFeedMeta = ($extLow === 'yml' || $extLow === 'yaml');
