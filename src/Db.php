@@ -71,6 +71,7 @@ final class Db
         }
         if ($includeSettings) {
             @unlink($dir . DIRECTORY_SEPARATOR . 'settings_cache.json');
+            @unlink($dir . DIRECTORY_SEPARATOR . 'desktop_config_cache.json');
         }
     }
 

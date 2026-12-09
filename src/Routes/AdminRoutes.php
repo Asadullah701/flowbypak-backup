@@ -452,10 +452,21 @@ final class AdminRoutes
                 $dApp['downloadUrl'] = '/downloads/desktop';
                 $dApp['updateFeedUrl'] = $proto . '://' . $host . '/downloads/desktop/';
             }
-            Http::json([
+            $respArr = [
                 'success' => true,
                 'desktopApp' => $dApp,
-            ]);
+            ];
+            $dCacheFile = Db::dataDir() . DIRECTORY_SEPARATOR . 'desktop_config_cache.json';
+            $dEncoded = json_encode($respArr, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+            if (is_string($dEncoded) && $dEncoded !== '') {
+                $dTmp = $dCacheFile . '.tmp.' . getmypid();
+                if (@file_put_contents($dTmp, $dEncoded) !== false) {
+                    if (!@rename($dTmp, $dCacheFile)) {
+                        @unlink($dTmp);
+                    }
+                }
+            }
+            Http::json($respArr);
         }
         if ($method === 'GET' && $path === '/desktop/proxies') {
             header('Cache-Control: no-store, no-cache, must-revalidate');

@@ -959,23 +959,33 @@ final class AuthRoutes
         ]);
     }
 
+    private static function writeUserProjectFastCache(int $uid, int $sessionVer, array $projects): void
+    {
+        if ($uid <= 0) {
+            return;
+        }
+        $dir = Db::dataDir() . DIRECTORY_SEPARATOR . 'proj_cache';
+        if (!is_dir($dir)) {
+            @mkdir($dir, 0755, true);
+        }
+        $json = json_encode(['success' => true, 'projects' => $projects, 'count' => count($projects)], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        if (!is_string($json) || $json === '') {
+            return;
+        }
+        $target = $dir . DIRECTORY_SEPARATOR . 'u_' . $uid . '_v' . max(1, $sessionVer) . '.json';
+        $tmp = $target . '.tmp.' . getmypid();
+        if (@file_put_contents($tmp, $json) !== false) {
+            if (!@rename($tmp, $target)) {
+                @unlink($tmp);
+            }
+        }
+    }
+
     private static function getUserProjects(string $path): void
     {
         $reqUser = Helpers::requireUser($path);
         $uid = (int)($reqUser['id'] ?? 0);
-        // Fast ETag / 304 check before touching heavy projects_json or live_activity writes (cuts 41% traffic CPU!)
-        if ($uid > 0 && \App\Database::isEnabled()) {
-            $meta = Db::readUserProjectVaultMeta($uid);
-            if (is_array($meta) && !empty($meta['updated_at'])) {
-                $etag = 'W/"proj-' . $uid . '-' . substr(md5((string)$meta['updated_at'] . ':' . (string)($meta['bytes_len'] ?? '0')), 0, 12) . '"';
-                header('Cache-Control: private, no-cache');
-                header('ETag: ' . $etag);
-                if (Http::header('if-none-match') === $etag) {
-                    http_response_code(304);
-                    exit;
-                }
-            }
-        }
+        $sv = (int)($reqUser['sessionVersion'] ?? 1);
         if (is_array($reqUser) && $uid > 0) {
             Helpers::recordLiveActivity($reqUser, [
                 'endpoint' => '/user/projects',
@@ -983,6 +993,9 @@ final class AuthRoutes
             ]);
         }
         $projects = Db::readUserProjectVault($uid, $reqUser);
+        if ($uid > 0) {
+            self::writeUserProjectFastCache($uid, $sv, $projects);
+        }
         Http::json(['success' => true, 'projects' => $projects, 'count' => count($projects)]);
     }
 
@@ -1002,6 +1015,7 @@ final class AuthRoutes
             $existing = Db::readUserProjectVault($uid, $user);
             $merged = $replaceAll ? $incoming : self::sanitizeSavedProjects(array_merge($existing, $incoming), true);
             Db::writeUserProjectVault($uid, $merged);
+            self::writeUserProjectFastCache($uid, (int)($user['sessionVersion'] ?? 1), $merged);
             $user['savedProjects'] = self::sanitizeSavedProjects($merged, false);
             Db::upsertSingleUser($user);
             Helpers::recordLiveActivity($user, [

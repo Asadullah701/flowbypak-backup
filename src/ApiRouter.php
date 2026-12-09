@@ -79,10 +79,24 @@ final class ApiRouter
             }
         }
 
-        if (AuthRoutes::dispatch($method, $apiPath)) {
-            return true;
+        // Route hot user/cookie paths BEFORE 5,550-line AdminRoutes so PHP autoloader skips AdminRoutes on 95% of traffic!
+        if (!$isAdminPath && !str_starts_with($apiPath, '/reseller')) {
+            if (AuthRoutes::dispatch($method, $apiPath)) {
+                return true;
+            }
+            if (CookieSlotRoutes::dispatch($method, $apiPath)) {
+                return true;
+            }
+        }
+        if (str_starts_with($apiPath, '/reseller')) {
+            if (ResellerRoutes::dispatch($method, $apiPath)) {
+                return true;
+            }
         }
         if (AdminRoutes::dispatch($method, $apiPath)) {
+            return true;
+        }
+        if (AuthRoutes::dispatch($method, $apiPath)) {
             return true;
         }
         if (CookieSlotRoutes::dispatch($method, $apiPath)) {

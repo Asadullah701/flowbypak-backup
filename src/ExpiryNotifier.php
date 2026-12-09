@@ -59,7 +59,7 @@ final class ExpiryNotifier
                 continue;
             }
 
-            if ($sent >= $maxPerRun) {
+            if (($sent + $failed) >= $maxPerRun) {
                 break;
             }
 
