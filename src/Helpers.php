@@ -3168,6 +3168,85 @@ public const ADMIN_PASSWORD = 'admin@123';
         ];
     }
 
+    public static function detectClientPlatformForSlots(): string
+    {
+        $clientHdr = strtolower(trim(Http::header('x-pakflow-client')));
+        $ua = Http::header('user-agent');
+        if (
+            $clientHdr === 'desktop'
+            || stripos($ua, 'PakFlowDesktop/') !== false
+            || stripos($ua, 'Electron/') !== false
+        ) {
+            return 'desktop';
+        }
+        if (
+            $clientHdr === 'android'
+            || $clientHdr === 'mobile'
+            || stripos($ua, 'Pakflow-Android/') !== false
+            || stripos($ua, 'PakFlowMobile/') !== false
+        ) {
+            return 'mobile';
+        }
+        if (self::isRequestFromMacOS()) {
+            return 'mac';
+        }
+        return 'other';
+    }
+
+    public static function normalizePlatformSlotNumbers($rawList): array
+    {
+        if (!is_array($rawList)) {
+            return [];
+        }
+        $clean = array_values(array_unique(array_filter(
+            array_map('intval', $rawList),
+            static fn(int $n): bool => $n >= 1 && $n <= Db::MAX_SLOT_NUMBER && !($n >= 11 && $n <= 15)
+        )));
+        sort($clean);
+        return $clean;
+    }
+
+    public static function getPlatformAllowedSlots(?array $settings = null, ?string $platformOverride = null): array
+    {
+        $st = is_array($settings) ? $settings : Db::readSettings();
+        $cfg = is_array($st['platformSlotRouting'] ?? null) ? $st['platformSlotRouting'] : [];
+        if (empty($cfg['enabled'])) {
+            return [];
+        }
+        $platform = $platformOverride !== null ? strtolower(trim($platformOverride)) : self::detectClientPlatformForSlots();
+        if ($platform === 'mac') {
+            return self::normalizePlatformSlotNumbers($cfg['macSlots'] ?? []);
+        }
+        if ($platform === 'desktop') {
+            return self::normalizePlatformSlotNumbers($cfg['desktopSlots'] ?? []);
+        }
+        if ($platform === 'mobile') {
+            return self::normalizePlatformSlotNumbers($cfg['mobileSlots'] ?? []);
+        }
+        return [];
+    }
+
+    public static function scopeFlowSlotsForClient(array $flowSlots, ?array $settings = null, ?string $platformOverride = null): array
+    {
+        $allowed = self::getPlatformAllowedSlots($settings, $platformOverride);
+        if (!empty($allowed)) {
+            $filtered = array_values(array_filter(
+                $flowSlots,
+                static fn($s): bool => in_array((int)($s['slotNumber'] ?? 0), $allowed, true)
+            ));
+            if (!empty($filtered)) {
+                return $filtered;
+            }
+        }
+        if (!self::clientSupportsDynamicSlots()) {
+            return array_values(array_filter(
+                $flowSlots,
+                static fn($s): bool => (int)($s['slotNumber'] ?? 0) <= 10
+            ));
+        }
+        return $flowSlots;
+    }
+
     public static function computeUserAssignedSlot(?array $user, array $slots, ?array $settings = null): array
     {
         $settings = $settings ?? Db::readSettings();
@@ -3201,9 +3280,20 @@ public const ADMIN_PASSWORD = 'admin@123';
         }
         sort($activeNums);
 
-        $pool = !empty($configuredPool)
-            ? array_values(array_intersect($configuredPool, $activeNums))
-            : $activeNums;
+        $platformGroup = self::detectClientPlatformForSlots();
+        $platformAllowed = self::getPlatformAllowedSlots($settings, $platformGroup);
+        if (!empty($platformAllowed)) {
+            $platformFilteredActive = array_values(array_intersect($activeNums, $platformAllowed));
+            if (!empty($platformFilteredActive)) {
+                $activeNums = $platformFilteredActive;
+            }
+        }
+
+        $pool = !empty($platformAllowed)
+            ? (!empty($activeNums) ? $activeNums : $platformAllowed)
+            : (!empty($configuredPool)
+                ? array_values(array_intersect($configuredPool, $activeNums))
+                : $activeNums);
         if (empty($pool)) {
             $pool = !empty($activeNums) ? $activeNums : [$fallbackDefault];
         }
@@ -3268,8 +3358,20 @@ public const ADMIN_PASSWORD = 'admin@123';
                     : (int)sprintf('%u', crc32($user ? strtolower(trim((string)($user['email'] ?? ''))) : self::getClientIp()));
                 $assigned = $pool[($numId + $epoch) % count($pool)];
             }
-        } elseif (!in_array($assigned, $activeNums, true) && !empty($activeNums)) {
-            $assigned = $activeNums[0];
+        } elseif (!in_array($assigned, $pool, true) && !empty($pool)) {
+            if (!empty($platformAllowed) && count($pool) > 1) {
+                $numId = ($user && isset($user['id']) && is_numeric($user['id']))
+                    ? abs((int)$user['id'])
+                    : (int)sprintf('%u', crc32($user ? strtolower(trim((string)($user['email'] ?? ''))) : self::getClientIp()));
+                $assigned = $pool[($numId + $epoch) % count($pool)];
+            } else {
+                $assigned = $pool[0];
+            }
+        }
+
+        $outPeriod = (string)$period;
+        if (!empty($platformAllowed)) {
+            $outPeriod .= '-p' . $platformGroup . '-' . implode('_', $platformAllowed);
         }
 
         return [
@@ -3279,7 +3381,7 @@ public const ADMIN_PASSWORD = 'admin@123';
             'equalMode' => $equalMode,
             'shuffleIntervalMinutes' => $intervalMin,
             'shuffleEpoch' => $epoch,
-            'shufflePeriod' => (string)$period,
+            'shufflePeriod' => $outPeriod,
             'shuffleAnchorTs' => $anchor > 0 ? $anchor : ($bucket * $intervalSec),
             'serverTime' => $now,
             'nextShuffleTs' => $nextShuffleTs,
@@ -3288,6 +3390,8 @@ public const ADMIN_PASSWORD = 'admin@123';
             'lastShuffledAt' => $cfg['lastShuffledAt'] ?? null,
             'poolSlots' => $pool,
             'activePoolCount' => count($pool),
+            'platformGroup' => $platformGroup,
+            'platformLocked' => !empty($platformAllowed),
         ];
     }
 }

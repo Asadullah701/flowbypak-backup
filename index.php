@@ -907,7 +907,12 @@ if (
                                 || $mClient === 'android'
                                 || ($mClient === 'desktop' && $mDeskV !== '' && version_compare($mDeskV, '1.0.12', '>='))
                             ) ? '1' : '0';
-                            $mVarKey = $reqPath . '|' . ($mIsMac ? '1' : '0') . '|' . ($mIsNative ? '1' : '0') . '|' . ($mIsExtOrig ? '1' : '0')
+                            $mPlatGroup = ($mClient === 'desktop' || stripos($mUa, 'PakFlowDesktop/') !== false || stripos($mUa, 'Electron/') !== false)
+                                ? 'desktop'
+                                : (($mClient === 'android' || $mClient === 'mobile' || stripos($mUa, 'Pakflow-Android/') !== false || stripos($mUa, 'PakFlowMobile/') !== false)
+                                    ? 'mobile'
+                                    : ($mIsMac ? 'mac' : 'other'));
+                            $mVarKey = $reqPath . '|' . $mPlatGroup . '|' . ($mIsMac ? '1' : '0') . '|' . ($mIsNative ? '1' : '0') . '|' . ($mIsExtOrig ? '1' : '0')
                                 . '|' . $mExtV . '|' . $mProto . '|' . $mDyn . '|' . $fSid;
                             $mVarHash = substr(hash('sha256', $mVarKey), 0, 10);
                             $mDataDir = __DIR__ . DIRECTORY_SEPARATOR . 'data';

@@ -918,6 +918,48 @@
             </div>
           </div>
 
+          <!-- Dedicated Platform Slot Routing (Mac Extension · Desktop App · Mobile App) -->
+          <div class="card" style="margin-bottom:16px;border-color:rgba(99,102,241,0.34);">
+            <div class="card-head">
+              <div>
+                <h3 class="card-title">Platform-Specific Dedicated Slots <span id="platSlotsStatusBadge" class="badge badge-muted" style="margin-left:8px;">OFF</span></h3>
+                <p class="card-desc">Assign unique Google Flow slots separately for <strong>Mac Extension</strong>, <strong>Desktop App</strong>, and <strong>Mobile App</strong> directly from here — works instantly on existing apps with zero update required. Leave any platform empty to let it use all normal slots.</p>
+              </div>
+              <button id="savePlatformSlotsBtn" type="button" class="btn btn-emerald">Save Platform Slots</button>
+            </div>
+            <div class="toggle-row" style="margin-bottom:14px;">
+              <div>
+                <strong>Enable Platform-Specific Slot Routing</strong>
+                <span>When ON, each platform ONLY sees and connects to its own assigned slots (and direct requests to other platforms&rsquo; slots auto-redirect safely). Demo/Trial slot lock still takes priority for trial users.</span>
+              </div>
+              <input id="platSlotsEnabledToggle" type="checkbox" class="switch" />
+            </div>
+            <div style="display:flex;flex-direction:column;gap:12px;">
+              <div style="padding:12px 14px;border-radius:11px;border:1px solid rgba(139,92,246,0.28);background:rgba(139,92,246,0.06);">
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
+                  <strong style="font-size:12.5px;color:#e9d5ff;">Mac Users (macOS Chrome Extension) <span id="platMacCountBadge" class="badge badge-muted" style="margin-left:6px;font-size:10.5px;">All Slots</span></strong>
+                  <button type="button" class="btn btn-ghost btn-xs" data-plat-clear="mac">Clear (Use All)</button>
+                </div>
+                <div id="platMacSlotsPicker" style="display:flex;gap:6px;flex-wrap:wrap;"></div>
+              </div>
+              <div style="padding:12px 14px;border-radius:11px;border:1px solid rgba(59,130,246,0.28);background:rgba(59,130,246,0.06);">
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
+                  <strong style="font-size:12.5px;color:#bfdbfe;">Desktop App Users (Windows / Electron) <span id="platDesktopCountBadge" class="badge badge-muted" style="margin-left:6px;font-size:10.5px;">All Slots</span></strong>
+                  <button type="button" class="btn btn-ghost btn-xs" data-plat-clear="desktop">Clear (Use All)</button>
+                </div>
+                <div id="platDesktopSlotsPicker" style="display:flex;gap:6px;flex-wrap:wrap;"></div>
+              </div>
+              <div style="padding:12px 14px;border-radius:11px;border:1px solid rgba(16,185,129,0.28);background:rgba(16,185,129,0.06);">
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
+                  <strong style="font-size:12.5px;color:#a7f3d0;">Mobile App Users (Android) <span id="platMobileCountBadge" class="badge badge-muted" style="margin-left:6px;font-size:10.5px;">All Slots</span></strong>
+                  <button type="button" class="btn btn-ghost btn-xs" data-plat-clear="mobile">Clear (Use All)</button>
+                </div>
+                <div id="platMobileSlotsPicker" style="display:flex;gap:6px;flex-wrap:wrap;"></div>
+              </div>
+            </div>
+            <div id="platSlotsHint" style="margin-top:10px;font-size:12px;color:var(--text-muted);"></div>
+          </div>
+
           <div class="card">
             <div class="card-head">
               <div>
@@ -3903,6 +3945,90 @@
         }).join('');
       }
       renderDemoSlotsPicker(flowSlots);
+      renderPlatformSlotsPickers(flowSlots);
+    }
+
+    function updatePlatformSlotsHint() {
+      const mac = Array.from(document.querySelectorAll('input[name="platSlotMacCb"]:checked')).map((i) => Number(i.value)).sort((a, b) => a - b);
+      const desk = Array.from(document.querySelectorAll('input[name="platSlotDesktopCb"]:checked')).map((i) => Number(i.value)).sort((a, b) => a - b);
+      const mob = Array.from(document.querySelectorAll('input[name="platSlotMobileCb"]:checked')).map((i) => Number(i.value)).sort((a, b) => a - b);
+      const setBadge = (id, list) => {
+        const el = $(id);
+        if (!el) return;
+        el.textContent = list.length ? ('Slots: ' + list.map((n) => '#' + n).join(', ')) : 'All Slots';
+        el.className = 'badge ' + (list.length ? 'badge-emerald' : 'badge-muted');
+      };
+      setBadge('platMacCountBadge', mac);
+      setBadge('platDesktopCountBadge', desk);
+      setBadge('platMobileCountBadge', mob);
+
+      const en = $('platSlotsEnabledToggle') ? $('platSlotsEnabledToggle').checked : false;
+      const stBadge = $('platSlotsStatusBadge');
+      if (stBadge) {
+        stBadge.textContent = en ? 'ACTIVE' : 'OFF';
+        stBadge.className = 'badge ' + (en ? 'badge-emerald' : 'badge-muted');
+      }
+
+      const hint = $('platSlotsHint');
+      if (!hint) return;
+      const seen = {};
+      const overlaps = [];
+      [['Mac', mac], ['Desktop', desk], ['Mobile', mob]].forEach(([label, arr]) => {
+        arr.forEach((n) => {
+          if (seen[n]) overlaps.push('Slot #' + n + ' (' + seen[n] + ' & ' + label + ')');
+          else seen[n] = label;
+        });
+      });
+      if (overlaps.length) {
+        hint.innerHTML = '<span style="color:#fbbf24;">Note: Shared across multiple platforms: ' + esc(overlaps.join(', ')) + '. Uncheck duplicates if you want 100% unique slots per platform.</span>';
+      } else if (en && (mac.length || desk.length || mob.length)) {
+        hint.innerHTML = '<span style="color:#6ee7b7;">Unique slot isolation ready — click Save Platform Slots to apply immediately to all live clients.</span>';
+      } else {
+        hint.textContent = 'Tip: Pick unique ACTIVE slots per platform (e.g. Mac #8–#9, Desktop #1–#7, Mobile #10) and switch the toggle ON.';
+      }
+    }
+
+    function renderPlatformSlotsPickers(flowSlotsInput) {
+      const macEl = $('platMacSlotsPicker');
+      const deskEl = $('platDesktopSlotsPicker');
+      const mobEl = $('platMobileSlotsPicker');
+      if (!macEl || !deskEl || !mobEl) return;
+      const flowSlots = Array.isArray(flowSlotsInput) && flowSlotsInput.length
+        ? flowSlotsInput
+        : (Array.isArray(state.slots) ? state.slots.filter((s) => !isNanoSlotObj(s)).sort((a, b) => Number(a.slotNumber || 0) - Number(b.slotNumber || 0)) : []);
+      if (!flowSlots.length) return;
+
+      const cfg = (state.controls && state.controls.platformSlotRouting) || {};
+      if ($('platSlotsEnabledToggle')) {
+        $('platSlotsEnabledToggle').checked = Boolean(cfg.enabled);
+      }
+
+      const renderGroup = (container, inputName, savedArr, accentRgb) => {
+        const selected = new Set(Array.isArray(savedArr) ? savedArr.map(Number) : []);
+        container.innerHTML = flowSlots.map((s) => {
+          const n = Number(s.slotNumber);
+          const cnt = Number(s.cookieCount || 0);
+          const active = String(s.status || '').toUpperCase() === 'ACTIVE' && cnt > 0;
+          const checked = selected.has(n);
+          const borderCol = checked ? ('rgba(' + accentRgb + ',0.75)') : (active ? 'rgba(148,163,184,0.28)' : 'rgba(148,163,184,0.14)');
+          const bgCol = checked ? ('rgba(' + accentRgb + ',0.20)') : 'rgba(15,23,42,0.5)';
+          return '<label style="display:inline-flex;align-items:center;gap:6px;padding:6px 10px;border-radius:8px;border:1px solid ' + borderCol + ';background:' + bgCol + ';font-size:12px;font-weight:600;color:' + (active ? '#e2e8f0' : '#94a3b8') + ';cursor:pointer;">' +
+            '<input type="checkbox" name="' + inputName + '" value="' + n + '"' + (checked ? ' checked' : '') + ' />' +
+            '<span>S' + n + (active ? (' · Active (' + cnt + ')') : ' · Empty') + '</span>' +
+          '</label>';
+        }).join('');
+      };
+
+      renderGroup(macEl, 'platSlotMacCb', cfg.macSlots || [], '139,92,246');
+      renderGroup(deskEl, 'platSlotDesktopCb', cfg.desktopSlots || [], '59,130,246');
+      renderGroup(mobEl, 'platSlotMobileCb', cfg.mobileSlots || [], '16,185,129');
+
+      [macEl, deskEl, mobEl].forEach((wrap) => {
+        wrap.querySelectorAll('input[type="checkbox"]').forEach((cb) => {
+          cb.addEventListener('change', updatePlatformSlotsHint);
+        });
+      });
+      updatePlatformSlotsHint();
     }
 
     function renderDemoSlotsPicker(flowSlotsInput) {
@@ -4167,6 +4293,44 @@
         document.querySelectorAll('input[name="demoAssignedSlotCb"]').forEach((cb) => { cb.checked = false; });
       });
     }
+    if ($('platSlotsEnabledToggle')) {
+      $('platSlotsEnabledToggle').addEventListener('change', updatePlatformSlotsHint);
+    }
+    document.querySelectorAll('[data-plat-clear]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const grp = btn.getAttribute('data-plat-clear');
+        const map = { mac: 'platSlotMacCb', desktop: 'platSlotDesktopCb', mobile: 'platSlotMobileCb' };
+        if (map[grp]) {
+          document.querySelectorAll('input[name="' + map[grp] + '"]').forEach((cb) => { cb.checked = false; });
+          updatePlatformSlotsHint();
+        }
+      });
+    });
+    if ($('savePlatformSlotsBtn')) {
+      $('savePlatformSlotsBtn').addEventListener('click', async () => {
+        const btn = $('savePlatformSlotsBtn');
+        const enabled = $('platSlotsEnabledToggle') ? $('platSlotsEnabledToggle').checked : false;
+        const macSlots = Array.from(document.querySelectorAll('input[name="platSlotMacCb"]:checked')).map((i) => Number(i.value));
+        const desktopSlots = Array.from(document.querySelectorAll('input[name="platSlotDesktopCb"]:checked')).map((i) => Number(i.value));
+        const mobileSlots = Array.from(document.querySelectorAll('input[name="platSlotMobileCb"]:checked')).map((i) => Number(i.value));
+        btn.disabled = true;
+        try {
+          const res = await api('/api/admin/controls/platform-slots', {
+            method: 'PUT',
+            body: JSON.stringify({ enabled, macSlots, desktopSlots, mobileSlots }),
+          });
+          if (state.controls && res.platformSlotRouting) {
+            state.controls.platformSlotRouting = res.platformSlotRouting;
+          }
+          showToast(res.message || 'Platform slot routing saved!');
+          await loadControlsOnly();
+        } catch (err) {
+          showToast(err.message, true);
+        } finally {
+          btn.disabled = false;
+        }
+      });
+    }
 
     if ($('assignEqualBtn')) {
       $('assignEqualBtn').addEventListener('click', async () => {
@@ -4239,6 +4403,7 @@
         }
       }
       if (defSel) defSel.value = String(sh.defaultSlot || 1);
+      renderPlatformSlotsPickers(Array.isArray(cfg.slots) ? cfg.slots.filter((s) => !s.isNano && String(s.mode || '') !== 'nano_banana') : null);
       if ($('equalUserFilter') && sh.equalFilter) $('equalUserFilter').value = sh.equalFilter;
       if ($('equalPlanFilter') && sh.equalPlanFilter) $('equalPlanFilter').value = sh.equalPlanFilter;
       syncCountdown(sh);

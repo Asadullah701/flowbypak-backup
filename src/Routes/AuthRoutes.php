@@ -684,10 +684,7 @@ final class AuthRoutes
             Db::defaultSettings()['accessPolicy'],
             is_array($settings['accessPolicy'] ?? null) ? $settings['accessPolicy'] : []
         ));
-        $flowSlotsForUser = Db::readSlotsMetaByMode('google_flow');
-        if (!Helpers::clientSupportsDynamicSlots()) {
-            $flowSlotsForUser = array_values(array_filter($flowSlotsForUser, static fn($s): bool => (int)($s['slotNumber'] ?? 0) <= 10));
-        }
+        $flowSlotsForUser = Helpers::scopeFlowSlotsForClient(Db::readSlotsMetaByMode('google_flow'), $settings);
         $assignedServer = Helpers::computeUserAssignedSlot($user, $flowSlotsForUser, $settings);
 
         $token = Db::generateToken([
@@ -738,10 +735,7 @@ final class AuthRoutes
             Db::defaultSettings()['accessPolicy'],
             is_array($settings['accessPolicy'] ?? null) ? $settings['accessPolicy'] : []
         ));
-        $flowSlotsForUser = Db::readSlotsMetaByMode('google_flow');
-        if (!Helpers::clientSupportsDynamicSlots()) {
-            $flowSlotsForUser = array_values(array_filter($flowSlotsForUser, static fn($s): bool => (int)($s['slotNumber'] ?? 0) <= 10));
-        }
+        $flowSlotsForUser = Helpers::scopeFlowSlotsForClient(Db::readSlotsMetaByMode('google_flow'), $settings);
         $assignedServer = Helpers::computeUserAssignedSlot($user, $flowSlotsForUser, $settings);
 
         $inTok = Helpers::getBearerToken();
@@ -786,8 +780,9 @@ final class AuthRoutes
             $extV = trim((string)(Http::query('ext_v') ?? Http::header('x-pakflow-ext-version') ?? ''));
             $proto = trim(Http::header('x-pakflow-proto'));
             $dyn = Helpers::clientSupportsDynamicSlots() ? '1' : '0';
+            $platGroup = Helpers::detectClientPlatformForSlots();
             $fullApiPath = str_starts_with($path, '/api/') ? $path : ('/api' . $path);
-            $varKey = $fullApiPath . '|' . ($isMac ? '1' : '0') . '|' . ($isNative ? '1' : '0') . '|' . ($isExtOrig ? '1' : '0')
+            $varKey = $fullApiPath . '|' . $platGroup . '|' . ($isMac ? '1' : '0') . '|' . ($isNative ? '1' : '0') . '|' . ($isExtOrig ? '1' : '0')
                 . '|' . $extV . '|' . $proto . '|' . $dyn . '|' . $meSid;
             $varHash = substr(hash('sha256', $varKey), 0, 10);
             $meDir = Db::dataDir() . DIRECTORY_SEPARATOR . 'me_cache';

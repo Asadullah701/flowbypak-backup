@@ -512,6 +512,11 @@ final class AdminRoutes
             self::adminUpdateServerShuffle();
             return true;
         }
+        if ($method === 'PUT' && $path === '/admin/controls/platform-slots') {
+            Helpers::requireAdmin();
+            self::adminUpdatePlatformSlots();
+            return true;
+        }
         if ($method === 'POST' && $path === '/admin/controls/reshuffle-now') {
             Helpers::requireAdmin();
             self::adminReshuffleNow();
@@ -1948,6 +1953,7 @@ final class AdminRoutes
             'effectiveMaxExtVersion' => $extRange['max'],
             'accessPolicy' => array_merge($defaults['accessPolicy'], is_array($settings['accessPolicy'] ?? null) ? $settings['accessPolicy'] : []),
             'serverShuffle' => $shuffleCfg,
+            'platformSlotRouting' => array_merge($defaults['platformSlotRouting'], is_array($settings['platformSlotRouting'] ?? null) ? $settings['platformSlotRouting'] : []),
             'messageTemplate' => (string)($settings['welcomeMessageTemplate'] ?? $defaults['welcomeMessageTemplate']),
             'resellerMessageTemplate' => (string)($settings['resellerWelcomeTemplate'] ?? $defaults['resellerWelcomeTemplate']),
             'slots' => $slotSummary,
@@ -2058,6 +2064,74 @@ final class AdminRoutes
         $next['remainingSeconds'] = max(0, $nextShuffleTs - $now);
         $next['nextShuffleAt'] = gmdate('Y-m-d\TH:i:s', $nextShuffleTs) . '.000Z';
         Http::json(['success' => true, 'message' => 'Session shuffle & default settings saved!', 'serverShuffle' => $next]);
+    }
+
+    private static function adminUpdatePlatformSlots(): void
+    {
+        $body = Http::body();
+        $settings = Db::readSettings();
+        $defaults = Db::defaultSettings()['platformSlotRouting'];
+        $cur = array_merge($defaults, is_array($settings['platformSlotRouting'] ?? null) ? $settings['platformSlotRouting'] : []);
+
+        $validFlowSlots = [];
+        $activeFlowMap = [];
+        foreach (Db::readSlotsMetaByMode('google_flow') as $s) {
+            $n = (int)($s['slotNumber'] ?? 0);
+            if ($n >= 1 && $n <= Db::MAX_SLOT_NUMBER) {
+                $validFlowSlots[$n] = true;
+                if (($s['status'] ?? '') === 'ACTIVE' && (int)($s['cookieCount'] ?? 0) > 0) {
+                    $activeFlowMap[$n] = true;
+                }
+            }
+        }
+        $filterValid = static function ($raw) use ($validFlowSlots): array {
+            $nums = Helpers::normalizePlatformSlotNumbers($raw);
+            return array_values(array_filter($nums, static fn(int $n): bool => isset($validFlowSlots[$n])));
+        };
+
+        $enabled = array_key_exists('enabled', $body) ? (bool)$body['enabled'] : !empty($cur['enabled']);
+        $macSlots = array_key_exists('macSlots', $body) ? $filterValid($body['macSlots']) : $filterValid($cur['macSlots'] ?? []);
+        $desktopSlots = array_key_exists('desktopSlots', $body) ? $filterValid($body['desktopSlots']) : $filterValid($cur['desktopSlots'] ?? []);
+        $mobileSlots = array_key_exists('mobileSlots', $body) ? $filterValid($body['mobileSlots']) : $filterValid($cur['mobileSlots'] ?? []);
+
+        $next = [
+            'enabled' => $enabled,
+            'macSlots' => $macSlots,
+            'desktopSlots' => $desktopSlots,
+            'mobileSlots' => $mobileSlots,
+            'updatedAt' => Db::isoNow(),
+        ];
+        $settings['platformSlotRouting'] = $next;
+        Db::writeSettings($settings);
+
+        $emptyWarnings = [];
+        foreach (['Mac' => $macSlots, 'Desktop' => $desktopSlots, 'Mobile' => $mobileSlots] as $label => $list) {
+            if (!empty($list)) {
+                $hasActive = false;
+                foreach ($list as $sn) {
+                    if (isset($activeFlowMap[$sn])) {
+                        $hasActive = true;
+                        break;
+                    }
+                }
+                if (!$hasActive) {
+                    $emptyWarnings[] = "$label has no ACTIVE cookies uploaded yet";
+                }
+            }
+        }
+        $msg = $enabled
+            ? ('Platform slot routing saved & live! Mac: ' . (empty($macSlots) ? 'All' : ('#' . implode(',#', $macSlots)))
+                . ' · Desktop: ' . (empty($desktopSlots) ? 'All' : ('#' . implode(',#', $desktopSlots)))
+                . ' · Mobile: ' . (empty($mobileSlots) ? 'All' : ('#' . implode(',#', $mobileSlots))))
+            : 'Platform slot routing saved (currently OFF — all platforms share normal slots).';
+        if ($enabled && !empty($emptyWarnings)) {
+            $msg .= ' Note: ' . implode('; ', $emptyWarnings) . '.';
+        }
+        Http::json([
+            'success' => true,
+            'message' => $msg,
+            'platformSlotRouting' => $next,
+        ]);
     }
 
     private static function adminAssignServersEqually(): void
