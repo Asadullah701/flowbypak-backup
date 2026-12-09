@@ -33,13 +33,12 @@ try {
         if (!empty($__dDef['fileName'])) $__d['fileName'] = $__dDef['fileName'];
     }
     $__dUrl = trim((string)($__d['downloadUrl'] ?? ''));
-    if (!empty($__d['enabled']) && $__dUrl === '') {
-        $__dUrl = '/downloads/desktop';
-    }
+    $__dHasDownload = !empty($__d['enabled']) && ($__dUrl !== '' || !empty($__d['updateFeedUrl']));
+    // Always route public portal downloads through first-party /downloads/desktop proxy (never expose GitHub repo URL in HTML)
     $__pfDeskApp = [
-        'enabled' => !empty($__d['enabled']) && $__dUrl !== '',
+        'enabled' => $__dHasDownload,
         'version' => ltrim(trim((string)($__d['version'] ?? '')), 'vV'),
-        'downloadUrl' => $__dUrl,
+        'downloadUrl' => $__dHasDownload ? '/downloads/desktop' : '',
         'fileName' => trim((string)($__d['fileName'] ?? 'PakFlow-Setup.exe')) ?: 'PakFlow-Setup.exe',
     ];
 
@@ -85,7 +84,8 @@ try {
 $__pfExtSafeVer = htmlspecialchars($__pfExtVer, ENT_QUOTES, 'UTF-8');
 $__pfExtZipName = 'PakFlow_v' . $__pfExtSafeVer . '.zip';
 $__pfDeskStyle = $__pfDeskApp['enabled'] ? 'display:inline-flex;' : 'display:none;';
-$__pfDeskHref = htmlspecialchars($__pfDeskApp['downloadUrl'] ?: '/downloads/desktop', ENT_QUOTES, 'UTF-8');
+$__pfDeskHref = '/downloads/desktop';
+$__pfDeskFileAttr = htmlspecialchars($__pfDeskApp['fileName'], ENT_QUOTES, 'UTF-8');
 $__pfDeskLabel = 'Download Desktop App' . ($__pfDeskApp['version'] !== '' ? (' (v' . htmlspecialchars($__pfDeskApp['version'], ENT_QUOTES, 'UTF-8') . ')') : '');
 $__pfMobStyle = $__pfMobApp['enabled'] ? 'display:inline-flex;' : 'display:none;';
 $__pfMobHref = htmlspecialchars($__pfMobApp['downloadUrl'] ?: '/downloads/mobile-app', ENT_QUOTES, 'UTF-8');
@@ -4268,7 +4268,7 @@ if (!headers_sent()) {
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
             <span id="ddExtText">Get Extension (v<?= $__pfExtSafeVer ?>)</span>
           </a>
-          <a class="dd-item" id="ddDesktopAppLink" href="<?= $__pfDeskHref ?>" style="<?= $__pfDeskStyle ?>color:#d8b4fe;">
+          <a class="dd-item" id="ddDesktopAppLink" href="<?= $__pfDeskHref ?>" download="<?= $__pfDeskFileAttr ?>" style="<?= $__pfDeskStyle ?>color:#d8b4fe;">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="2" y="3" width="20" height="14" rx="2" ry="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
             <span id="ddDesktopAppText"><?= $__pfDeskLabel ?></span>
           </a>
@@ -4328,7 +4328,7 @@ if (!headers_sent()) {
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
               <span id="heroExtBtnText">Download Extension (v<?= $__pfExtSafeVer ?>)</span>
             </a>
-            <a href="<?= $__pfDeskHref ?>" class="btn-ext-sec" id="heroDesktopAppBtn" style="<?= $__pfDeskStyle ?>border-color:rgba(139,92,246,0.55);background:rgba(139,92,246,0.2);color:#f3e8ff;">
+            <a href="<?= $__pfDeskHref ?>" download="<?= $__pfDeskFileAttr ?>" class="btn-ext-sec" id="heroDesktopAppBtn" style="<?= $__pfDeskStyle ?>border-color:rgba(139,92,246,0.55);background:rgba(139,92,246,0.2);color:#f3e8ff;">
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="2" y="3" width="20" height="14" rx="2" ry="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
               <span id="heroDesktopAppText"><?= $__pfDeskLabel ?></span>
             </a>

@@ -259,6 +259,12 @@ final class Db
         if (self::$projectVaultTableReady || !Database::isEnabled()) {
             return;
         }
+        // Cross-request disk stamp avoids per-request CREATE TABLE MySQL Metadata Lock on hot /api/user/projects traffic!
+        $stampFile = self::dataDir() . DIRECTORY_SEPARATOR . '.schema_project_vault_v1.ok';
+        if (is_file($stampFile)) {
+            self::$projectVaultTableReady = true;
+            return;
+        }
         Database::pdo()->exec(
             'CREATE TABLE IF NOT EXISTS user_project_vault (
                 user_id INT NOT NULL PRIMARY KEY,
@@ -267,6 +273,23 @@ final class Db
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4'
         );
         self::$projectVaultTableReady = true;
+        @file_put_contents($stampFile, (string)time());
+    }
+
+    public static function readUserProjectVaultMeta(int $userId): ?array
+    {
+        if ($userId <= 0 || !Database::isEnabled()) {
+            return null;
+        }
+        try {
+            self::ensureProjectVaultTable();
+            $stmt = Database::pdo()->prepare('SELECT updated_at, OCTET_LENGTH(projects_json) AS bytes_len FROM user_project_vault WHERE user_id = ? LIMIT 1');
+            $stmt->execute([$userId]);
+            $row = $stmt->fetch();
+            return is_array($row) ? $row : null;
+        } catch (\Throwable $e) {
+            return null;
+        }
     }
 
     public static function readUserProjectVault(int $userId, ?array $fallbackUser = null): array

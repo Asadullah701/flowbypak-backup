@@ -134,18 +134,73 @@ if (($method === 'GET' || $method === 'HEAD') && str_starts_with($reqPath, '/dow
     $rel = substr($reqPath, strlen('/downloads/'));
     $exactBase = basename($rel);
     // Desktop App Installer & Auto-Updater Feed (/downloads/desktop & /downloads/desktop/<file>)
+    // Serves from local VPS cache (data/desktop_app/) or streams transparently from upstream release URL
+    // so users NEVER see any GitHub repository URL in HTML, redirects, Network tab, or Chrome Downloads!
     $isDesktopAppReq = ($reqPath === '/downloads/desktop' || str_starts_with($reqPath, '/downloads/desktop/'));
     if ($isDesktopAppReq) {
         $deskDir = __DIR__ . DIRECTORY_SEPARATOR . 'data' . DIRECTORY_SEPARATOR . 'desktop_app';
         $subRel = $reqPath === '/downloads/desktop' ? '' : ltrim(substr($reqPath, strlen('/downloads/desktop/')), '/');
+        $safeSubBase = $subRel !== '' ? basename($subRel) : '';
+        if ($safeSubBase !== '' && !preg_match('/^[A-Za-z0-9._-]{1,120}\.(?:exe|dmg|zip|yml|yaml|blockmap)$/i', $safeSubBase)) {
+            Http::json(['success' => false, 'error' => 'InvalidDesktopFile', 'message' => 'Invalid release file name.'], 400);
+        }
+
+        // Resolve configured version, expected filename, and upstream URL (kept strictly server-side)
+        $dVer = '2.0.3';
+        $expectedFile = $safeSubBase;
+        $upstreamUrl = '';
+        try {
+            require_once __DIR__ . '/src/Env.php';
+            require_once __DIR__ . '/src/Database.php';
+            require_once __DIR__ . '/src/Db.php';
+            \App\Env::load(__DIR__);
+            $dSettings = \App\Db::readSettings();
+            $dDef = \App\Db::defaultSettings()['desktopApp'] ?? [];
+            $dCfg = is_array($dSettings['desktopApp'] ?? null) ? $dSettings['desktopApp'] : [];
+            $cfgVer = ltrim(trim((string)($dCfg['version'] ?? '')), 'vV');
+            $defVer = ltrim(trim((string)($dDef['version'] ?? '2.0.2')), 'vV') ?: '2.0.2';
+            $useDef = ($cfgVer === '' || version_compare($defVer, $cfgVer, '>'));
+            $dVer = $useDef ? $defVer : $cfgVer;
+            $feedBase = rtrim(trim((string)(($useDef ? ($dDef['updateFeedUrl'] ?? '') : ($dCfg['updateFeedUrl'] ?? '')) ?: 'https://github.com/pakrizwan69/flow/releases/latest/download')), '/');
+            $cfgDlUrl = trim((string)($useDef ? ($dDef['downloadUrl'] ?? '') : ($dCfg['downloadUrl'] ?? '')));
+            $cfgFileName = basename(trim((string)($useDef ? ($dDef['fileName'] ?? '') : ($dCfg['fileName'] ?? ''))));
+
+            if ($safeSubBase === '') {
+                if (preg_match('#^https?://#i', $cfgDlUrl)) {
+                    $upstreamUrl = $cfgDlUrl;
+                    $urlPathBase = basename((string)(parse_url($cfgDlUrl, PHP_URL_PATH) ?: ''));
+                    if ($urlPathBase !== '' && preg_match('/\.(?:exe|dmg|zip)$/i', $urlPathBase)) {
+                        $expectedFile = $urlPathBase;
+                    }
+                } elseif (preg_match('#^https?://#i', $feedBase) && stripos($feedBase, '/downloads/desktop') === false) {
+                    $upstreamUrl = $feedBase . '/PakFlow-Setup-' . rawurlencode($dVer) . '.exe';
+                }
+                if ($expectedFile === '') {
+                    $expectedFile = ($cfgFileName !== '' && preg_match('/\.(?:exe|dmg|zip)$/i', $cfgFileName))
+                        ? $cfgFileName
+                        : ('PakFlow-Setup-' . $dVer . '.exe');
+                }
+            } elseif (preg_match('#^https?://#i', $feedBase) && stripos($feedBase, '/downloads/desktop') === false) {
+                $upstreamUrl = $feedBase . '/' . rawurlencode($safeSubBase);
+            }
+        } catch (\Throwable $_) {}
+
+        $extLow = strtolower(pathinfo($expectedFile, PATHINFO_EXTENSION));
+        $isFeedMeta = ($extLow === 'yml' || $extLow === 'yaml');
         $targetDesk = null;
-        if ($subRel !== '') {
-            $cand = $safeResolve($deskDir, basename($subRel));
-            if ($cand !== null) {
-                $targetDesk = $cand;
+
+        // 1) Check exact versioned file in local VPS cache first (for latest.yml, refresh every 5 min if upstream is configured)
+        if ($expectedFile !== '') {
+            $cand = $safeResolve($deskDir, $expectedFile);
+            if ($cand !== null && is_file($cand) && is_readable($cand) && (@filesize($cand) ?: 0) > 0) {
+                $cacheStale = ($isFeedMeta && $upstreamUrl !== '' && (time() - (@filemtime($cand) ?: 0)) > 300);
+                if (!$cacheStale) {
+                    $targetDesk = $cand;
+                }
             }
         }
-        if ($targetDesk === null && $subRel === '' && is_dir($deskDir)) {
+        // 2) If no upstream URL configured, fall back to latest manually uploaded installer in data/desktop_app/
+        if ($targetDesk === null && $safeSubBase === '' && $upstreamUrl === '' && is_dir($deskDir)) {
             $installers = array_merge(
                 glob($deskDir . DIRECTORY_SEPARATOR . '*.exe') ?: [],
                 glob($deskDir . DIRECTORY_SEPARATOR . '*.dmg') ?: [],
@@ -156,39 +211,154 @@ if (($method === 'GET' || $method === 'HEAD') && str_starts_with($reqPath, '/dow
                 $targetDesk = $installers[0];
             }
         }
+
         if ($targetDesk !== null && is_file($targetDesk) && is_readable($targetDesk)) {
             $bName = basename($targetDesk);
-            $extLow = strtolower(pathinfo($bName, PATHINFO_EXTENSION));
-            $mime = $extLow === 'yml' || $extLow === 'yaml'
-                ? 'text/yaml; charset=utf-8'
-                : ($extLow === 'blockmap' ? 'application/octet-stream' : 'application/octet-stream');
-            $dispName = ($extLow === 'yml' || $extLow === 'yaml' || $extLow === 'blockmap') ? null : $bName;
+            $bExt = strtolower(pathinfo($bName, PATHINFO_EXTENSION));
+            $mime = ($bExt === 'yml' || $bExt === 'yaml') ? 'text/yaml; charset=utf-8' : 'application/octet-stream';
+            $dispName = ($bExt === 'yml' || $bExt === 'yaml' || $bExt === 'blockmap') ? null : $bName;
             Http::sendFile($targetDesk, $mime, $dispName, 'no-cache, must-revalidate');
         }
-        // Fallback: redirect /downloads/desktop (or latest.yml/.blockmap) to configured GitHub Releases URL so it never 404s
-        try {
-            $dSettings = \App\Db::readSettings();
-            $dDef = \App\Db::defaultSettings()['desktopApp'] ?? [];
-            $dCfg = is_array($dSettings['desktopApp'] ?? null) ? $dSettings['desktopApp'] : [];
-            $cfgVer = ltrim(trim((string)($dCfg['version'] ?? '')), 'vV');
-            $defVer = ltrim(trim((string)($dDef['version'] ?? '1.0.15')), 'vV') ?: '1.0.15';
-            $useDef = ($cfgVer === '' || version_compare($defVer, $cfgVer, '>'));
-            $dVer = $useDef ? $defVer : $cfgVer;
-            $feedBase = rtrim(trim((string)(($useDef ? ($dDef['updateFeedUrl'] ?? '') : ($dCfg['updateFeedUrl'] ?? '')) ?: 'https://github.com/pakrizwan69/flow/releases/latest/download')), '/');
-            $cfgDlUrl = trim((string)($useDef ? ($dDef['downloadUrl'] ?? '') : ($dCfg['downloadUrl'] ?? '')));
-            if ($subRel === '') {
-                $redirUrl = (preg_match('#^https?://#i', $cfgDlUrl))
-                    ? $cfgDlUrl
-                    : ($feedBase . '/PakFlow-Setup-' . rawurlencode($dVer) . '.exe');
-                header('Cache-Control: no-store');
-                header('Location: ' . $redirUrl, true, 302);
-                exit;
-            } elseif (preg_match('#^https?://#i', $feedBase) && stripos($feedBase, '/downloads/desktop') === false) {
-                header('Cache-Control: no-store');
-                header('Location: ' . $feedBase . '/' . rawurlencode(basename($subRel)), true, 302);
+
+        // 3) Transparent Server-Side Stream + Cache Proxy (NO 302 redirect -> GitHub repo URL stays 100% hidden!)
+        if ($upstreamUrl !== '' && function_exists('curl_init')) {
+            if (!is_dir($deskDir)) {
+                @mkdir($deskDir, 0755, true);
+            }
+            $isHeadReq = ($method === 'HEAD');
+            $mime = $isFeedMeta ? 'text/yaml; charset=utf-8' : 'application/octet-stream';
+            $dispName = ($isFeedMeta || $extLow === 'blockmap') ? null : ($expectedFile ?: ('PakFlow-Setup-' . $dVer . '.exe'));
+
+            if ($isHeadReq) {
+                $chH = curl_init($upstreamUrl);
+                curl_setopt_array($chH, [
+                    CURLOPT_NOBODY => true,
+                    CURLOPT_FOLLOWLOCATION => true,
+                    CURLOPT_MAXREDIRS => 5,
+                    CURLOPT_TIMEOUT => 15,
+                    CURLOPT_CONNECTTIMEOUT => 8,
+                    CURLOPT_USERAGENT => 'PakFlow-Release-Proxy/1.0',
+                    CURLOPT_SSL_VERIFYPEER => true,
+                ]);
+                curl_exec($chH);
+                $codeH = (int)curl_getinfo($chH, CURLINFO_HTTP_CODE);
+                $lenH = (int)curl_getinfo($chH, CURLINFO_CONTENT_LENGTH_DOWNLOAD);
+                curl_close($chH);
+                if ($codeH >= 200 && $codeH < 300) {
+                    http_response_code(200);
+                    header('Content-Type: ' . $mime);
+                    header('Cache-Control: no-cache, must-revalidate');
+                    header('Accept-Ranges: bytes');
+                    if ($dispName !== null) {
+                        header('Content-Disposition: attachment; filename="' . str_replace('"', '', $dispName) . '"');
+                    }
+                    if ($lenH > 0) {
+                        header('Content-Length: ' . $lenH);
+                    }
+                    exit;
+                }
+                Http::json(['success' => false, 'error' => 'DesktopAppUnavailable', 'message' => 'Desktop App release is currently unavailable.'], 502);
+            }
+
+            while (ob_get_level() > 0) {
+                ob_end_clean();
+            }
+            if (session_status() === PHP_SESSION_ACTIVE) {
+                @session_write_close();
+            }
+            @ini_set('zlib.output_compression', '0');
+            @set_time_limit(0);
+
+            $cacheFinalPath = ($expectedFile !== '' && is_dir($deskDir) && is_writable($deskDir))
+                ? ($deskDir . DIRECTORY_SEPARATOR . $expectedFile)
+                : '';
+            $cacheTmpPath = $cacheFinalPath !== ''
+                ? ($deskDir . DIRECTORY_SEPARATOR . '.tmp_' . $expectedFile . '.' . getmypid() . '.' . mt_rand(1000, 9999))
+                : '';
+            $cacheFp = $cacheTmpPath !== '' ? @fopen($cacheTmpPath, 'wb') : false;
+
+            $upstreamStatus = 0;
+            $upstreamLen = -1;
+            $headersSentToClient = false;
+            $bytesWritten = 0;
+            $clientAborted = false;
+
+            $ch = curl_init($upstreamUrl);
+            curl_setopt_array($ch, [
+                CURLOPT_FOLLOWLOCATION => true,
+                CURLOPT_MAXREDIRS => 6,
+                CURLOPT_CONNECTTIMEOUT => 12,
+                CURLOPT_TIMEOUT => 0,
+                CURLOPT_BUFFERSIZE => 262144,
+                CURLOPT_USERAGENT => 'PakFlow-Release-Proxy/1.0',
+                CURLOPT_SSL_VERIFYPEER => true,
+                CURLOPT_HEADERFUNCTION => static function ($chH, string $hdrLine) use (&$upstreamStatus, &$upstreamLen): int {
+                    $trimmed = trim($hdrLine);
+                    if (preg_match('#^HTTP/\S+\s+(\d{3})#i', $trimmed, $hm)) {
+                        $upstreamStatus = (int)$hm[1];
+                        $upstreamLen = -1;
+                    } elseif (stripos($trimmed, 'Content-Length:') === 0) {
+                        $val = (int)trim(substr($trimmed, strlen('Content-Length:')));
+                        if ($val >= 0) {
+                            $upstreamLen = $val;
+                        }
+                    }
+                    return strlen($hdrLine);
+                },
+                CURLOPT_WRITEFUNCTION => static function ($chW, string $chunk) use (
+                    &$headersSentToClient, &$upstreamStatus, &$upstreamLen, &$bytesWritten, &$clientAborted,
+                    $cacheFp, $mime, $dispName
+                ): int {
+                    if ($upstreamStatus >= 400) {
+                        return 0;
+                    }
+                    if (!$headersSentToClient) {
+                        $headersSentToClient = true;
+                        http_response_code(200);
+                        header('Content-Type: ' . $mime);
+                        header('Cache-Control: no-cache, must-revalidate');
+                        header('X-Accel-Buffering: no');
+                        header('X-LiteSpeed-Cache-Control: no-cache');
+                        header('Content-Transfer-Encoding: binary');
+                        if ($dispName !== null) {
+                            header('Content-Disposition: attachment; filename="' . str_replace('"', '', $dispName) . '"');
+                        }
+                        if ($upstreamLen > 0) {
+                            header('Content-Length: ' . $upstreamLen);
+                        }
+                    }
+                    $len = strlen($chunk);
+                    if ($cacheFp !== false) {
+                        @fwrite($cacheFp, $chunk);
+                    }
+                    echo $chunk;
+                    flush();
+                    $bytesWritten += $len;
+                    if (connection_aborted()) {
+                        $clientAborted = true;
+                        return 0;
+                    }
+                    return $len;
+                },
+            ]);
+            $ok = curl_exec($ch);
+            $finalCode = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
+            curl_close($ch);
+
+            if ($cacheFp !== false) {
+                @fclose($cacheFp);
+            }
+            $completeDownload = $ok && !$clientAborted && $finalCode >= 200 && $finalCode < 300
+                && $bytesWritten > 0 && ($upstreamLen <= 0 || $bytesWritten >= $upstreamLen);
+            if ($completeDownload && $cacheTmpPath !== '' && $cacheFinalPath !== '' && is_file($cacheTmpPath)) {
+                @rename($cacheTmpPath, $cacheFinalPath);
+            } elseif ($cacheTmpPath !== '' && is_file($cacheTmpPath)) {
+                @unlink($cacheTmpPath);
+            }
+            if ($headersSentToClient) {
                 exit;
             }
-        } catch (\Throwable $_) {}
+        }
         Http::json(['success' => false, 'error' => 'DesktopAppNotFound', 'message' => 'Desktop App release file has not been uploaded yet.'], 404);
     }
 

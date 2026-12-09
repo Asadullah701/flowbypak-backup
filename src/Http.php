@@ -243,16 +243,88 @@ final class Http
         if ($downloadName !== null) {
             header('Content-Disposition: attachment; filename="' . str_replace('"', '', $downloadName) . '"');
         }
+        header('Accept-Ranges: bytes');
+        header('X-Accel-Buffering: no');
+
+        $isHead = strtoupper((string)($_SERVER['REQUEST_METHOD'] ?? 'GET')) === 'HEAD';
+        $totalSize = ($size !== false) ? (int)$size : 0;
+        $rangeHeader = trim((string)($_SERVER['HTTP_RANGE'] ?? ''));
+
+        if ($totalSize > 0 && $rangeHeader !== '' && preg_match('/^bytes=(\d*)-(\d*)$/i', $rangeHeader, $rm)) {
+            $start = ($rm[1] !== '') ? (int)$rm[1] : 0;
+            $end = ($rm[2] !== '') ? (int)$rm[2] : ($totalSize - 1);
+            if ($rm[1] === '' && $rm[2] !== '') {
+                $suffix = (int)$rm[2];
+                $start = max(0, $totalSize - $suffix);
+                $end = $totalSize - 1;
+            }
+            if ($start > $end || $start >= $totalSize) {
+                header('Content-Range: bytes */' . $totalSize);
+                http_response_code(416);
+                exit;
+            }
+            $end = min($end, $totalSize - 1);
+            $chunkLen = ($end - $start) + 1;
+            http_response_code(206);
+            header("Content-Range: bytes {$start}-{$end}/{$totalSize}");
+            header('Content-Length: ' . $chunkLen);
+            if ($isHead) {
+                exit;
+            }
+            while (ob_get_level() > 0) {
+                ob_end_clean();
+            }
+            if (session_status() === PHP_SESSION_ACTIVE) {
+                @session_write_close();
+            }
+            @set_time_limit(0);
+            $fp = @fopen($filePath, 'rb');
+            if ($fp !== false) {
+                @fseek($fp, $start);
+                $remaining = $chunkLen;
+                while ($remaining > 0 && !feof($fp) && !connection_aborted()) {
+                    $buf = fread($fp, min(262144, $remaining));
+                    if ($buf === false || $buf === '') {
+                        break;
+                    }
+                    echo $buf;
+                    flush();
+                    $remaining -= strlen($buf);
+                }
+                @fclose($fp);
+            }
+            exit;
+        }
 
         if ($size !== false) {
             header('Content-Length: ' . $size);
+        }
+        if ($isHead) {
+            exit;
         }
 
         // Clear output buffers before streaming binary bytes
         while (ob_get_level() > 0) {
             ob_end_clean();
         }
-        readfile($filePath);
+        if (session_status() === PHP_SESSION_ACTIVE) {
+            @session_write_close();
+        }
+        @set_time_limit(0);
+        $fp = @fopen($filePath, 'rb');
+        if ($fp !== false) {
+            while (!feof($fp) && !connection_aborted()) {
+                $buf = fread($fp, 262144);
+                if ($buf === false || $buf === '') {
+                    break;
+                }
+                echo $buf;
+                flush();
+            }
+            @fclose($fp);
+        } else {
+            readfile($filePath);
+        }
         exit;
     }
 

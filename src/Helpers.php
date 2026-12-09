@@ -216,6 +216,12 @@ public const ADMIN_PASSWORD = 'admin@123';
         if (self::$liveActivityTableReady || !Database::isEnabled()) {
             return;
         }
+        // Cross-request disk stamp prevents per-request CREATE TABLE / SHOW COLUMNS MySQL Metadata Locks!
+        $stampFile = Db::dataDir() . DIRECTORY_SEPARATOR . '.schema_live_activity_v3.ok';
+        if (is_file($stampFile)) {
+            self::$liveActivityTableReady = true;
+            return;
+        }
         try {
             $pdo = Database::pdo();
             $pdo->exec(
@@ -305,6 +311,7 @@ public const ADMIN_PASSWORD = 'admin@123';
                 }
             }
             self::$liveActivityTableReady = true;
+            @file_put_contents($stampFile, (string)time());
         } catch (\Throwable $e) {
             // Non-fatal: never block user traffic if telemetry table init fails
         }
@@ -972,8 +979,11 @@ public const ADMIN_PASSWORD = 'admin@123';
                     ? (int)$existing['first_seen_at']
                     : $now;
 
-                if (!$isCookieFetch && !$isEtag304 && !$isProjectsHit && $creditsUsedDelta <= 0 && $endpoint !== '/auth/login' && is_array($existing) && $prevDay === $todayPkt && ($now - $prevLast) < 45) {
-                    return ['cookieFetches1h' => $prevCookie1h, 'slotsHitCount' => count($prevSlots1h ?: $prevSlots)];
+                // Skip redundant live_activity DB writes within 120s-300s when no security-critical event occurred
+                // (For /user/projects, once projects_hits >= 1 is recorded today, avoid writing on every poll!)
+                $skipProjectsWrite = ($isProjectsHit && $prevProjectsHits >= 1 && ($now - $prevLast) < 300);
+                if (!$isCookieFetch && !$isEtag304 && (!$isProjectsHit || $skipProjectsWrite) && $creditsUsedDelta <= 0 && $endpoint !== '/auth/login' && is_array($existing) && $prevDay === $todayPkt && ($now - $prevLast) < 120) {
+                    return ['cookieFetches1h' => $prevCookie1h, 'cookieFetches5m' => $prevCookie5m, 'slotsHitCount' => count($prevSlots1h ?: $prevSlots), 'creditsUsedToday' => $prevCreditsToday];
                 }
 
                 if ($prevDay !== $todayPkt) {

@@ -444,8 +444,14 @@ final class AdminRoutes
             $settings = Db::readSettings();
             $eff = self::resolveEffectiveAppConfigs($settings);
             $dApp = $eff['desktopApp'];
-            // Never expose raw proxy credentials on public unauthenticated config
+            // Never expose raw proxy credentials or GitHub repository URLs on public config
             unset($dApp['proxies']);
+            $proto = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') || (($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '') === 'https') ? 'https' : 'http';
+            $host = trim((string)($_SERVER['HTTP_HOST'] ?? 'flowbypak.com')) ?: 'flowbypak.com';
+            if (!empty($dApp['enabled']) || !empty($dApp['downloadUrl'])) {
+                $dApp['downloadUrl'] = '/downloads/desktop';
+                $dApp['updateFeedUrl'] = $proto . '://' . $host . '/downloads/desktop/';
+            }
             Http::json([
                 'success' => true,
                 'desktopApp' => $dApp,
@@ -1829,7 +1835,10 @@ final class AdminRoutes
         $eff = self::resolveEffectiveAppConfigs($settings);
         $mobResolved = $eff['mobileApp'];
         $deskResolved = $eff['desktopApp'];
-        unset($deskResolved['proxies']);
+        unset($deskResolved['proxies'], $deskResolved['updateFeedUrl']);
+        if (!empty($deskResolved['enabled']) || !empty($deskResolved['downloadUrl'])) {
+            $deskResolved['downloadUrl'] = '/downloads/desktop';
+        }
         $flowExt = $settings['extensions']['flow'] ?? ($defaults['extensions']['flow'] ?? []);
         $extRange = Helpers::getAllowedExtVersionRange($settings);
         $rawAccessPolicy = array_merge($defaults['accessPolicy'], is_array($settings['accessPolicy'] ?? null) ? $settings['accessPolicy'] : []);
