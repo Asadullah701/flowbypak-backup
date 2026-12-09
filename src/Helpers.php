@@ -1458,7 +1458,28 @@ public const ADMIN_PASSWORD = 'admin@123';
         }
         return stripos($ua, 'Macintosh') !== false
             || stripos($ua, 'Mac OS X') !== false
-            || str_contains($plat, 'macos');
+            || stripos($ua, 'MacIntel') !== false
+            || stripos($ua, 'MacPPC') !== false
+            || stripos($ua, 'Mac68K') !== false
+            || str_contains($plat, 'macos')
+            || str_contains($plat, 'mac os');
+    }
+
+    public static function resolveEffectiveAccessPolicyForClient(array $accessPolicy): array
+    {
+        $isMac = self::isRequestFromMacOS();
+        $rawDisabled = !empty($accessPolicy['disableAllExtensions']);
+        $allowMac = !empty($accessPolicy['allowMacExtensions']);
+        $macAllowed = $rawDisabled && $allowMac && $isMac;
+
+        $out = $accessPolicy;
+        $out['clientIsMacOS'] = $isMac;
+        $out['rawDisableAllExtensions'] = $rawDisabled;
+        $out['macExtensionAllowed'] = $macAllowed;
+        if ($macAllowed) {
+            $out['disableAllExtensions'] = false;
+        }
+        return $out;
     }
 
     public static function isAllExtensionsDisabled(?array $settings = null): bool

@@ -680,10 +680,10 @@ final class AuthRoutes
         $safeUser = Helpers::formatSafeUser($user);
         $supportWa = Helpers::resolveUserSupportWhatsapp($user, $settings);
         $safeUser['supportWhatsapp'] = $supportWa;
-        $accessPolicy = array_merge(
+        $accessPolicy = Helpers::resolveEffectiveAccessPolicyForClient(array_merge(
             Db::defaultSettings()['accessPolicy'],
             is_array($settings['accessPolicy'] ?? null) ? $settings['accessPolicy'] : []
-        );
+        ));
         $flowSlotsForUser = Db::readSlotsByMode('google_flow');
         if (!Helpers::clientSupportsDynamicSlots()) {
             $flowSlotsForUser = array_values(array_filter($flowSlotsForUser, static fn($s): bool => (int)($s['slotNumber'] ?? 0) <= 10));
@@ -734,10 +734,10 @@ final class AuthRoutes
         $safeUser = Helpers::formatSafeUser($user);
         $supportWa = Helpers::resolveUserSupportWhatsapp($user, $settings);
         $safeUser['supportWhatsapp'] = $supportWa;
-        $accessPolicy = array_merge(
+        $accessPolicy = Helpers::resolveEffectiveAccessPolicyForClient(array_merge(
             Db::defaultSettings()['accessPolicy'],
             is_array($settings['accessPolicy'] ?? null) ? $settings['accessPolicy'] : []
-        );
+        ));
         $flowSlotsForUser = Db::readSlotsByMode('google_flow');
         if (!Helpers::clientSupportsDynamicSlots()) {
             $flowSlotsForUser = array_values(array_filter($flowSlotsForUser, static fn($s): bool => (int)($s['slotNumber'] ?? 0) <= 10));

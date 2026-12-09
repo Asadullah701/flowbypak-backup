@@ -90,6 +90,25 @@ $__pfDeskLabel = 'Download Desktop App' . ($__pfDeskApp['version'] !== '' ? (' (
 $__pfMobStyle = $__pfMobApp['enabled'] ? 'display:inline-flex;' : 'display:none;';
 $__pfMobHref = htmlspecialchars($__pfMobApp['downloadUrl'] ?: '/downloads/mobile-app', ENT_QUOTES, 'UTF-8');
 $__pfMobLabel = 'Download Mobile App' . ($__pfMobApp['version'] !== '' ? (' (v' . htmlspecialchars($__pfMobApp['version'], ENT_QUOTES, 'UTF-8') . ')') : '');
+$__pfReqUa = (string)($_SERVER['HTTP_USER_AGENT'] ?? '');
+$__pfReqPlat = strtolower(trim((string)($_SERVER['HTTP_SEC_CH_UA_PLATFORM'] ?? '')));
+$__pfIsMacClient = (
+    stripos($__pfReqUa, 'Windows') === false
+    && stripos($__pfReqUa, 'Android') === false
+    && stripos($__pfReqUa, 'iPhone') === false
+    && stripos($__pfReqUa, 'iPad') === false
+    && stripos($__pfReqUa, 'iPod') === false
+    && (
+        stripos($__pfReqUa, 'Macintosh') !== false
+        || stripos($__pfReqUa, 'Mac OS X') !== false
+        || stripos($__pfReqUa, 'MacIntel') !== false
+        || str_contains($__pfReqPlat, 'macos')
+        || str_contains($__pfReqPlat, 'mac os')
+    )
+);
+if (!headers_sent()) {
+    header('Vary: User-Agent, Sec-CH-UA-Platform');
+}
 ?>
 <!DOCTYPE html>
 <html lang="en">
@@ -98,6 +117,7 @@ $__pfMobLabel = 'Download Mobile App' . ($__pfMobApp['version'] !== '' ? (' (v' 
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="google-site-verification" content="wR4H4lO2yGQYZdAm1085Thn0qJfRDfga3RLeJjZ1zOc" />
   <title>PakFlow — Google Flow AI</title>
+  <script>window.__PF_SERVER_IS_MAC = <?= $__pfIsMacClient ? 'true' : 'false' ?>;</script>
   <link rel="icon" href="/flowbypak-logo.png" />
   <link rel="preload" as="image" href="/flowbypak-logo.png" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -4316,7 +4336,7 @@ $__pfMobLabel = 'Download Mobile App' . ($__pfMobApp['version'] !== '' ? (' (v' 
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="5" y="2" width="14" height="20" rx="2" ry="2"/><line x1="12" y1="18" x2="12.01" y2="18"/></svg>
               <span id="heroMobileAppText"><?= $__pfMobLabel ?></span>
             </a>
-            <a href="/downloads/<?= $__pfExtZipName ?>" download="<?= $__pfExtZipName ?>" id="heroZipFallbackLink" style="display:none;align-items:center;gap:5px;font-size:12px;font-weight:600;color:#94a3b8;text-decoration:none;padding:6px 10px;border-radius:8px;border:1px solid rgba(255,255,255,0.08);background:rgba(255,255,255,0.03);">Manual ZIP (Mobile)</a>
+            <a href="/downloads/<?= $__pfExtZipName ?>" download="<?= $__pfExtZipName ?>" id="heroZipFallbackLink" style="display:none;align-items:center;gap:5px;font-size:12px;font-weight:600;color:#94a3b8;text-decoration:none;padding:6px 10px;border-radius:8px;border:1px solid rgba(255,255,255,0.08);background:rgba(255,255,255,0.03);">Manual ZIP (Mac / Mobile)</a>
           </div>
         </div>
       </div>
@@ -4780,6 +4800,8 @@ $__pfMobLabel = 'Download Mobile App' . ($__pfMobApp['version'] !== '' ? (' (v' 
 
           const isMacOSBrowser = (() => {
             try {
+              if (window.__PF_SERVER_IS_MAC === true) return true;
+              if (data && data.accessPolicy && (data.accessPolicy.clientIsMacOS === true || data.accessPolicy.macExtensionAllowed === true)) return true;
               const ua = navigator.userAgent || '';
               const plat = (navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || '';
               if (/iPhone|iPad|iPod|Android|Windows/i.test(ua)) return false;
@@ -4788,10 +4810,13 @@ $__pfMobLabel = 'Download Mobile App' . ($__pfMobApp['version'] !== '' ? (' (v' 
               return false;
             }
           })();
-          const rawAllExtDisabled = Boolean(data && data.accessPolicy && data.accessPolicy.disableAllExtensions);
+          const rawAllExtDisabled = Boolean(data && data.accessPolicy && (data.accessPolicy.disableAllExtensions || data.accessPolicy.rawDisableAllExtensions));
           const allowMacExt = Boolean(data && data.accessPolicy && data.accessPolicy.allowMacExtensions);
-          const macExempt = isMacOSBrowser && allowMacExt;
-          const allExtDisabled = rawAllExtDisabled && !macExempt;
+          const macExempt = Boolean(
+            (data && data.accessPolicy && data.accessPolicy.macExtensionAllowed) ||
+            (isMacOSBrowser && allowMacExt)
+          );
+          const allExtDisabled = Boolean(data && data.accessPolicy && data.accessPolicy.disableAllExtensions) && !macExempt;
           const rawCutoffMsg = String((data && data.accessPolicy && data.accessPolicy.disableAllExtensionsMessage) || '').trim();
           const legacyCutoffDefaults = [
             'Chrome Extension access is currently disabled by Admin. Please use the PakFlow Desktop App or Mobile App from your User Panel.',
@@ -4817,9 +4842,10 @@ $__pfMobLabel = 'Download Mobile App' . ($__pfMobApp['version'] !== '' ? (' (v' 
             mobLabel: 'Mobile App' + (mobApp && mobApp.version ? (' v' + String(mobApp.version).replace(/^v/i, '')) : ''),
           });
 
-          const flowExt = data && data.extensions && data.extensions.flow ? data.extensions.flow : null;
-          if (!flowExt) return;
-          const ver = String(flowExt.version || '1.7').replace(/^v/i, '');
+          const flowExt = (data && data.extensions && data.extensions.flow)
+            ? data.extensions.flow
+            : { version: '<?= $__pfExtSafeVer ?>', fileName: '<?= $__pfExtZipName ?>', downloadUrl: '/downloads/latest' };
+          const ver = String(flowExt.version || '<?= $__pfExtSafeVer ?>').replace(/^v/i, '');
           const fileName = String(flowExt.fileName || ('PakFlow_v' + ver + '.zip'));
           const dlUrl = String(flowExt.downloadUrl || ('/downloads/' + fileName));
           const webStoreUrl = String(flowExt.webStoreUrl || '').trim();
@@ -4850,8 +4876,21 @@ $__pfMobLabel = 'Download Mobile App' . ($__pfMobApp['version'] !== '' ? (' (v' 
             return;
           } else {
             if (topLink) topLink.style.display = '';
-            if (ddLink) ddLink.style.display = '';
-            if (heroExtBtn) heroExtBtn.style.display = '';
+            if (ddLink) ddLink.style.display = 'flex';
+            if (heroExtBtn) {
+              heroExtBtn.style.display = 'inline-flex';
+              if (isMacOSBrowser) {
+                heroExtBtn.style.borderColor = 'rgba(16,185,129,0.6)';
+                heroExtBtn.style.background = 'rgba(16,185,129,0.22)';
+                heroExtBtn.style.color = '#ecfdf5';
+              }
+            }
+          }
+
+          if (isMacOSBrowser && showDesk && /\.exe$/i.test(String((deskApp && deskApp.fileName) || 'PakFlow-Setup.exe'))) {
+            const winDeskLabel = 'Desktop App (Windows' + (deskApp && deskApp.version ? (' v' + String(deskApp.version).replace(/^v/i, '')) : '') + ')';
+            if (heroDeskTxt) heroDeskTxt.textContent = winDeskLabel;
+            if (ddDeskTxt) ddDeskTxt.textContent = winDeskLabel;
           }
 
           if (isWebStore) {
@@ -4867,8 +4906,8 @@ $__pfMobLabel = 'Download Mobile App' . ($__pfMobApp['version'] !== '' ? (' (v' 
               ddLink.removeAttribute('download');
               ddLink.setAttribute('target', '_blank');
               ddLink.setAttribute('rel', 'noopener noreferrer');
-              if (ddText) ddText.textContent = 'Add to Chrome (1-Click)';
-              else ddLink.textContent = 'Add to Chrome (1-Click)';
+              if (ddText) ddText.textContent = isMacOSBrowser ? 'Add Chrome Extension (macOS)' : 'Add to Chrome (1-Click)';
+              else ddLink.textContent = isMacOSBrowser ? 'Add Chrome Extension (macOS)' : 'Add to Chrome (1-Click)';
             }
             if (heroExtBtn) {
               heroExtBtn.setAttribute('href', storeCandidate);
@@ -4876,13 +4915,14 @@ $__pfMobLabel = 'Download Mobile App' . ($__pfMobApp['version'] !== '' ? (' (v' 
               heroExtBtn.setAttribute('target', '_blank');
               heroExtBtn.setAttribute('rel', 'noopener noreferrer');
             }
-            if (heroExtTxt) heroExtTxt.textContent = 'Add to Chrome (1-Click)';
+            if (heroExtTxt) heroExtTxt.textContent = isMacOSBrowser ? 'Add Chrome Extension (macOS)' : 'Add to Chrome (1-Click)';
             if (heroZipFallback) {
               heroZipFallback.setAttribute('href', zipFallbackHref);
               heroZipFallback.setAttribute('download', fileName);
+              heroZipFallback.textContent = isMacOSBrowser ? 'Download Extension ZIP (macOS)' : 'Manual ZIP (Mac / Mobile)';
               heroZipFallback.style.display = 'inline-flex';
             }
-            if (step1Title) step1Title.textContent = 'Add 1-Click Chrome Extension';
+            if (step1Title) step1Title.textContent = isMacOSBrowser ? 'Install Chrome Extension (macOS)' : 'Add 1-Click Chrome Extension';
             if (step1Desc) step1Desc.textContent = 'Click Add to Chrome above — automatic updates install silently in the background.';
           } else {
             if (topLink) {
@@ -4897,8 +4937,8 @@ $__pfMobLabel = 'Download Mobile App' . ($__pfMobApp['version'] !== '' ? (' (v' 
               ddLink.setAttribute('download', fileName);
               ddLink.removeAttribute('target');
               ddLink.removeAttribute('rel');
-              if (ddText) ddText.textContent = 'Get Extension (v' + ver + ')';
-              else ddLink.textContent = 'Get Extension (v' + ver + ')';
+              if (ddText) ddText.textContent = isMacOSBrowser ? ('Download Extension (macOS v' + ver + ')') : ('Get Extension (v' + ver + ')');
+              else ddLink.textContent = isMacOSBrowser ? ('Download Extension (macOS v' + ver + ')') : ('Get Extension (v' + ver + ')');
             }
             if (heroExtBtn) {
               heroExtBtn.setAttribute('href', dlUrl);
@@ -4906,9 +4946,9 @@ $__pfMobLabel = 'Download Mobile App' . ($__pfMobApp['version'] !== '' ? (' (v' 
               heroExtBtn.removeAttribute('target');
               heroExtBtn.removeAttribute('rel');
             }
-            if (heroExtTxt) heroExtTxt.textContent = 'Download Extension (v' + ver + ')';
+            if (heroExtTxt) heroExtTxt.textContent = isMacOSBrowser ? ('Download Extension (macOS v' + ver + ')') : ('Download Extension (v' + ver + ')');
             if (heroZipFallback) heroZipFallback.style.display = 'none';
-            if (step1Title) step1Title.textContent = 'Install Latest Extension';
+            if (step1Title) step1Title.textContent = isMacOSBrowser ? 'Install Extension on macOS' : 'Install Latest Extension';
             if (step1Desc) step1Desc.textContent = 'Download the Chrome extension above and load it once in Chrome Extensions.';
           }
           if (topLabel) topLabel.textContent = releaseText;

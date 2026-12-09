@@ -502,10 +502,10 @@ final class CookieSlotRoutes
         $assignedServer = !$isNanoMode
             ? Helpers::computeUserAssignedSlot($access['user'] ?? null, $scopedSlots, $settings)
             : null;
-        $accessPolicy = array_merge(
+        $accessPolicy = Helpers::resolveEffectiveAccessPolicyForClient(array_merge(
             Db::defaultSettings()['accessPolicy'],
             is_array($settings['accessPolicy'] ?? null) ? $settings['accessPolicy'] : []
-        );
+        ));
         $singleSlotInlineOnly = !isset($accessPolicy['singleSlotInlineCookies']) || !empty($accessPolicy['singleSlotInlineCookies']);
         $allowedInlineSlotNum = 0;
         if ($includeCookies && $singleSlotInlineOnly) {
@@ -657,10 +657,10 @@ final class CookieSlotRoutes
             'slotVersionTs' => $slotVersionTs,
         ]);
         $settings = Db::readSettings();
-        $policy = array_merge(
+        $policy = Helpers::resolveEffectiveAccessPolicyForClient(array_merge(
             Db::defaultSettings()['accessPolicy'],
             is_array($settings['accessPolicy'] ?? null) ? $settings['accessPolicy'] : []
-        );
+        ));
         $extVerNow = Helpers::getPakFlowExtVersionString();
         $platCheckMob = Helpers::detectClientPlatform($extVerNow);
         if ($platCheckMob['clientType'] === 'android') {

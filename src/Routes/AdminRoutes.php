@@ -1832,9 +1832,13 @@ final class AdminRoutes
         unset($deskResolved['proxies']);
         $flowExt = $settings['extensions']['flow'] ?? ($defaults['extensions']['flow'] ?? []);
         $extRange = Helpers::getAllowedExtVersionRange($settings);
-        $sigHash = substr(md5(json_encode([$rev, $mobResolved, $deskResolved, $flowExt, $extRange['min'], $extRange['max'], !empty($settings['accessPolicy']['disableAllExtensions']), !empty($settings['accessPolicy']['allowMacExtensions'])])), 0, 12);
+        $rawAccessPolicy = array_merge($defaults['accessPolicy'], is_array($settings['accessPolicy'] ?? null) ? $settings['accessPolicy'] : []);
+        $effectiveAccessPolicy = Helpers::resolveEffectiveAccessPolicyForClient($rawAccessPolicy);
+        $isMacClient = !empty($effectiveAccessPolicy['clientIsMacOS']);
+        $sigHash = substr(md5(json_encode([$rev, $mobResolved, $deskResolved, $flowExt, $extRange['min'], $extRange['max'], !empty($rawAccessPolicy['disableAllExtensions']), !empty($rawAccessPolicy['allowMacExtensions']), $isMacClient])), 0, 12);
         $etag = "W/\"pubset-{$rev}-{$sigHash}\"";
-        header('Cache-Control: no-cache');
+        header('Cache-Control: no-store, no-cache, must-revalidate, private');
+        header('Vary: User-Agent, Sec-CH-UA-Platform');
         header("ETag: $etag");
         if (Http::header('if-none-match') === $etag) {
             http_response_code(304);
@@ -1874,7 +1878,7 @@ final class AdminRoutes
             'latestExtVersion' => $extRange['min'],
             'minExtVersion' => $extRange['min'],
             'maxExtVersion' => $extRange['max'],
-            'accessPolicy' => array_merge($defaults['accessPolicy'], is_array($settings['accessPolicy'] ?? null) ? $settings['accessPolicy'] : []),
+            'accessPolicy' => $effectiveAccessPolicy,
             'serverShuffle' => array_diff_key(
                 array_merge($defaults['serverShuffle'], is_array($settings['serverShuffle'] ?? null) ? $settings['serverShuffle'] : []),
                 ['equalAssignments' => true, 'equalSummary' => true]
