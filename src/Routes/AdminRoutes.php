@@ -2114,6 +2114,13 @@ final class AdminRoutes
         $perUserSlotEpoch = max(1, (int)($cur['perUserSlotEpoch'] ?? 1));
         if (!empty($body['reshufflePerUser'])) {
             $perUserSlotEpoch++;
+            // Advance global shuffleEpoch in lockstep so /api/slots/version and /api/slots match cleanly
+            // and trigger a single clean switch on open Desktop/Extension clients without a 45s loop.
+            $shDef = Db::defaultSettings()['serverShuffle'];
+            $shCur = array_merge($shDef, is_array($settings['serverShuffle'] ?? null) ? $settings['serverShuffle'] : []);
+            $shCur['shuffleEpoch'] = max(1, (int)($shCur['shuffleEpoch'] ?? 1)) + 1;
+            $shCur['lastShuffledAt'] = Db::isoNow();
+            $settings['serverShuffle'] = $shCur;
         }
 
         $next = [

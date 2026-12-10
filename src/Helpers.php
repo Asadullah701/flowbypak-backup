@@ -3684,16 +3684,10 @@ public const ADMIN_PASSWORD = 'admin@123';
             }
         }
 
+        // IMPORTANT: Keep shufflePeriod strictly equal to (string)$period so it matches /api/slots/version
+        // byte-for-byte! Appending suffixes here causes Desktop App's 45s version poller to see a mismatch
+        // ("12:12" !== "12:12-pdesktop-...") and forcibly switch users back to defaultSlot every 45 seconds!
         $outPeriod = (string)$period;
-        if (!empty($resellerAllowed)) {
-            $outPeriod .= '-r' . (int)($user['resellerId'] ?? 0) . '-' . implode('_', $resellerAllowed);
-        } elseif (!empty($platformAllowed)) {
-            $outPeriod .= '-p' . $platformGroup . '-' . implode('_', $platformAllowed);
-        }
-        if (!empty($perUserSubset)) {
-            $perEp = max(1, (int)($settings['platformSlotRouting']['perUserSlotEpoch'] ?? 1));
-            $outPeriod .= '-u' . $perEp . '-' . implode('_', $perUserSubset);
-        }
 
         return [
             'defaultSlot' => $assigned,
