@@ -2724,6 +2724,14 @@
               <input id="rAllowMultiDevice" type="checkbox" style="width:18px;height:18px;accent-color:#8b5cf6;cursor:pointer;flex-shrink:0;" />
             </label>
           </div>
+          <div class="field" style="background:rgba(139,92,246,0.06);border:1px solid rgba(139,92,246,0.28);border-radius:10px;padding:10px 12px;">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:6px;">
+              <strong style="color:#e9d5ff;font-size:12.5px;">Dedicated Flow Sessions <span id="rAssignedSlotsBadge" class="badge badge-muted" style="margin-left:6px;font-size:10px;">Normal / All Slots</span></strong>
+              <button id="rClearAssignedSlotsBtn" type="button" class="btn btn-ghost btn-xs">Clear (Use Normal)</button>
+            </div>
+            <div style="font-size:11.5px;color:var(--text-muted);margin-bottom:8px;">Optional: Lock ALL users of this reseller (Extension, Desktop &amp; Mobile) to ONLY these sessions — zero app update required. Leave empty to use normal/platform slots.</div>
+            <div id="rAssignedSlotsPicker" style="display:flex;gap:6px;flex-wrap:wrap;"></div>
+          </div>
           <div class="field" id="rTotalPaidWrap">
             <label for="rTotalPaid">Recorded Paid Balance (Rs. PKR) — Adjust directly if needed</label>
             <input id="rTotalPaid" class="input" type="number" min="0" step="1" placeholder="0" />
@@ -5322,9 +5330,13 @@
         const onlineCountBtn = onlineCount > 0
           ? '<button type="button" class="btn btn-xs" style="padding:2px 7px;font-size:10.5px;background:rgba(16,185,129,0.16);color:#6ee7b7;border:1px solid rgba(16,185,129,0.42);" data-r-act="online-users" data-id="' + r.id + '" title="Users of this reseller currently online (last 10m)">&#9679; ' + onlineCount + ' Online</button>'
           : '<span class="badge badge-muted" style="font-size:10px;padding:2px 6px;" title="No users online in last 10m">0 Online</span>';
+        const assignedSlotList = Array.isArray(r.assignedSlots) ? r.assignedSlots.map(Number).filter((n) => n >= 1) : [];
+        const assignedSlotsPill = assignedSlotList.length
+          ? '<div style="margin-top:4px;"><span class="badge" style="background:rgba(139,92,246,0.18);color:#d8b4fe;border:1px solid rgba(139,92,246,0.42);font-size:10px;padding:2px 7px;font-family:var(--font-mono);" title="All users of this reseller are locked to these Flow sessions">Sessions: #' + assignedSlotList.join(', #') + '</span></div>'
+          : '';
         return (
           '<tr>' +
-            '<td><div class="user-cell-name">' + esc(r.name || 'Reseller') + '</div><div class="user-cell-email">' + esc(r.email) + '</div></td>' +
+            '<td><div class="user-cell-name">' + esc(r.name || 'Reseller') + '</div><div class="user-cell-email">' + esc(r.email) + '</div>' + assignedSlotsPill + '</td>' +
             '<td>' + wa + '</td>' +
             '<td>' +
               '<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">' +
@@ -5996,6 +6008,51 @@
       finally { btn.disabled = false; }
     });
 
+    function updateResellerAssignedSlotsBadge() {
+      const badge = $('rAssignedSlotsBadge');
+      if (!badge) return;
+      const checked = Array.from(document.querySelectorAll('input[name="rAssignedSlotCb"]:checked')).map((i) => Number(i.value)).sort((a, b) => a - b);
+      badge.textContent = checked.length ? ('Slots: #' + checked.join(', #')) : 'Normal / All Slots';
+      badge.className = 'badge ' + (checked.length ? 'badge-emerald' : 'badge-muted');
+    }
+
+    function renderResellerAssignedSlotsPicker(selectedArr) {
+      const picker = $('rAssignedSlotsPicker');
+      if (!picker) return;
+      const selected = new Set(Array.isArray(selectedArr) ? selectedArr.map(Number) : []);
+      const flowSlots = (Array.isArray(state.slots) ? state.slots : [])
+        .filter((s) => !isNanoSlotObj(s))
+        .sort((a, b) => Number(a.slotNumber || 0) - Number(b.slotNumber || 0));
+      if (!flowSlots.length) {
+        picker.innerHTML = '<span style="font-size:11.5px;color:var(--text-muted);">No Flow sessions loaded yet.</span>';
+        updateResellerAssignedSlotsBadge();
+        return;
+      }
+      picker.innerHTML = flowSlots.map((s) => {
+        const n = Number(s.slotNumber);
+        const cnt = Number(s.cookieCount || 0);
+        const active = String(s.status || '').toUpperCase() === 'ACTIVE' && cnt > 0;
+        const checked = selected.has(n);
+        const borderCol = checked ? 'rgba(139,92,246,0.80)' : (active ? 'rgba(148,163,184,0.28)' : 'rgba(148,163,184,0.14)');
+        const bgCol = checked ? 'rgba(139,92,246,0.22)' : 'rgba(15,23,42,0.5)';
+        return '<label style="display:inline-flex;align-items:center;gap:6px;padding:5px 9px;border-radius:8px;border:1px solid ' + borderCol + ';background:' + bgCol + ';font-size:11.5px;font-weight:600;color:' + (active ? '#e2e8f0' : '#94a3b8') + ';cursor:pointer;">' +
+          '<input type="checkbox" name="rAssignedSlotCb" value="' + n + '"' + (checked ? ' checked' : '') + ' />' +
+          '<span>S' + n + (active ? (' · Active (' + cnt + ')') : ' · Empty') + '</span>' +
+        '</label>';
+      }).join('');
+      picker.querySelectorAll('input[type="checkbox"]').forEach((cb) => {
+        cb.addEventListener('change', updateResellerAssignedSlotsBadge);
+      });
+      updateResellerAssignedSlotsBadge();
+    }
+
+    if ($('rClearAssignedSlotsBtn')) {
+      $('rClearAssignedSlotsBtn').addEventListener('click', () => {
+        document.querySelectorAll('input[name="rAssignedSlotCb"]').forEach((cb) => { cb.checked = false; });
+        updateResellerAssignedSlotsBadge();
+      });
+    }
+
     $('openAddResellerBtn').addEventListener('click', () => {
       $('resellerForm').reset();
       $('rEditId').value = '';
@@ -6015,6 +6072,7 @@
         $('rAddedBy').value = lastAb;
       }
       if ($('rAllowMultiDevice')) $('rAllowMultiDevice').checked = false;
+      renderResellerAssignedSlotsPicker([]);
       $('rTotalPaidWrap').classList.add('hidden');
       $('resellerModal').classList.remove('hidden');
     });
@@ -6057,6 +6115,7 @@
         $('rDiscountPct').value = r.discountPercent ?? 0;
         if ($('rAddedBy')) $('rAddedBy').value = r.addedBy || 'Admin';
         if ($('rAllowMultiDevice')) $('rAllowMultiDevice').checked = Boolean(r.allowMultiDevice);
+        renderResellerAssignedSlotsPicker(Array.isArray(r.assignedSlots) ? r.assignedSlots : []);
         $('rTotalPaid').value = Math.round(Number(r.totalPaid || 0));
         $('rTotalPaidWrap').classList.remove('hidden');
         $('resellerModal').classList.remove('hidden');
@@ -6087,6 +6146,7 @@
         discountPercent: Math.max(0, Math.min(100, parseFloat($('rDiscountPct').value) || 0)),
         addedBy: ($('rAddedBy') && $('rAddedBy').value.trim()) ? $('rAddedBy').value.trim() : 'Admin',
         allowMultiDevice: Boolean($('rAllowMultiDevice') && $('rAllowMultiDevice').checked),
+        assignedSlots: Array.from(document.querySelectorAll('input[name="rAssignedSlotCb"]:checked')).map((i) => Number(i.value)).sort((a, b) => a - b),
       };
       try { localStorage.setItem('pakflow_last_added_by', payload.addedBy); } catch (_) {}
       if (editId && $('rTotalPaid').value.trim() !== '') {

@@ -2107,6 +2107,7 @@ final class AdminRoutes
             'winExtSlots' => $winExtSlots,
             'desktopSlots' => $desktopSlots,
             'mobileSlots' => $mobileSlots,
+            'resellerSlots' => is_array($cur['resellerSlots'] ?? null) ? $cur['resellerSlots'] : [],
             'perUserSlotCount' => $perUserSlotCount,
             'perUserSlotEpoch' => $perUserSlotEpoch,
             'updatedAt' => Db::isoNow(),

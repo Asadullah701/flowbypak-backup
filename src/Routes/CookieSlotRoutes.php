@@ -1122,9 +1122,10 @@ final class CookieSlotRoutes
                     $initialTarget = Db::readSlotByNumber($num);
                 }
             } else {
+                $resellerAllowed = Helpers::getResellerAssignedSlots($access['user'] ?? null, $settings);
                 $platformAllowed = Helpers::getPlatformAllowedSlots($settings);
                 $perUserLim = Helpers::getPerUserSlotCountLimit($settings);
-                if (!empty($platformAllowed) || $perUserLim > 0) {
+                if (!empty($resellerAllowed) || !empty($platformAllowed) || $perUserLim > 0) {
                     $platScopedMeta = Helpers::scopeFlowSlotsForClient(Db::readSlotsMetaByMode('google_flow'), $settings, null, $access['user'] ?? null);
                     $allowedForThisUser = array_map(static fn($s): int => (int)($s['slotNumber'] ?? 0), $platScopedMeta);
                     if (!empty($allowedForThisUser) && !in_array($num, $allowedForThisUser, true)) {

@@ -3249,6 +3249,31 @@ public const ADMIN_PASSWORD = 'admin@123';
     }
 
     /**
+     * Returns dedicated Google Flow slot numbers assigned to this user's reseller (if any).
+     * Reads strictly from cached settings (0 extra MySQL queries on hot paths).
+     */
+    public static function getResellerAssignedSlots(?array $user, ?array $settings = null): array
+    {
+        if (!is_array($user) || empty($user['resellerId'])) {
+            return [];
+        }
+        $rid = (int)$user['resellerId'];
+        if ($rid <= 0) {
+            return [];
+        }
+        $st = is_array($settings) ? $settings : Db::readSettings();
+        $map = $st['platformSlotRouting']['resellerSlots'] ?? null;
+        if (!is_array($map)) {
+            return [];
+        }
+        $raw = $map[(string)$rid] ?? ($map[$rid] ?? null);
+        if (!is_array($raw) || empty($raw)) {
+            return [];
+        }
+        return self::normalizePlatformSlotNumbers($raw);
+    }
+
+    /**
      * Deterministically assigns each user an equally balanced, random-looking subset of K active Flow slots
      * so users only see & connect to their own K servers (prevents crowding on Server 1 and slashes Google "high demand").
      * Returns empty array when perUserSlotCount is 0 (disabled) or pool has <= K active slots.
@@ -3332,7 +3357,8 @@ public const ADMIN_PASSWORD = 'admin@123';
     public static function scopeFlowSlotsForClient(array $flowSlots, ?array $settings = null, ?string $platformOverride = null, ?array $user = null): array
     {
         $st = is_array($settings) ? $settings : Db::readSettings();
-        $allowed = self::getPlatformAllowedSlots($st, $platformOverride);
+        $resellerAllowed = self::getResellerAssignedSlots($user, $st);
+        $allowed = !empty($resellerAllowed) ? $resellerAllowed : self::getPlatformAllowedSlots($st, $platformOverride);
         $scoped = $flowSlots;
         if (!empty($allowed)) {
             $filtered = array_values(array_filter(
@@ -3397,7 +3423,8 @@ public const ADMIN_PASSWORD = 'admin@123';
         sort($activeNums);
 
         $platformGroup = self::detectClientPlatformForSlots();
-        $platformAllowed = self::getPlatformAllowedSlots($settings, $platformGroup);
+        $resellerAllowed = self::getResellerAssignedSlots($user, $settings);
+        $platformAllowed = !empty($resellerAllowed) ? $resellerAllowed : self::getPlatformAllowedSlots($settings, $platformGroup);
         if (!empty($platformAllowed)) {
             $platformFilteredActive = array_values(array_intersect($activeNums, $platformAllowed));
             if (!empty($platformFilteredActive)) {
@@ -3497,7 +3524,9 @@ public const ADMIN_PASSWORD = 'admin@123';
         }
 
         $outPeriod = (string)$period;
-        if (!empty($platformAllowed)) {
+        if (!empty($resellerAllowed)) {
+            $outPeriod .= '-r' . (int)($user['resellerId'] ?? 0) . '-' . implode('_', $resellerAllowed);
+        } elseif (!empty($platformAllowed)) {
             $outPeriod .= '-p' . $platformGroup . '-' . implode('_', $platformAllowed);
         }
         if (!empty($perUserSubset)) {
@@ -3523,6 +3552,7 @@ public const ADMIN_PASSWORD = 'admin@123';
             'activePoolCount' => count($pool),
             'platformGroup' => $platformGroup,
             'platformLocked' => !empty($platformAllowed),
+            'resellerLocked' => !empty($resellerAllowed),
             'perUserSlotCount' => $perUserLimit,
         ];
     }

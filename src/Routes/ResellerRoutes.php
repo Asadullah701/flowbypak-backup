@@ -448,6 +448,10 @@ final class ResellerRoutes
                 'creditsQuota' => $r['creditsQuota'] ?? 1000000,
                 'whatsapp' => $r['whatsapp'] ?? '',
                 'allowMultiDevice' => !empty($r['allowMultiDevice']),
+                'assignedSlots' => Helpers::normalizePlatformSlotNumbers(
+                    $settings['platformSlotRouting']['resellerSlots'][(string)$r['id']]
+                        ?? ($r['assignedSlots'] ?? [])
+                ),
                 'status' => $billingInfo['isSuspended'] ? 'suspended' : ($r['status'] ?? 'active'),
                 'rawStatus' => $r['status'] ?? 'active',
                 'isOverdue' => $billingInfo['isOverdue'],
@@ -2004,6 +2008,10 @@ final class ResellerRoutes
                 'totalAllUsersCount' => $info['totalAllUsersCount'] ?? $info['usersCount'],
                 'remainingUsers' => max(0, $allowed - $info['usersCount']),
                 'allowMultiDevice' => !empty($r['allowMultiDevice']),
+                'assignedSlots' => Helpers::normalizePlatformSlotNumbers(
+                    $settings['platformSlotRouting']['resellerSlots'][(string)$r['id']]
+                        ?? ($r['assignedSlots'] ?? [])
+                ),
                 'multiDeviceUsers' => $multiDevUsers,
                 'totalDevicesAllocated' => $totalDevicesAlloc,
                 'extraDevices' => max(0, $totalDevicesAlloc - $info['usersCount']),
@@ -2077,11 +2085,15 @@ final class ResellerRoutes
             'whatsapp' => !empty($body['whatsapp']) ? trim((string)$body['whatsapp']) : '',
             'addedBy' => !empty($body['addedBy']) ? substr(trim((string)$body['addedBy']), 0, 60) : 'Admin',
             'allowMultiDevice' => !empty($body['allowMultiDevice']),
+            'assignedSlots' => Helpers::normalizePlatformSlotNumbers($body['assignedSlots'] ?? []),
             'status' => $body['status'] ?? 'active',
             'createdAt' => Db::isoNow(),
         ];
         $resellers[] = $newReseller;
         Db::writeResellers($resellers);
+        if (!empty($newReseller['assignedSlots'])) {
+            self::syncResellerAssignedSlotsInSettings((int)$newReseller['id'], $newReseller['assignedSlots']);
+        }
         $safe = $newReseller;
         unset($safe['passwordHash']);
         Http::json(['success' => true, 'message' => 'Reseller account created successfully', 'reseller' => $safe], 201);
@@ -2113,6 +2125,11 @@ final class ResellerRoutes
                 if (array_key_exists('allowMultiDevice', $body)) {
                     $r['allowMultiDevice'] = (bool)$body['allowMultiDevice'];
                 }
+                $assignedSlotsChanged = false;
+                if (array_key_exists('assignedSlots', $body)) {
+                    $r['assignedSlots'] = Helpers::normalizePlatformSlotNumbers($body['assignedSlots']);
+                    $assignedSlotsChanged = true;
+                }
                 if (!empty($body['status'])) $r['status'] = $body['status'];
                 if (array_key_exists('discount', $body)) $r['discount'] = max(0, (float)$body['discount']);
                 if (array_key_exists('discountPercent', $body)) $r['discountPercent'] = max(0, min(100, (float)$body['discountPercent']));
@@ -2125,6 +2142,9 @@ final class ResellerRoutes
 
                 $resellers[$i] = $r;
                 Db::writeResellers($resellers);
+                if ($assignedSlotsChanged) {
+                    self::syncResellerAssignedSlotsInSettings($id, $r['assignedSlots'] ?? []);
+                }
                 $safe = $r;
                 unset($safe['passwordHash']);
                 Http::json(['success' => true, 'message' => 'Reseller updated successfully', 'reseller' => $safe]);
@@ -2140,10 +2160,32 @@ final class ResellerRoutes
             if ((int)($r['id'] ?? 0) === $id) {
                 array_splice($resellers, $i, 1);
                 Db::writeResellers($resellers);
+                self::syncResellerAssignedSlotsInSettings($id, []);
                 Http::json(['success' => true, 'message' => 'Reseller deleted permanently']);
             }
         }
         Http::json(['error' => 'NotFound', 'message' => 'Reseller not found'], 404);
+    }
+
+    private static function syncResellerAssignedSlotsInSettings(int $resellerId, array $slots): void
+    {
+        if ($resellerId <= 0) {
+            return;
+        }
+        $settings = Db::readSettings();
+        $defaults = Db::defaultSettings()['platformSlotRouting'];
+        $cur = array_merge($defaults, is_array($settings['platformSlotRouting'] ?? null) ? $settings['platformSlotRouting'] : []);
+        $map = is_array($cur['resellerSlots'] ?? null) ? $cur['resellerSlots'] : [];
+        $clean = Helpers::normalizePlatformSlotNumbers($slots);
+        if (!empty($clean)) {
+            $map[(string)$resellerId] = $clean;
+        } else {
+            unset($map[(string)$resellerId]);
+        }
+        $cur['resellerSlots'] = $map;
+        $cur['updatedAt'] = Db::isoNow();
+        $settings['platformSlotRouting'] = $cur;
+        Db::writeSettings($settings);
     }
 
     private static function adminApprovePayment(int $id, array $admin): void

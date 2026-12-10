@@ -1434,6 +1434,7 @@ final class Db
                 'winExtSlots' => [],
                 'desktopSlots' => [],
                 'mobileSlots' => [],
+                'resellerSlots' => [],
                 'perUserSlotCount' => 0,
                 'perUserSlotEpoch' => 1,
                 'updatedAt' => null,
