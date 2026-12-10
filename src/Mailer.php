@@ -10,19 +10,75 @@ final class Mailer
     private const DEFAULT_USER = 'support@flowbypak.com';
     private const DEFAULT_PASS = ';Tl$=VhWa3wI:m9J';
     private const DEFAULT_FROM_NAME = 'PakFlow Support';
+    private static string $lastError = '';
 
-    public static function send(string $toEmail, string $subject, string $htmlBody): bool
+    public static function lastError(): string
     {
-        $toEmail = trim($toEmail);
-        if ($toEmail === '' || !filter_var($toEmail, FILTER_VALIDATE_EMAIL)) {
-            return false;
-        }
+        return self::$lastError;
+    }
 
+    public static function resolveConfig(?array $override = null): array
+    {
         $host = Env::get('SMTP_HOST', self::DEFAULT_HOST);
         $port = (int)Env::get('SMTP_PORT', (string)self::DEFAULT_PORT);
         $user = Env::get('SMTP_USER', self::DEFAULT_USER);
         $pass = Env::get('SMTP_PASS', self::DEFAULT_PASS);
+        $fromEmail = Env::get('SMTP_FROM_EMAIL', $user);
         $fromName = Env::get('SMTP_FROM_NAME', self::DEFAULT_FROM_NAME);
+
+        try {
+            $st = Db::readSettings();
+            $sc = is_array($st['smtp'] ?? null) ? $st['smtp'] : null;
+            if (is_array($sc) && !empty($sc['enabled']) && !empty($sc['host']) && !empty($sc['user'])) {
+                $host = trim((string)$sc['host']);
+                $port = max(1, min(65535, (int)($sc['port'] ?? 465)));
+                $user = trim((string)$sc['user']);
+                if (!empty($sc['pass'])) {
+                    $pass = (string)$sc['pass'];
+                }
+                $fromEmail = !empty($sc['fromEmail']) ? trim((string)$sc['fromEmail']) : $user;
+                $fromName = !empty($sc['fromName']) ? trim((string)$sc['fromName']) : self::DEFAULT_FROM_NAME;
+            }
+        } catch (\Throwable $_e) {
+        }
+
+        if (is_array($override)) {
+            if (!empty($override['host'])) $host = trim((string)$override['host']);
+            if (!empty($override['port'])) $port = max(1, min(65535, (int)$override['port']));
+            if (!empty($override['user'])) $user = trim((string)$override['user']);
+            if (!empty($override['pass'])) $pass = (string)$override['pass'];
+            if (!empty($override['fromEmail'])) $fromEmail = trim((string)$override['fromEmail']);
+            if (!empty($override['fromName'])) $fromName = trim((string)$override['fromName']);
+        }
+        if ($fromEmail === '' || !filter_var($fromEmail, FILTER_VALIDATE_EMAIL)) {
+            $fromEmail = filter_var($user, FILTER_VALIDATE_EMAIL) ? $user : self::DEFAULT_USER;
+        }
+        return [
+            'host' => $host,
+            'port' => $port,
+            'user' => $user,
+            'pass' => $pass,
+            'fromEmail' => $fromEmail,
+            'fromName' => $fromName,
+        ];
+    }
+
+    public static function send(string $toEmail, string $subject, string $htmlBody, ?array $configOverride = null): bool
+    {
+        self::$lastError = '';
+        $toEmail = trim($toEmail);
+        if ($toEmail === '' || !filter_var($toEmail, FILTER_VALIDATE_EMAIL)) {
+            self::$lastError = 'Invalid recipient email address.';
+            return false;
+        }
+
+        $cfg = self::resolveConfig($configOverride);
+        $host = $cfg['host'];
+        $port = $cfg['port'];
+        $user = $cfg['user'];
+        $pass = $cfg['pass'];
+        $fromEmail = $cfg['fromEmail'];
+        $fromName = $cfg['fromName'];
 
         $ctx = stream_context_create([
             'ssl' => [
@@ -35,12 +91,13 @@ final class Mailer
         $errno = 0;
         $errstr = '';
         $scheme = ($port === 465) ? 'ssl://' : 'tcp://';
-        $sock = @stream_socket_client($scheme . $host . ':' . $port, $errno, $errstr, 10, STREAM_CLIENT_CONNECT, $ctx);
+        $sock = @stream_socket_client($scheme . $host . ':' . $port, $errno, $errstr, 12, STREAM_CLIENT_CONNECT, $ctx);
         if (!$sock) {
-            error_log("[Mailer] Connect failed ($host:$port): $errstr ($errno)");
+            self::$lastError = "Connect failed ($host:$port): $errstr ($errno)";
+            error_log("[Mailer] " . self::$lastError);
             return false;
         }
-        stream_set_timeout($sock, 10);
+        stream_set_timeout($sock, 12);
 
         $readResp = static function () use ($sock): string {
             $data = '';
@@ -57,11 +114,13 @@ final class Mailer
             return $data;
         };
 
-        $cmd = static function (string $line, string $expectedCode) use ($sock, $readResp): bool {
+        $cmd = static function (string $line, string $expectedCode, string $label = '') use ($sock, $readResp): bool {
             fwrite($sock, $line . "\r\n");
             $resp = $readResp();
             if (!str_starts_with($resp, $expectedCode)) {
-                error_log("[Mailer] Unexpected SMTP response for '$line': $resp");
+                $safeLabel = $label !== '' ? $label : (strlen($line) > 80 ? substr($line, 0, 80) . '...' : $line);
+                self::$lastError = trim($resp) ?: "Unexpected SMTP response for $safeLabel";
+                error_log("[Mailer] Unexpected SMTP response for '$safeLabel': $resp");
                 return false;
             }
             return true;
@@ -69,50 +128,52 @@ final class Mailer
 
         $greeting = $readResp();
         if (!str_starts_with($greeting, '220')) {
+            self::$lastError = 'SMTP greeting failed: ' . trim($greeting);
             fclose($sock);
             return false;
         }
 
         $ehloHost = $_SERVER['SERVER_NAME'] ?? 'flowbypak.com';
-        if (!$cmd("EHLO $ehloHost", '250')) {
+        if (!$cmd("EHLO $ehloHost", '250', 'EHLO')) {
             fclose($sock);
             return false;
         }
 
-        if ($port === 587) {
-            if (!$cmd('STARTTLS', '220')) {
+        if ($port === 587 || $port === 2525) {
+            if (!$cmd('STARTTLS', '220', 'STARTTLS')) {
                 fclose($sock);
                 return false;
             }
             if (!@stream_socket_enable_crypto($sock, true, STREAM_CRYPTO_METHOD_TLS_CLIENT)) {
+                self::$lastError = 'STARTTLS negotiation failed.';
                 fclose($sock);
                 return false;
             }
-            if (!$cmd("EHLO $ehloHost", '250')) {
+            if (!$cmd("EHLO $ehloHost", '250', 'EHLO after STARTTLS')) {
                 fclose($sock);
                 return false;
             }
         }
 
-        if (!$cmd('AUTH LOGIN', '334')
-            || !$cmd(base64_encode($user), '334')
-            || !$cmd(base64_encode($pass), '235')) {
+        if (!$cmd('AUTH LOGIN', '334', 'AUTH LOGIN')
+            || !$cmd(base64_encode($user), '334', 'AUTH USER')
+            || !$cmd(base64_encode($pass), '235', 'AUTH PASS')) {
             fclose($sock);
             return false;
         }
 
-        if (!$cmd("MAIL FROM:<$user>", '250')
-            || !$cmd("RCPT TO:<$toEmail>", '250')
-            || !$cmd('DATA', '354')) {
+        if (!$cmd("MAIL FROM:<$fromEmail>", '250', 'MAIL FROM')
+            || !$cmd("RCPT TO:<$toEmail>", '250', 'RCPT TO')
+            || !$cmd('DATA', '354', 'DATA')) {
             fclose($sock);
             return false;
         }
 
         $encodedSubj = '=?UTF-8?B?' . base64_encode($subject) . '?=';
         $headers = [
-            "From: $fromName <$user>",
+            "From: $fromName <$fromEmail>",
             "To: <$toEmail>",
-            "Reply-To: $user",
+            "Reply-To: $fromEmail",
             "Subject: $encodedSubj",
             'MIME-Version: 1.0',
             'Content-Type: text/html; charset=UTF-8',
@@ -122,7 +183,7 @@ final class Mailer
 
         $bodyB64 = chunk_split(base64_encode($htmlBody));
         $message = implode("\r\n", $headers) . "\r\n\r\n" . $bodyB64 . "\r\n.";
-        if (!$cmd($message, '250')) {
+        if (!$cmd($message, '250', 'DATA BODY')) {
             fclose($sock);
             return false;
         }

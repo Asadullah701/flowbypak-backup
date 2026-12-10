@@ -2434,6 +2434,97 @@
               <button id="saveMaintBtn" type="button" class="btn btn-primary">Save Maintenance Settings</button>
             </div>
           </div>
+
+          <!-- SMTP Email & Signup OTP Configuration + 7-Day Safe DB & Cache Cleanup -->
+          <div class="grid-2" style="margin-top:16px;">
+            <div class="card" style="border-color:rgba(139,92,246,0.32);">
+              <div class="card-head">
+                <div>
+                  <h3 class="card-title">SMTP Email &amp; Signup OTP Settings <span id="smtpStatusBadge" class="badge badge-muted" style="margin-left:6px;">Default / .env</span></h3>
+                  <p class="card-desc">Configure any SMTP provider (Gmail App Password, Brevo, Resend, Hostinger, Zoho) for Signup OTP, Welcome, and Password Reset emails.</p>
+                </div>
+              </div>
+              <div class="toggle-row" style="margin-bottom:10px;">
+                <div>
+                  <strong>Use Custom SMTP Credentials</strong>
+                  <span>Overrides default Hostinger SMTP immediately (no VPS restart needed).</span>
+                </div>
+                <input id="smtpEnabledToggle" type="checkbox" class="switch" />
+              </div>
+              <div class="chips" style="margin-bottom:10px;">
+                <button type="button" class="chip" data-smtp-preset="gmail">Gmail (587)</button>
+                <button type="button" class="chip" data-smtp-preset="brevo">Brevo (587)</button>
+                <button type="button" class="chip" data-smtp-preset="resend">Resend (465)</button>
+                <button type="button" class="chip" data-smtp-preset="hostinger">Hostinger (465)</button>
+                <button type="button" class="chip" data-smtp-preset="zoho">Zoho (465)</button>
+              </div>
+              <div class="grid-2">
+                <div class="field">
+                  <label for="smtpHostInput">SMTP Host</label>
+                  <input id="smtpHostInput" class="input" type="text" placeholder="smtp.gmail.com" />
+                </div>
+                <div class="field">
+                  <label for="smtpPortInput">SMTP Port (465 SSL / 587 TLS)</label>
+                  <input id="smtpPortInput" class="input" type="number" min="1" max="65535" value="587" />
+                </div>
+              </div>
+              <div class="grid-2">
+                <div class="field">
+                  <label for="smtpUserInput">SMTP Username / Login</label>
+                  <input id="smtpUserInput" class="input" type="text" placeholder="you@gmail.com or SMTP login" />
+                </div>
+                <div class="field">
+                  <label for="smtpPassInput">SMTP Password / App Password</label>
+                  <input id="smtpPassInput" class="input" type="password" placeholder="Enter SMTP password / app key" autocomplete="new-password" />
+                </div>
+              </div>
+              <div class="grid-2">
+                <div class="field">
+                  <label for="smtpFromEmailInput">From Email Address</label>
+                  <input id="smtpFromEmailInput" class="input" type="email" placeholder="support@flowbypak.com" />
+                </div>
+                <div class="field">
+                  <label for="smtpFromNameInput">From Display Name</label>
+                  <input id="smtpFromNameInput" class="input" type="text" value="PakFlow Support" />
+                </div>
+              </div>
+              <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:12px;">
+                <button id="saveSmtpBtn" type="button" class="btn btn-primary">Save SMTP Settings</button>
+              </div>
+              <div style="padding-top:12px;border-top:1px solid var(--border);display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+                <input id="smtpTestEmailInput" class="input" type="email" placeholder="Test recipient email (e.g. your@gmail.com)" style="flex:1;min-width:190px;" />
+                <button id="testSmtpBtn" type="button" class="btn btn-emerald btn-sm">Send Test OTP</button>
+              </div>
+            </div>
+
+            <div class="card" style="border-color:rgba(16,185,129,0.32);">
+              <div class="card-head">
+                <div>
+                  <h3 class="card-title">Database 7-Day Auto-Cleanup &amp; Size <span id="dbTotalSizeBadge" class="badge badge-muted" style="margin-left:6px;">-- MB</span></h3>
+                  <p class="card-desc">Safely clears old logs, stale cache files, and inline project thumbnails older than N days while keeping <strong>100% of users, resellers, slots &amp; project links intact</strong>.</p>
+                </div>
+                <button id="refreshDbStatsBtn" type="button" class="btn btn-ghost btn-xs">Refresh Size</button>
+              </div>
+              <div id="dbTablesSummaryBox" style="padding:10px 12px;border-radius:10px;border:1px solid var(--border);background:rgba(15,23,42,0.5);font-size:12px;color:#cbd5e1;margin-bottom:12px;font-family:var(--font-mono);">Click <strong>Refresh Size</strong> to inspect live MySQL table sizes.</div>
+              <div class="grid-2" style="margin-bottom:10px;">
+                <div class="field" style="margin-bottom:0;">
+                  <label for="dbKeepDaysInput">Keep Recent Data (Days)</label>
+                  <input id="dbKeepDaysInput" class="input" type="number" min="1" max="90" value="7" />
+                </div>
+                <div class="toggle-row" style="margin-bottom:0;align-items:center;">
+                  <div>
+                    <strong style="font-size:12.5px;">Strip Old Project Thumbnails</strong>
+                    <span style="font-size:11px;">Removes base64 previews older than N days (links/titles stay 100% safe!).</span>
+                  </div>
+                  <input id="dbStripThumbsToggle" type="checkbox" class="switch" checked />
+                </div>
+              </div>
+              <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px;">
+                <button id="runDbCleanupBtn" type="button" class="btn btn-emerald">Run 7-Day Cleanup Now</button>
+              </div>
+              <div id="dbLastCleanupInfo" style="font-size:11.5px;color:var(--text-muted);">No cleanup run recorded yet.</div>
+            </div>
+          </div>
         </section>
 
         <!-- VIEW 8: WELCOME MESSAGE TEMPLATE -->
@@ -4723,6 +4814,29 @@
       if ($('extWebStoreUrl')) $('extWebStoreUrl').value = ext.webStoreUrl || '';
 
       const ap = cfg.accessPolicy || {};
+      const smtpCfg = cfg.smtp || {};
+      if ($('smtpEnabledToggle')) $('smtpEnabledToggle').checked = Boolean(smtpCfg.enabled);
+      if ($('smtpHostInput') && document.activeElement !== $('smtpHostInput')) $('smtpHostInput').value = smtpCfg.host || 'smtp.hostinger.com';
+      if ($('smtpPortInput') && document.activeElement !== $('smtpPortInput')) $('smtpPortInput').value = String(smtpCfg.port || 465);
+      if ($('smtpUserInput') && document.activeElement !== $('smtpUserInput')) $('smtpUserInput').value = smtpCfg.user || '';
+      if ($('smtpPassInput')) {
+        $('smtpPassInput').value = '';
+        $('smtpPassInput').placeholder = smtpCfg.hasPass ? 'Saved (leave blank to keep current)' : 'Enter SMTP password / app key';
+      }
+      if ($('smtpFromEmailInput') && document.activeElement !== $('smtpFromEmailInput')) $('smtpFromEmailInput').value = smtpCfg.fromEmail || smtpCfg.user || 'support@flowbypak.com';
+      if ($('smtpFromNameInput') && document.activeElement !== $('smtpFromNameInput')) $('smtpFromNameInput').value = smtpCfg.fromName || 'PakFlow Support';
+      if ($('smtpStatusBadge')) {
+        $('smtpStatusBadge').textContent = smtpCfg.enabled ? ('ACTIVE · ' + (smtpCfg.host || 'SMTP')) : 'Default / .env';
+        $('smtpStatusBadge').className = 'badge ' + (smtpCfg.enabled ? 'badge-emerald' : 'badge-muted');
+      }
+      const dbm = cfg.dbMaintenance || {};
+      if ($('dbKeepDaysInput') && document.activeElement !== $('dbKeepDaysInput')) $('dbKeepDaysInput').value = String(dbm.autoCleanupDays || 7);
+      if ($('dbStripThumbsToggle')) $('dbStripThumbsToggle').checked = dbm.stripOldThumbnails !== false;
+      if ($('dbLastCleanupInfo') && dbm.lastReport) {
+        const lr = dbm.lastReport;
+        $('dbLastCleanupInfo').textContent = 'Last run: ' + (dbm.lastRunAt ? new Date(dbm.lastRunAt).toLocaleString() : '-') +
+          ' · Reclaimed ' + Number(lr.reclaimedMB || 0) + ' MB (Now ' + Number(lr.afterMB || 0) + ' MB · ' + Number(lr.strippedThumbnails || 0) + ' thumbnails stripped)';
+      }
       $('polPortalOpen').checked = Boolean(ap.requirePortalOpen);
       $('polLogout').checked = ap.blockOnLogout !== false;
       $('polExpired').checked = ap.blockOnExpired !== false;
@@ -5337,6 +5451,129 @@
       } catch (err) { showToast(err.message, true); }
       finally { btn.disabled = false; }
     });
+
+    // ── SMTP Configuration & Test Email ──
+    document.querySelectorAll('[data-smtp-preset]').forEach((chip) => {
+      chip.addEventListener('click', () => {
+        const p = chip.getAttribute('data-smtp-preset');
+        const map = {
+          gmail: { host: 'smtp.gmail.com', port: 587 },
+          brevo: { host: 'smtp-relay.brevo.com', port: 587 },
+          resend: { host: 'smtp.resend.com', port: 465, user: 'resend' },
+          hostinger: { host: 'smtp.hostinger.com', port: 465 },
+          zoho: { host: 'smtp.zoho.com', port: 465 },
+        };
+        const cfg = map[p];
+        if (!cfg) return;
+        if ($('smtpHostInput')) $('smtpHostInput').value = cfg.host;
+        if ($('smtpPortInput')) $('smtpPortInput').value = String(cfg.port);
+        if (cfg.user && $('smtpUserInput')) $('smtpUserInput').value = cfg.user;
+        if ($('smtpEnabledToggle')) $('smtpEnabledToggle').checked = true;
+      });
+    });
+
+    if ($('saveSmtpBtn')) {
+      $('saveSmtpBtn').addEventListener('click', async () => {
+        const btn = $('saveSmtpBtn');
+        btn.disabled = true;
+        try {
+          const payload = {
+            enabled: Boolean($('smtpEnabledToggle')?.checked),
+            host: ($('smtpHostInput')?.value || '').trim(),
+            port: parseInt($('smtpPortInput')?.value || '587', 10) || 587,
+            user: ($('smtpUserInput')?.value || '').trim(),
+            fromEmail: ($('smtpFromEmailInput')?.value || '').trim(),
+            fromName: ($('smtpFromNameInput')?.value || '').trim() || 'PakFlow Support',
+          };
+          const passVal = $('smtpPassInput')?.value || '';
+          if (passVal !== '') payload.pass = passVal;
+          const res = await api('/api/admin/controls/smtp', { method: 'PUT', body: JSON.stringify(payload) });
+          showToast(res.message || 'SMTP settings saved!');
+          await loadControlsOnly();
+        } catch (err) { showToast(err.message, true); }
+        finally { btn.disabled = false; }
+      });
+    }
+
+    if ($('testSmtpBtn')) {
+      $('testSmtpBtn').addEventListener('click', async () => {
+        const btn = $('testSmtpBtn');
+        const toEmail = ($('smtpTestEmailInput')?.value || '').trim();
+        if (!toEmail) { showToast('Enter a recipient email address first!', true); return; }
+        btn.disabled = true;
+        const origTxt = btn.textContent;
+        btn.textContent = 'Sending...';
+        try {
+          const payload = {
+            toEmail,
+            host: ($('smtpHostInput')?.value || '').trim(),
+            port: parseInt($('smtpPortInput')?.value || '587', 10) || 587,
+            user: ($('smtpUserInput')?.value || '').trim(),
+            fromEmail: ($('smtpFromEmailInput')?.value || '').trim(),
+            fromName: ($('smtpFromNameInput')?.value || '').trim() || 'PakFlow Support',
+          };
+          const passVal = $('smtpPassInput')?.value || '';
+          if (passVal !== '') payload.pass = passVal;
+          const res = await api('/api/admin/controls/smtp/test', { method: 'POST', body: JSON.stringify(payload) });
+          showToast(res.message || 'Test OTP email sent!');
+        } catch (err) { showToast(err.message, true); }
+        finally { btn.disabled = false; btn.textContent = origTxt; }
+      });
+    }
+
+    // ── Database 7-Day Safe Auto-Cleanup & Size Monitor ──
+    function renderDbStatsBox(stats) {
+      if (!stats) return;
+      if ($('dbTotalSizeBadge')) {
+        $('dbTotalSizeBadge').textContent = Number(stats.totalMB || 0).toFixed(1) + ' MB';
+        $('dbTotalSizeBadge').className = 'badge ' + (Number(stats.totalMB || 0) > 400 ? 'badge-amber' : 'badge-emerald');
+      }
+      const box = $('dbTablesSummaryBox');
+      if (box) {
+        const top = (Array.isArray(stats.tables) ? stats.tables : []).slice(0, 6);
+        const dc = stats.diskCacheFiles || {};
+        box.innerHTML =
+          '<div style="color:#fff;font-weight:700;margin-bottom:6px;">Total DB: ' + Number(stats.totalMB || 0).toFixed(2) + ' MB (Unused reclaimable: ' + Number(stats.totalFreeUnusedMB || 0).toFixed(2) + ' MB)</div>' +
+          top.map((t) =>
+            '<div style="display:flex;justify-content:space-between;gap:8px;padding:2px 0;border-bottom:1px solid rgba(148,163,184,0.10);">' +
+              '<span>' + esc(t.name) + ' <span style="color:#94a3b8;">(' + Number(t.rows || 0).toLocaleString() + ' rows)</span></span>' +
+              '<span style="color:#6ee7b7;font-weight:700;">' + Number(t.sizeMB || 0).toFixed(2) + ' MB</span>' +
+            '</div>'
+          ).join('') +
+          '<div style="margin-top:6px;color:#94a3b8;font-size:11px;">Disk Caches: me=' + Number(dc.meCache || 0) + ' · proj=' + Number(dc.projCache || 0) + ' · bypass=' + Number(dc.resellerExtBypass || 0) + '</div>';
+      }
+    }
+    async function loadDbMaintenanceStats() {
+      const btn = $('refreshDbStatsBtn');
+      if (btn) btn.disabled = true;
+      try {
+        const res = await api('/api/admin/maintenance/db-stats');
+        if (res && res.stats) renderDbStatsBox(res.stats);
+      } catch (err) { showToast(err.message, true); }
+      finally { if (btn) btn.disabled = false; }
+    }
+    if ($('refreshDbStatsBtn')) $('refreshDbStatsBtn').addEventListener('click', loadDbMaintenanceStats);
+    if ($('runDbCleanupBtn')) {
+      $('runDbCleanupBtn').addEventListener('click', async () => {
+        const days = Math.max(1, Math.min(90, parseInt($('dbKeepDaysInput')?.value || '7', 10) || 7));
+        const stripThumbs = Boolean($('dbStripThumbsToggle')?.checked);
+        if (!confirm('Run safe ' + days + '-day DB & cache cleanup now?\n\n100% of users, resellers, slots, payments, and project links stay untouched. Only old logs, stale cache files, and inline base64 thumbnails older than ' + days + ' days will be cleaned.')) return;
+        const btn = $('runDbCleanupBtn');
+        btn.disabled = true;
+        const origTxt = btn.textContent;
+        btn.textContent = 'Cleaning & Optimizing...';
+        try {
+          const res = await api('/api/admin/maintenance/db-cleanup', {
+            method: 'POST',
+            body: JSON.stringify({ keepDays: days, stripOldThumbnails: stripThumbs, optimizeTables: true }),
+          });
+          showToast(res.message || 'Cleanup complete!');
+          if (res.stats) renderDbStatsBox(res.stats);
+          await loadControlsOnly();
+        } catch (err) { showToast(err.message, true); }
+        finally { btn.disabled = false; btn.textContent = origTxt; }
+      });
+    }
 
     // Template Editor
     function updateTplPreview() {

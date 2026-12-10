@@ -517,6 +517,35 @@ final class AdminRoutes
             self::adminUpdatePlatformSlots();
             return true;
         }
+        if ($method === 'PUT' && $path === '/admin/controls/smtp') {
+            Helpers::requireAdmin();
+            self::adminUpdateSmtp();
+            return true;
+        }
+        if ($method === 'POST' && $path === '/admin/controls/smtp/test') {
+            Helpers::requireAdmin();
+            self::adminTestSmtp();
+            return true;
+        }
+        if ($method === 'GET' && $path === '/admin/maintenance/db-stats') {
+            Helpers::requireAdmin();
+            Http::json(['success' => true, 'stats' => \App\DbMaintenance::getStats()]);
+        }
+        if ($method === 'POST' && $path === '/admin/maintenance/db-cleanup') {
+            Helpers::requireAdmin();
+            $body = Http::body();
+            $days = isset($body['keepDays']) && is_numeric($body['keepDays']) ? max(1, min(90, (int)$body['keepDays'])) : 7;
+            $stripThumbs = array_key_exists('stripOldThumbnails', $body) ? (bool)$body['stripOldThumbnails'] : true;
+            $optimize = array_key_exists('optimizeTables', $body) ? (bool)$body['optimizeTables'] : true;
+            $report = \App\DbMaintenance::run($days, $stripThumbs, $optimize);
+            $stats = \App\DbMaintenance::getStats();
+            Http::json([
+                'success' => true,
+                'message' => "Cleanup done! Reclaimed {$report['reclaimedMB']} MB (Now {$report['afterMB']} MB · Stripped {$report['strippedThumbnails']} old thumbnails · Pruned " . ($report['deletedEvents'] + $report['deletedLiveActivity'] + $report['deletedSessionsByIp']) . " old log rows).",
+                'report' => $report,
+                'stats' => $stats,
+            ]);
+        }
         if ($method === 'POST' && $path === '/admin/controls/reshuffle-now') {
             Helpers::requireAdmin();
             self::adminReshuffleNow();
@@ -1961,6 +1990,14 @@ final class AdminRoutes
             'accessPolicy' => array_merge($defaults['accessPolicy'], is_array($settings['accessPolicy'] ?? null) ? $settings['accessPolicy'] : []),
             'serverShuffle' => $shuffleCfg,
             'platformSlotRouting' => array_merge($defaults['platformSlotRouting'], is_array($settings['platformSlotRouting'] ?? null) ? $settings['platformSlotRouting'] : []),
+            'smtp' => (static function () use ($defaults, $settings): array {
+                $sc = array_merge($defaults['smtp'], is_array($settings['smtp'] ?? null) ? $settings['smtp'] : []);
+                $hasPass = trim((string)($sc['pass'] ?? '')) !== '';
+                $sc['pass'] = '';
+                $sc['hasPass'] = $hasPass;
+                return $sc;
+            })(),
+            'dbMaintenance' => array_merge($defaults['dbMaintenance'], is_array($settings['dbMaintenance'] ?? null) ? $settings['dbMaintenance'] : []),
             'messageTemplate' => (string)($settings['welcomeMessageTemplate'] ?? $defaults['welcomeMessageTemplate']),
             'resellerMessageTemplate' => (string)($settings['resellerWelcomeTemplate'] ?? $defaults['resellerWelcomeTemplate']),
             'slots' => $slotSummary,
@@ -2177,6 +2214,96 @@ final class AdminRoutes
             'success' => true,
             'message' => $msg,
             'platformSlotRouting' => $next,
+        ]);
+    }
+
+    private static function adminUpdateSmtp(): void
+    {
+        $body = Http::body();
+        $settings = Db::readSettings();
+        $defaults = Db::defaultSettings()['smtp'];
+        $cur = array_merge($defaults, is_array($settings['smtp'] ?? null) ? $settings['smtp'] : []);
+
+        $enabled = array_key_exists('enabled', $body) ? (bool)$body['enabled'] : !empty($cur['enabled']);
+        $host = array_key_exists('host', $body) ? trim((string)$body['host']) : (string)($cur['host'] ?? '');
+        $port = array_key_exists('port', $body) ? max(1, min(65535, (int)$body['port'])) : (int)($cur['port'] ?? 465);
+        $user = array_key_exists('user', $body) ? trim((string)$body['user']) : (string)($cur['user'] ?? '');
+        $inPass = array_key_exists('pass', $body) ? (string)$body['pass'] : '';
+        $pass = ($inPass !== '') ? $inPass : (string)($cur['pass'] ?? '');
+        $fromEmail = array_key_exists('fromEmail', $body) ? trim((string)$body['fromEmail']) : (string)($cur['fromEmail'] ?? '');
+        $fromName = array_key_exists('fromName', $body) ? trim((string)$body['fromName']) : (string)($cur['fromName'] ?? 'PakFlow Support');
+        if ($fromEmail === '' && filter_var($user, FILTER_VALIDATE_EMAIL)) {
+            $fromEmail = $user;
+        }
+        if ($enabled && ($host === '' || $user === '')) {
+            Http::json(['success' => false, 'message' => 'SMTP Host and SMTP Username are required when custom SMTP is enabled.'], 400);
+        }
+
+        $next = [
+            'enabled' => $enabled,
+            'host' => $host,
+            'port' => $port,
+            'user' => $user,
+            'pass' => $pass,
+            'fromEmail' => $fromEmail,
+            'fromName' => $fromName !== '' ? $fromName : 'PakFlow Support',
+            'updatedAt' => Db::isoNow(),
+        ];
+        $settings['smtp'] = $next;
+        Db::writeSettings($settings);
+
+        $out = $next;
+        $out['hasPass'] = trim($pass) !== '';
+        $out['pass'] = '';
+        Http::json([
+            'success' => true,
+            'message' => $enabled ? "Custom SMTP saved & active ({$host}:{$port})!" : 'SMTP settings saved (using server .env / default).',
+            'smtp' => $out,
+        ]);
+    }
+
+    private static function adminTestSmtp(): void
+    {
+        $body = Http::body();
+        $toEmail = trim((string)($body['toEmail'] ?? ''));
+        if ($toEmail === '' || !filter_var($toEmail, FILTER_VALIDATE_EMAIL)) {
+            Http::json(['success' => false, 'message' => 'Please enter a valid recipient email address for the test.'], 400);
+        }
+        $override = null;
+        if (!empty($body['host']) && !empty($body['user'])) {
+            $override = [
+                'host' => trim((string)$body['host']),
+                'port' => max(1, min(65535, (int)($body['port'] ?? 465))),
+                'user' => trim((string)$body['user']),
+                'fromEmail' => trim((string)($body['fromEmail'] ?? '')),
+                'fromName' => trim((string)($body['fromName'] ?? 'PakFlow Support')),
+            ];
+            if (!empty($body['pass'])) {
+                $override['pass'] = (string)$body['pass'];
+            } else {
+                $st = Db::readSettings();
+                if (!empty($st['smtp']['pass'])) {
+                    $override['pass'] = (string)$st['smtp']['pass'];
+                }
+            }
+        }
+        $testCode = str_pad((string)random_int(100000, 999999), 6, '0', STR_PAD_LEFT);
+        $html = '<div style="font-family:Inter,Arial,sans-serif;padding:20px;background:#f8fafc;border-radius:12px;">'
+            . '<h2 style="margin:0 0 8px;color:#4c1d95;">PakFlow SMTP Test Successful!</h2>'
+            . '<p style="margin:0 0 12px;color:#334155;">Your signup OTP &amp; password reset emails are working properly.</p>'
+            . '<div style="display:inline-block;padding:12px 22px;background:#ede9fe;border-radius:10px;font-size:24px;font-weight:800;letter-spacing:4px;color:#5b21b6;">' . $testCode . '</div>'
+            . '<p style="margin:12px 0 0;font-size:12px;color:#64748b;">Sent at ' . gmdate('Y-m-d H:i:s') . ' UTC</p>'
+            . '</div>';
+        $ok = \App\Mailer::send($toEmail, "PakFlow SMTP Test OTP: {$testCode}", $html, $override);
+        if (!$ok) {
+            Http::json([
+                'success' => false,
+                'message' => 'SMTP Test Failed: ' . (\App\Mailer::lastError() ?: 'Could not connect or authenticate with SMTP server.'),
+            ], 502);
+        }
+        Http::json([
+            'success' => true,
+            'message' => "Test OTP email ({$testCode}) sent successfully to {$toEmail}! Check Inbox/Spam.",
         ]);
     }
 

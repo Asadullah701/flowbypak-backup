@@ -1447,6 +1447,22 @@ final class Db
             ],
             'welcomeMessageTemplate' => "🎉 Welcome to PakFlow!\nYour account is ready:\n\n🌐 Website: {{site_link}}\n📧 Email: {{email}}\n🔑 Password: {{password}}\n📦 Plan: {{plan}} ({{days}} Days)\n\nDownload the extension from your dashboard and start creating!",
             'resellerWelcomeTemplate' => "🤝 Welcome to PakFlow Reseller Program!\nYour reseller account is ready:\n\n🌐 Reseller Portal: {{reseller_link}}\n👤 Name: {{name}}\n📧 Email: {{email}}\n🔑 Password: {{password}}\n👥 User Quota: {{quota}} Users\n💰 Rates: Pro Rs. {{pro_rate}} | Max Rs. {{max_rate}}\n📞 Support WhatsApp: {{whatsapp}}\n\nLogin to your Reseller Panel to create & manage your clients anytime!",
+            'smtp' => [
+                'enabled' => false,
+                'host' => 'smtp.hostinger.com',
+                'port' => 465,
+                'user' => 'support@flowbypak.com',
+                'pass' => '',
+                'fromEmail' => 'support@flowbypak.com',
+                'fromName' => 'PakFlow Support',
+                'updatedAt' => null,
+            ],
+            'dbMaintenance' => [
+                'autoCleanupDays' => 7,
+                'stripOldThumbnails' => true,
+                'lastRunAt' => null,
+                'lastReport' => null,
+            ],
         ];
     }
 
