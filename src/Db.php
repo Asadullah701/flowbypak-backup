@@ -2269,6 +2269,33 @@ final class Db
      * Lightweight metadata-only slot reader (NO cookies_json!) with 30s disk cache (instantly invalidated on slot writes).
      * Eliminates heavy SELECT * FROM cookie_slots + 15x json_decode on hot /api/auth/me and /api/slots endpoints!
      */
+    public static function computeCookiesAccountHash($cookies): string
+    {
+        if (!is_array($cookies) || empty($cookies)) {
+            return '';
+        }
+        $prio = ['SAPISID', '__Secure-1PAPISID', '__Secure-3PAPISID', 'SID', '__Secure-1PSID', '__Secure-3PSID'];
+        $seed = '';
+        foreach ($prio as $key) {
+            foreach ($cookies as $c) {
+                if (is_array($c) && trim((string)($c['name'] ?? '')) === $key && trim((string)($c['value'] ?? '')) !== '') {
+                    $seed = $key . ':' . trim((string)$c['value']);
+                    break 2;
+                }
+            }
+        }
+        if ($seed === '') {
+            return '';
+        }
+        $h = 2166136261;
+        $len = strlen($seed);
+        for ($i = 0; $i < $len; $i++) {
+            $h ^= ord($seed[$i]);
+            $h = (($h * 16777619) & 0xFFFFFFFF);
+        }
+        return 'acc_' . str_pad(dechex($h), 8, '0', STR_PAD_LEFT);
+    }
+
     public static function readSlotsMeta(): array
     {
         if (self::$slotsCache !== null && count(self::$slotsCache) >= 15) {
@@ -2286,23 +2313,31 @@ final class Db
                     }
                 }
             }
-            $rows = Database::pdo()->query('SELECT slot_number, name, server_type, status, cookie_count, updated_at, updated_by, version_ts FROM cookie_slots ORDER BY slot_number ASC')->fetchAll();
+            $rows = Database::pdo()->query('SELECT slot_number, name, server_type, status, cookie_count, cookies_json, updated_at, updated_by, version_ts FROM cookie_slots ORDER BY slot_number ASC')->fetchAll();
             if (!empty($rows)) {
                 $out = [];
                 foreach ($rows as $r) {
                     $num = (int)$r['slot_number'];
                     $rawType = (string)($r['server_type'] ?? '');
                     if ($rawType === '') {
-                        $rawType = $num >= 11 ? 'Nano Banana Pro' : ($num === 1 ? 'Video' : 'Images');
+                        $rawType = ($num >= 11 && $num <= 15) ? 'Nano Banana Pro' : ($num === 1 ? 'Video' : 'Images');
                     }
                     $cnt = (int)($r['cookie_count'] ?? 0);
                     $status = (string)($r['status'] ?? ($cnt > 0 ? 'ACTIVE' : 'EMPTY'));
+                    $accHash = '';
+                    if ($cnt > 0 && !empty($r['cookies_json'])) {
+                        $decCookies = json_decode((string)$r['cookies_json'], true);
+                        if (is_array($decCookies) && !empty($decCookies)) {
+                            $accHash = self::computeCookiesAccountHash($decCookies);
+                        }
+                    }
                     $slot = [
                         'slotNumber' => $num,
                         'name' => (string)($r['name'] ?? ("Server {$num}")),
                         'serverType' => $rawType,
                         'status' => $status,
                         'cookieCount' => $cnt,
+                        'accountHash' => $accHash,
                         'updatedAt' => $r['updated_at'] ?? null,
                         'updatedBy' => (string)($r['updated_by'] ?? 'Super Admin'),
                         'versionTs' => (int)($r['version_ts'] ?? 0),

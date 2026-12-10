@@ -224,17 +224,50 @@
 
   function isSubmitButtonEl(b) {
     if (!b || b.tagName !== 'BUTTON') return false;
+    if (b.closest && b.closest('#pakflow-my-projects-root, #pakflow-home-ultra-root, [role="dialog"], [role="menu"]')) return false;
     const txt = (b.textContent || '').trim();
+    const aria = (b.getAttribute('aria-label') || '').toLowerCase();
+    // Skip carousel/pagination next-arrow buttons that aren't prompt submit controls
+    if (/\b(next|previous|prev|carousel|slide|forward|back)\b/.test(aria) && !/\b(create|generate|submit|send)\b/.test(aria)) return false;
     if (txt.includes('arrow_forward') || txt.includes('arrow_upward')) return true;
     const low = txt.toLowerCase();
     if (low === 'send' || low === 'create' || low === 'generate') return true;
-    const aria = (b.getAttribute('aria-label') || '').toLowerCase();
     if (aria && /^(create|generate|submit|send)\b/.test(aria)) return true;
     return false;
   }
 
   function findSubmitButton() {
-    return Array.from(document.querySelectorAll('button')).find((b) => isSubmitButtonEl(b));
+    // 1. Strongly prefer the submit button inside the prompt composer container
+    const promptInput = document.querySelector('textarea, [contenteditable="true"], [role="textbox"]');
+    if (promptInput) {
+      let cur = promptInput.parentElement;
+      for (let d = 0; d < 7 && cur && cur !== document.body; d++) {
+        const btns = cur.querySelectorAll('button');
+        for (let i = btns.length - 1; i >= 0; i--) {
+          if (isSubmitButtonEl(btns[i])) return btns[i];
+        }
+        cur = cur.parentElement;
+      }
+    }
+    const allBtns = document.querySelectorAll('button');
+    for (let i = allBtns.length - 1; i >= 0; i--) {
+      if (isSubmitButtonEl(allBtns[i])) return allBtns[i];
+    }
+    return null;
+  }
+
+  function clearHiddenSubmitButtons() {
+    document.querySelectorAll('button[data-hide-submit="true"]').forEach((b) => {
+      b.removeAttribute('data-hide-submit');
+    });
+  }
+
+  function isTouchMobileViewport() {
+    try {
+      return (window.innerWidth || 1280) <= 900 || Number(navigator.maxTouchPoints || 0) > 0;
+    } catch {
+      return false;
+    }
   }
 
   function detectCurrentCost() {
@@ -346,9 +379,9 @@
     return true;
   }
 
-  function queueDeduction() {
+  function queueDeduction(fromKeyEnter) {
     const submitBtn = findSubmitButton();
-    const promptInput = document.querySelector('textarea, [contenteditable="true"]');
+    const promptInput = document.querySelector('textarea, [contenteditable="true"], [role="textbox"]');
     const hasPromptText = Boolean(promptInput && String(promptInput.value || promptInput.textContent || '').trim().length > 0);
     const btnEnabled = Boolean(submitBtn && submitBtn.getAttribute('aria-disabled') !== 'true' && !submitBtn.disabled);
     if (!btnEnabled && !hasPromptText) return;
@@ -360,7 +393,8 @@
     } else {
       pendingCost = cost;
     }
-    if (!isImageModeActive) {
+    // On mobile/touch keyboards, Enter often inserts a newline instead of submitting — never hide/lock Send on Enter!
+    if (!isImageModeActive && !(fromKeyEnter && isTouchMobileViewport())) {
       isWaitingForPercentage = true;
       isLockedBySubmission = true;
       waitStartTime = now;
@@ -528,16 +562,19 @@
     // Only deduct on real user-trusted Enter in prompt box
     if ((e.key === 'Enter' || e.keyCode === 13) && !e.shiftKey) {
       const lpBypass = Date.now() <= lpUnavailableUntil;
-      if ((!isImageModeActive && !lpBypass && setupState < 6) || isGenerating || isLockedBySubmission) {
-        e.preventDefault();
-        e.stopPropagation();
-        e.stopImmediatePropagation();
+      const setupTimedOut = setupStartTime > 0 && (Date.now() - setupStartTime) > 2500;
+      if ((!isImageModeActive && !lpBypass && !setupTimedOut && setupState < 6) || isGenerating || isLockedBySubmission) {
+        if (!isTouchMobileViewport()) {
+          e.preventDefault();
+          e.stopPropagation();
+          e.stopImmediatePropagation();
+        }
       } else if (evType === 'keydown' && e.isTrusted && !isGenerating && !isLockedBySubmission) {
         const tgt = e.target;
         const inPrompt = Boolean(tgt && ((tgt.tagName === 'TEXTAREA') || tgt.isContentEditable || (tgt.closest && tgt.closest('[contenteditable="true"]'))));
-        if (inPrompt) {
+        if (inPrompt && !isTouchMobileViewport()) {
           syncModelCostAttr();
-          queueDeduction();
+          queueDeduction(true);
         }
       }
     }
@@ -546,7 +583,8 @@
 
   window.addEventListener('submit', (e) => {
     const lpBypass = Date.now() <= lpUnavailableUntil;
-    if ((!isImageModeActive && !lpBypass && setupState < 6) || isGenerating || isLockedBySubmission) {
+    const setupTimedOut = setupStartTime > 0 && (Date.now() - setupStartTime) > 2500;
+    if ((!isImageModeActive && !lpBypass && !setupTimedOut && setupState < 6) || isGenerating || isLockedBySubmission) {
       e.preventDefault();
       e.stopPropagation();
       e.stopImmediatePropagation();
@@ -557,7 +595,16 @@
   document.addEventListener('click', (e) => {
     const btn = e.target && e.target.closest && e.target.closest('button');
     if (btn && isSubmitButtonEl(btn)) {
-      const lpBypass = Date.now() <= lpUnavailableUntil;
+      const nowClick = Date.now();
+      const lpBypass = nowClick <= lpUnavailableUntil;
+      const setupTimedOut = setupStartTime > 0 && (nowClick - setupStartTime) > 2000;
+      // If user explicitly taps Send after setup has waited >2s (or on mobile when modelBtn isn't visible), release setup instead of swallowing the click!
+      if ((e.isTrusted || btn.getAttribute('data-pf-mobile-send') === 'true') && setupState < 6 && (setupTimedOut || (isTouchMobileViewport() && !findModelMenuButton()))) {
+        setupState = 6;
+        lpUnavailableUntil = Math.max(lpUnavailableUntil, nowClick + 300000);
+        setSilentSetup(false);
+        clearHiddenSubmitButtons();
+      }
       if ((!isImageModeActive && !lpBypass && setupState < 6) || isGenerating || isLockedBySubmission) {
         e.preventDefault();
         e.stopPropagation();
@@ -565,7 +612,7 @@
         return;
       } else if (e.isTrusted && !isGenerating && !isLockedBySubmission) {
         syncModelCostAttr();
-        queueDeduction();
+        queueDeduction(false);
       }
     }
 
@@ -780,26 +827,32 @@
     // Keep exact selected model cost attribute synced for credit-tracker-main.js (zero mismatch with hidden Lower Priority)
     syncModelCostAttr();
 
-    // Generation progress lock (never deduct randomly on DOM % re-renders!)
+    // Generation progress lock: count ONLY visible LEAF nodes (0%–99% or "queued") so parent div + child span or "100%" zoom NEVER false-triggers!
     const activeProg = Array.from(document.querySelectorAll('div, span')).filter((el) => {
+      if (el.children && el.children.length > 0) return false;
+      if (el.closest && el.closest('#pakflow-my-projects-root, #pakflow-home-ultra-root, [role="menu"], [role="toolbar"], header, nav')) return false;
       const t = (el.textContent || '').trim().toLowerCase();
-      return /^\d+%$/.test(t) || t === 'queued';
+      if (!(/^\d{1,2}%$/.test(t) || t === 'queued')) return false;
+      const r = el.getBoundingClientRect ? el.getBoundingClientRect() : null;
+      return Boolean(r && r.width > 0 && r.height > 0);
     });
     prevActiveProgCount = activeProg.length;
 
     isGenerating = activeProg.length >= 2;
     if (isWaitingForPercentage) {
-      if (now - waitStartTime > 60000) {
+      // Cap submission debounce to 3.5s (never freeze/hide Send for 60s if Flow rejected/toasted or keyboard closed!)
+      if (now - waitStartTime > 3500) {
         isWaitingForPercentage = false;
         isLockedBySubmission = false;
       } else {
-        const hasPct = Array.from(document.querySelectorAll('div, span')).some((el) => /^\d+%$/.test((el.textContent || '').trim()));
+        const hasPct = activeProg.length > 0;
         if (hasPct) {
           if (pendingCost > 0 && now - lastDeductTime > 4500) {
             dispatchRealCreditDeduction(pendingCost, !isImageModeActive);
             pendingCost = 0;
           }
           isWaitingForPercentage = false;
+          isLockedBySubmission = false;
         }
       }
     }
@@ -836,8 +889,7 @@
       setSilentSetup(false);
       document.querySelectorAll('button[data-fake-model]').forEach((b) => b.removeAttribute('data-fake-model'));
       document.querySelectorAll('a[data-fake-credits], [data-fake-credits]').forEach((el) => el.removeAttribute('data-fake-credits'));
-      const sb = findSubmitButton();
-      if (sb) sb.removeAttribute('data-hide-submit');
+      clearHiddenSubmitButtons();
       return;
     }
 
@@ -866,12 +918,22 @@
 
     const modelBtn = findModelMenuButton();
     const submitBtn = findSubmitButton();
+    // Hard safety cap: if auto-setup hasn't completed within 2.8s (e.g. mobile compact layout or no LP menu),
+    // release setup cleanly so the Send button NEVER stays stuck hidden or unclickable!
+    if (setupState < 6 && setupStartTime > 0 && (now - setupStartTime) > 2800) {
+      setupState = 6;
+      lpUnavailableUntil = Math.max(lpUnavailableUntil, now + 300000);
+      setSilentSetup(false);
+    }
     if (submitBtn) {
-      if ((setupState < 6 && now > lpUnavailableUntil) || isGenerating || isLockedBySubmission) {
+      const shouldHideSubmit = ((setupState < 6 && now > lpUnavailableUntil && !isTouchMobileViewport()) || isGenerating || isLockedBySubmission);
+      if (shouldHideSubmit) {
         submitBtn.setAttribute('data-hide-submit', 'true');
       } else {
-        submitBtn.removeAttribute('data-hide-submit');
+        clearHiddenSubmitButtons();
       }
+    } else if (setupState >= 6 && !isGenerating && !isLockedBySubmission) {
+      clearHiddenSubmitButtons();
     }
 
     // Video-ingredient / Omni-only mode bypass: do NOT fight Flow when Lower Priority is unavailable

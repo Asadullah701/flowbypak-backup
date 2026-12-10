@@ -1073,6 +1073,7 @@ if (chrome.downloads && chrome.downloads.onDeterminingFilename) {
         const slotList = Array.isArray(sd?.slots) ? sd.slots : (Array.isArray(sd?.files) ? sd.files : []);
         if (slotList.length > 0) {
           const hashMap = {};
+          const availSlots = [];
           globalThis.__pakflowSlotModes = globalThis.__pakflowSlotModes || {};
           for (const sl of slotList) {
             const sNum = Number(sl && sl.slotNumber);
@@ -1081,10 +1082,16 @@ if (chrome.downloads && chrome.downloads.onDeterminingFilename) {
             }
             const sKey = sl && sl.id ? String(sl.id) : (sl && sl.slotNumber ? ("slot_" + sl.slotNumber) : "");
             const sHash = sl && typeof sl.accountHash === "string" ? sl.accountHash.trim() : "";
+            const isActiveSlot = Boolean(sl && (sl.isActive === true || String(sl.status || "").toUpperCase() === "ACTIVE"));
+            const hasCk = Boolean(sl && (sl.hasCookies === true || Number(sl.cookieCount || 0) > 0));
+            if (sKey && isActiveSlot && hasCk) availSlots.push(sKey);
             if (sKey && sHash) hashMap[sKey] = sHash;
           }
-          if (Object.keys(hashMap).length > 0) {
-            await bgStorageSet({ pf_slot_account_hashes: hashMap });
+          const slotPatch = {};
+          if (availSlots.length > 0) slotPatch.pf_available_slots = availSlots;
+          if (Object.keys(hashMap).length > 0) slotPatch.pf_slot_account_hashes = hashMap;
+          if (Object.keys(slotPatch).length > 0) {
+            await bgStorageSet(slotPatch);
           }
         }
       } catch {}

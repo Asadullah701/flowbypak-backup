@@ -3,7 +3,7 @@
   'use strict';
   const $ = id => document.getElementById(id);
   let root, drawer, backdrop, savedCount, sessionTabsBar, previousFocus, scheduled = false;
-  let currentSlot = 'slot_1', currentOwnerEmail = '', currentAccountHash = '', slotAccountHashes = {}, isUserLoggedIn = true, refreshProjects;
+  let currentSlot = 'slot_1', currentOwnerEmail = '', currentAccountHash = '', slotAccountHashes = {}, availableSlots = [], currentLaunchMode = 'google_flow', isUserLoggedIn = true, refreshProjects;
   let cachedAllStoredProjects = [];
   let lastSessionTabMeta = { activeSlot: 'slot_1', tabs: [], activeCount: 0 };
   const recentlyDeletedIds = new Map();
@@ -53,7 +53,39 @@
     }
     const tabs = [];
     const includedSlots = new Set();
-    for (const [slotKey, list] of bySlotRaw.entries()) {
+    const isNanoMode = currentLaunchMode === 'nano_banana';
+    const slotAllowedForMode = (slotKey) => {
+      if (slotKey === activeSlot) return true;
+      const n = slotNumOf(slotKey);
+      // Only filter 11..15 Nano range when not explicitly listed in availableSlots
+      if (Array.isArray(availableSlots) && availableSlots.length > 0) {
+        return availableSlots.includes(slotKey);
+      }
+      if (isNanoMode) return n >= 11 && n <= 15;
+      return !(n >= 11 && n <= 15);
+    };
+
+    // Union of all live available sessions, sessions with live account hashes, saved-project sessions, and activeSlot
+    const candidateSlots = new Set();
+    if (Array.isArray(availableSlots)) {
+      for (const s of availableSlots) {
+        const norm = normalizeSlot(s);
+        if (norm) candidateSlots.add(norm);
+      }
+    }
+    if (slotAccountHashes && typeof slotAccountHashes === 'object') {
+      for (const s of Object.keys(slotAccountHashes)) {
+        const norm = normalizeSlot(s);
+        if (norm && slotAllowedForMode(norm)) candidateSlots.add(norm);
+      }
+    }
+    for (const slotKey of bySlotRaw.keys()) {
+      candidateSlots.add(slotKey);
+    }
+    candidateSlots.add(activeSlot);
+
+    for (const slotKey of candidateSlots) {
+      const list = bySlotRaw.get(slotKey) || [];
       const liveServerHash = String((slotAccountHashes && slotAccountHashes[slotKey]) || '').trim();
       let targetHash = '';
       if (slotKey === activeSlot && currentAccountHash) {
@@ -83,7 +115,9 @@
       if (slotKey === activeSlot && typeof activeCountOverride === 'number') {
         cnt = activeCountOverride;
       }
-      if (cnt > 0 || slotKey === activeSlot) {
+      const isLiveSlot = (Array.isArray(availableSlots) && availableSlots.includes(slotKey))
+        || (Boolean(liveServerHash) && slotAllowedForMode(slotKey));
+      if (cnt > 0 || slotKey === activeSlot || isLiveSlot) {
         tabs.push({ slot: slotKey, num: slotNumOf(slotKey), count: cnt });
         includedSlots.add(slotKey);
       }
@@ -152,6 +186,18 @@
         changed = true;
       }
     }
+    if (Array.isArray(state.pf_available_slots)) {
+      const nextAvail = state.pf_available_slots.map((s) => normalizeSlot(String(s || ''))).filter(Boolean);
+      if (JSON.stringify(nextAvail) !== JSON.stringify(availableSlots)) {
+        availableSlots = nextAvail;
+        changed = true;
+      }
+    }
+    const nextMode = String(state.launchMode || 'google_flow').trim().toLowerCase() === 'nano_banana' ? 'nano_banana' : 'google_flow';
+    if (nextMode !== currentLaunchMode) {
+      currentLaunchMode = nextMode;
+      changed = true;
+    }
     const nextLogged = !(state.isLoggedIn === false || state.isLoggedIn === 'false' || state.flowSessionDetached === true);
     if (nextLogged !== isUserLoggedIn) { isUserLoggedIn = nextLogged; changed = true; coreChanged = true; }
     cachedAllStoredProjects = extractAllStoredProjects(state);
@@ -169,7 +215,7 @@
       schedule();
     }
   }
-  const serverStorageKeys = ['activeSlot', 'lastInjectedSlot', 'pf_active_account_hash', 'pf_slot_account_hashes', 'sessionLoopIndex', 'userEmail', 'user', 'pakflow_user', 'pf_projects_owner_email', 'isLoggedIn', 'flowSessionDetached', 'myProjectsUnified', 'myProjectsByIp'];
+  const serverStorageKeys = ['activeSlot', 'lastInjectedSlot', 'launchMode', 'pf_active_account_hash', 'pf_slot_account_hashes', 'pf_available_slots', 'sessionLoopIndex', 'userEmail', 'user', 'pakflow_user', 'pf_projects_owner_email', 'isLoggedIn', 'flowSessionDetached', 'myProjectsUnified', 'myProjectsByIp'];
   try {
     if (chrome?.runtime?.id && chrome?.storage?.local) {
       chrome.storage.local.get(serverStorageKeys, updateServer);

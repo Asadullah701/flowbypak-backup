@@ -261,7 +261,24 @@ importScripts("projects-store.js", "ctp-background.js");
               var files = (res && Array.isArray(res.files) && res.files) || (res && Array.isArray(res.slots) && res.slots) || null;
               if (files !== null && files.length > 0) {
                 globalThis.__pakflowWorkingOrigin = origin;
-                try { chrome.storage.local.set({ pakflowWorkingOrigin: origin }); } catch (_e) {}
+                try {
+                  var availList = [];
+                  var hashMap = {};
+                  files.forEach(function (sl) {
+                    if (!sl) return;
+                    var sKey = sl.id ? String(sl.id) : (sl.slotNumber ? ("slot_" + sl.slotNumber) : "");
+                    var isAct = sl.isActive === true || String(sl.status || "").toUpperCase() === "ACTIVE";
+                    var hasCk = sl.hasCookies === true || Number(sl.cookieCount || 0) > 0;
+                    if (sKey && isAct && hasCk) availList.push(sKey);
+                    if (sKey && typeof sl.accountHash === "string" && sl.accountHash.trim()) {
+                      hashMap[sKey] = sl.accountHash.trim();
+                    }
+                  });
+                  var saveObj = { pakflowWorkingOrigin: origin };
+                  if (availList.length > 0) saveObj.pf_available_slots = availList;
+                  if (Object.keys(hashMap).length > 0) saveObj.pf_slot_account_hashes = hashMap;
+                  chrome.storage.local.set(saveObj);
+                } catch (_e) {}
                 var hydrated = hydrateSlotsCookies(files, res.slotsVersion || "");
                 try { sendResponse({ ok: true, files: files }); } catch (_e) {}
                 if (!hydrated) {

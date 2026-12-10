@@ -555,7 +555,9 @@ final class CookieSlotRoutes
                 'status' => $s['status'] ?? 'EMPTY',
                 'isActive' => $isActive,
                 'hasCookies' => $count > 0,
-                'accountHash' => ($count > 0 && !empty($s['cookies'])) ? self::computeSlotAccountHash($s['cookies']) : '',
+                'accountHash' => !empty($s['accountHash'])
+                    ? (string)$s['accountHash']
+                    : (($count > 0 && !empty($s['cookies'])) ? self::computeSlotAccountHash($s['cookies']) : ''),
                 'updatedAt' => $s['updatedAt'] ?? null,
                 'versionTs' => $vts,
             ];
