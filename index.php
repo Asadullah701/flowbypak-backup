@@ -734,8 +734,9 @@ if ($method === 'GET' && in_array($reqPath, ['/api/slots/version', '/api/cookies
         }
         $shuffleMeta = [
             'enabled' => $shEnabled,
+            'equalMode' => !empty($sh['equalMode']),
             'intervalMinutes' => $intervalMin,
-            'defaultSlot' => max(1, min(10, (int)($sh['defaultSlot'] ?? 1))),
+            'defaultSlot' => max(1, min(250, (int)($sh['defaultSlot'] ?? 1))),
             'shuffleEpoch' => $shEpoch,
             'shufflePeriod' => (string)($shEnabled ? ($shBucket + ($shEpoch * 100000)) : $shEpoch),
             'serverTime' => $nowTs,

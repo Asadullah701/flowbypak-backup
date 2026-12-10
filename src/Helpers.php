@@ -3673,8 +3673,15 @@ public const ADMIN_PASSWORD = 'admin@123';
                     : (int)sprintf('%u', crc32($user ? strtolower(trim((string)($user['email'] ?? ''))) : self::getClientIp()));
                 $assigned = $pool[($numId + $epoch) % count($pool)];
             }
+        } elseif (!empty($perUserSubset) && count($pool) > 1) {
+            // Per-user equal subset: deterministically balance user's default across their visible subset
+            // (stays static across sign-out/sign-in until Admin clicks Re-Randomize / Assign Equally / Reshuffle)
+            $numId = ($user && isset($user['id']) && is_numeric($user['id']))
+                ? abs((int)$user['id'])
+                : (int)sprintf('%u', crc32($user ? strtolower(trim((string)($user['email'] ?? ''))) : self::getClientIp()));
+            $assigned = $pool[($numId + $epoch) % count($pool)];
         } elseif (!in_array($assigned, $pool, true) && !empty($pool)) {
-            if ((!empty($platformAllowed) || !empty($perUserSubset)) && count($pool) > 1) {
+            if (!empty($platformAllowed) && count($pool) > 1) {
                 $numId = ($user && isset($user['id']) && is_numeric($user['id']))
                     ? abs((int)$user['id'])
                     : (int)sprintf('%u', crc32($user ? strtolower(trim((string)($user['email'] ?? ''))) : self::getClientIp()));

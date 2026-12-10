@@ -5218,7 +5218,10 @@ if (!headers_sent()) {
             });
             const data = await res.json();
             if (res.ok && data.token) {
-              const verifiedUser = data.user || { email: pendingSignupEmail };
+              const verifiedUser = Object.assign({}, data.user || { email: pendingSignupEmail }, {
+                accessPolicy: data.accessPolicy || (data.user && data.user.accessPolicy) || null,
+                assignedServer: data.assignedServer || (data.user && data.user.assignedServer) || null
+              });
               localStorage.setItem('pakflow_token', data.token);
               localStorage.setItem('token', data.token);
               try { localStorage.setItem('pakflow_user_cache', JSON.stringify(verifiedUser)); } catch (_) {}

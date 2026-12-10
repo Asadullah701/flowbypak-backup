@@ -981,8 +981,10 @@ final class CookieSlotRoutes
             $activeSlot = $rr['slot'];
             $assignedIndex = $rr['assignedIndex'];
         }
+        $assignedMeta = null;
         if (!$activeSlot && !$isNanoMode && !empty($activeSlots)) {
             $assigned = Helpers::computeUserAssignedSlot($access['user'] ?? null, $poolSlots);
+            $assignedMeta = $assigned;
             $assignedNum = (int)($assigned['defaultSlot'] ?? 0);
             foreach ($activeSlots as $idx => $as) {
                 if ((int)$as['slotNumber'] === $assignedNum) {
@@ -1044,6 +1046,7 @@ final class CookieSlotRoutes
             'slotNumber' => $activeSlot['slotNumber'],
             'assignedIndex' => $assignedIndex,
             'assignedOrder' => $assignedIndex + 1,
+            'assignedServer' => $assignedMeta,
             'name' => $activeSlot['name'],
             'cookieCount' => $activeSlot['cookieCount'],
             'updatedAt' => $activeSlot['updatedAt'] ?? null,
