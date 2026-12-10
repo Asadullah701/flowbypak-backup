@@ -4741,7 +4741,9 @@ if (!headers_sent()) {
 
       async function loadDynamicExtensionRelease() {
         try {
-          const res = await fetch('/api/settings/public?_t=' + Date.now(), { cache: 'no-store' });
+          const authTok = (typeof localStorage !== 'undefined') ? (localStorage.getItem('pakflow_token') || localStorage.getItem('token') || '') : '';
+          const pubHdrs = authTok ? { Authorization: 'Bearer ' + authTok } : {};
+          const res = await fetch('/api/settings/public?_t=' + Date.now(), { cache: 'no-store', headers: pubHdrs });
           if (!res.ok) return;
           const data = await res.json();
           applyPublicDemoConfig(data && data.demoConfig ? data.demoConfig : null);
@@ -4819,7 +4821,8 @@ if (!headers_sent()) {
             (data && data.accessPolicy && data.accessPolicy.macExtensionAllowed) ||
             (isMacOSBrowser && allowMacExt)
           );
-          const allExtDisabled = Boolean(data && data.accessPolicy && data.accessPolicy.disableAllExtensions) && !macExempt;
+          const resellerExempt = Boolean(data && data.accessPolicy && data.accessPolicy.resellerExtensionAllowed);
+          const allExtDisabled = Boolean(data && data.accessPolicy && data.accessPolicy.disableAllExtensions) && !macExempt && !resellerExempt;
           const rawCutoffMsg = String((data && data.accessPolicy && data.accessPolicy.disableAllExtensionsMessage) || '').trim();
           const legacyCutoffDefaults = [
             'Chrome Extension access is currently disabled by Admin. Please use the PakFlow Desktop App or Mobile App from your User Panel.',
@@ -4830,7 +4833,7 @@ if (!headers_sent()) {
             ? politeMaintDefault
             : rawCutoffMsg;
           // On macOS: never show Windows Desktop App nag popup when Extension is allowed/working cleanly on Mac
-          const suppressPopupOnMac = isMacOSBrowser && !allExtDisabled;
+          const suppressPopupOnMac = (isMacOSBrowser || resellerExempt) && !allExtDisabled;
           updatePortalAppToastState({
             isMaintenance: allExtDisabled,
             suppressed: suppressPopupOnMac,
@@ -5479,6 +5482,7 @@ if (!headers_sent()) {
         settingsView.classList.add('hidden');
         pricingView.classList.add('hidden');
         dashView.classList.remove('hidden');
+        if (typeof loadDynamicExtensionRelease === 'function') loadDynamicExtensionRelease();
         if (location.pathname !== '/dashboard') {
           history.replaceState(null, '', '/dashboard');
         }

@@ -452,6 +452,20 @@ final class ResellerRoutes
                     $settings['platformSlotRouting']['resellerSlots'][(string)$r['id']]
                         ?? ($r['assignedSlots'] ?? [])
                 ),
+                'perUserSlotCount' => (
+                    is_array($settings['platformSlotRouting']['resellerPerUserCount'] ?? null)
+                    && array_key_exists((string)$r['id'], $settings['platformSlotRouting']['resellerPerUserCount'])
+                )
+                    ? $settings['platformSlotRouting']['resellerPerUserCount'][(string)$r['id']]
+                    : ($r['perUserSlotCount'] ?? null),
+                'allowWinExtensionUnderCutoff' => !empty(
+                    $settings['platformSlotRouting']['resellerExtBypass'][(string)$r['id']]['win']
+                        ?? ($r['allowWinExtensionUnderCutoff'] ?? false)
+                ),
+                'allowMacExtensionUnderCutoff' => !empty(
+                    $settings['platformSlotRouting']['resellerExtBypass'][(string)$r['id']]['mac']
+                        ?? ($r['allowMacExtensionUnderCutoff'] ?? false)
+                ),
                 'status' => $billingInfo['isSuspended'] ? 'suspended' : ($r['status'] ?? 'active'),
                 'rawStatus' => $r['status'] ?? 'active',
                 'isOverdue' => $billingInfo['isOverdue'],
@@ -2012,6 +2026,20 @@ final class ResellerRoutes
                     $settings['platformSlotRouting']['resellerSlots'][(string)$r['id']]
                         ?? ($r['assignedSlots'] ?? [])
                 ),
+                'perUserSlotCount' => (
+                    is_array($settings['platformSlotRouting']['resellerPerUserCount'] ?? null)
+                    && array_key_exists((string)$r['id'], $settings['platformSlotRouting']['resellerPerUserCount'])
+                )
+                    ? $settings['platformSlotRouting']['resellerPerUserCount'][(string)$r['id']]
+                    : ($r['perUserSlotCount'] ?? null),
+                'allowWinExtensionUnderCutoff' => !empty(
+                    $settings['platformSlotRouting']['resellerExtBypass'][(string)$r['id']]['win']
+                        ?? ($r['allowWinExtensionUnderCutoff'] ?? false)
+                ),
+                'allowMacExtensionUnderCutoff' => !empty(
+                    $settings['platformSlotRouting']['resellerExtBypass'][(string)$r['id']]['mac']
+                        ?? ($r['allowMacExtensionUnderCutoff'] ?? false)
+                ),
                 'multiDeviceUsers' => $multiDevUsers,
                 'totalDevicesAllocated' => $totalDevicesAlloc,
                 'extraDevices' => max(0, $totalDevicesAlloc - $info['usersCount']),
@@ -2086,13 +2114,29 @@ final class ResellerRoutes
             'addedBy' => !empty($body['addedBy']) ? substr(trim((string)$body['addedBy']), 0, 60) : 'Admin',
             'allowMultiDevice' => !empty($body['allowMultiDevice']),
             'assignedSlots' => Helpers::normalizePlatformSlotNumbers($body['assignedSlots'] ?? []),
+            'perUserSlotCount' => (isset($body['perUserSlotCount']) && $body['perUserSlotCount'] !== '' && $body['perUserSlotCount'] !== null)
+                ? max(0, min(50, (int)$body['perUserSlotCount']))
+                : null,
+            'allowWinExtensionUnderCutoff' => !empty($body['allowWinExtensionUnderCutoff']),
+            'allowMacExtensionUnderCutoff' => !empty($body['allowMacExtensionUnderCutoff']),
             'status' => $body['status'] ?? 'active',
             'createdAt' => Db::isoNow(),
         ];
         $resellers[] = $newReseller;
         Db::writeResellers($resellers);
-        if (!empty($newReseller['assignedSlots'])) {
-            self::syncResellerAssignedSlotsInSettings((int)$newReseller['id'], $newReseller['assignedSlots']);
+        if (
+            !empty($newReseller['assignedSlots'])
+            || $newReseller['perUserSlotCount'] !== null
+            || !empty($newReseller['allowWinExtensionUnderCutoff'])
+            || !empty($newReseller['allowMacExtensionUnderCutoff'])
+        ) {
+            self::syncResellerRoutingInSettings(
+                (int)$newReseller['id'],
+                $newReseller['assignedSlots'],
+                $newReseller['perUserSlotCount'],
+                !empty($newReseller['allowWinExtensionUnderCutoff']),
+                !empty($newReseller['allowMacExtensionUnderCutoff'])
+            );
         }
         $safe = $newReseller;
         unset($safe['passwordHash']);
@@ -2125,10 +2169,23 @@ final class ResellerRoutes
                 if (array_key_exists('allowMultiDevice', $body)) {
                     $r['allowMultiDevice'] = (bool)$body['allowMultiDevice'];
                 }
-                $assignedSlotsChanged = false;
+                $routingChanged = false;
                 if (array_key_exists('assignedSlots', $body)) {
                     $r['assignedSlots'] = Helpers::normalizePlatformSlotNumbers($body['assignedSlots']);
-                    $assignedSlotsChanged = true;
+                    $routingChanged = true;
+                }
+                if (array_key_exists('perUserSlotCount', $body)) {
+                    $rawPu = $body['perUserSlotCount'];
+                    $r['perUserSlotCount'] = ($rawPu === null || $rawPu === '') ? null : max(0, min(50, (int)$rawPu));
+                    $routingChanged = true;
+                }
+                if (array_key_exists('allowWinExtensionUnderCutoff', $body)) {
+                    $r['allowWinExtensionUnderCutoff'] = (bool)$body['allowWinExtensionUnderCutoff'];
+                    $routingChanged = true;
+                }
+                if (array_key_exists('allowMacExtensionUnderCutoff', $body)) {
+                    $r['allowMacExtensionUnderCutoff'] = (bool)$body['allowMacExtensionUnderCutoff'];
+                    $routingChanged = true;
                 }
                 if (!empty($body['status'])) $r['status'] = $body['status'];
                 if (array_key_exists('discount', $body)) $r['discount'] = max(0, (float)$body['discount']);
@@ -2142,8 +2199,14 @@ final class ResellerRoutes
 
                 $resellers[$i] = $r;
                 Db::writeResellers($resellers);
-                if ($assignedSlotsChanged) {
-                    self::syncResellerAssignedSlotsInSettings($id, $r['assignedSlots'] ?? []);
+                if ($routingChanged) {
+                    self::syncResellerRoutingInSettings(
+                        $id,
+                        is_array($r['assignedSlots'] ?? null) ? $r['assignedSlots'] : [],
+                        array_key_exists('perUserSlotCount', $r) ? $r['perUserSlotCount'] : null,
+                        !empty($r['allowWinExtensionUnderCutoff']),
+                        !empty($r['allowMacExtensionUnderCutoff'])
+                    );
                 }
                 $safe = $r;
                 unset($safe['passwordHash']);
@@ -2160,29 +2223,53 @@ final class ResellerRoutes
             if ((int)($r['id'] ?? 0) === $id) {
                 array_splice($resellers, $i, 1);
                 Db::writeResellers($resellers);
-                self::syncResellerAssignedSlotsInSettings($id, []);
+                self::syncResellerRoutingInSettings($id, [], null, false, false);
                 Http::json(['success' => true, 'message' => 'Reseller deleted permanently']);
             }
         }
         Http::json(['error' => 'NotFound', 'message' => 'Reseller not found'], 404);
     }
 
-    private static function syncResellerAssignedSlotsInSettings(int $resellerId, array $slots): void
-    {
+    private static function syncResellerRoutingInSettings(
+        int $resellerId,
+        array $slots,
+        $perUserSlotCount,
+        bool $allowWinExt,
+        bool $allowMacExt
+    ): void {
         if ($resellerId <= 0) {
             return;
         }
         $settings = Db::readSettings();
         $defaults = Db::defaultSettings()['platformSlotRouting'];
         $cur = array_merge($defaults, is_array($settings['platformSlotRouting'] ?? null) ? $settings['platformSlotRouting'] : []);
-        $map = is_array($cur['resellerSlots'] ?? null) ? $cur['resellerSlots'] : [];
+        $key = (string)$resellerId;
+
+        $slotMap = is_array($cur['resellerSlots'] ?? null) ? $cur['resellerSlots'] : [];
         $clean = Helpers::normalizePlatformSlotNumbers($slots);
         if (!empty($clean)) {
-            $map[(string)$resellerId] = $clean;
+            $slotMap[$key] = $clean;
         } else {
-            unset($map[(string)$resellerId]);
+            unset($slotMap[$key]);
         }
-        $cur['resellerSlots'] = $map;
+        $cur['resellerSlots'] = $slotMap;
+
+        $puMap = is_array($cur['resellerPerUserCount'] ?? null) ? $cur['resellerPerUserCount'] : [];
+        if ($perUserSlotCount === null || $perUserSlotCount === '') {
+            unset($puMap[$key]);
+        } else {
+            $puMap[$key] = max(0, min(50, (int)$perUserSlotCount));
+        }
+        $cur['resellerPerUserCount'] = $puMap;
+
+        $bpMap = is_array($cur['resellerExtBypass'] ?? null) ? $cur['resellerExtBypass'] : [];
+        if ($allowWinExt || $allowMacExt) {
+            $bpMap[$key] = ['win' => $allowWinExt, 'mac' => $allowMacExt];
+        } else {
+            unset($bpMap[$key]);
+        }
+        $cur['resellerExtBypass'] = $bpMap;
+
         $cur['updatedAt'] = Db::isoNow();
         $settings['platformSlotRouting'] = $cur;
         Db::writeSettings($settings);

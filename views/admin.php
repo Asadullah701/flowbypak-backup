@@ -937,45 +937,93 @@
             <div style="display:flex;flex-direction:column;gap:12px;">
               <div style="padding:12px 14px;border-radius:11px;border:1px solid rgba(139,92,246,0.28);background:rgba(139,92,246,0.06);">
                 <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
-                  <strong style="font-size:12.5px;color:#e9d5ff;">Mac Users (macOS Chrome Extension) <span id="platMacCountBadge" class="badge badge-muted" style="margin-left:6px;font-size:10.5px;">All Slots</span></strong>
+                  <strong style="font-size:12.5px;color:#e9d5ff;">Mac Users (macOS Chrome Extension) <span id="platMacCountBadge" class="badge badge-muted" style="margin-left:6px;font-size:10.5px;">All Slots</span> <span id="platMacDistBadge" class="badge badge-muted" style="margin-left:4px;font-size:10px;">Full Selected</span></strong>
                   <button type="button" class="btn btn-ghost btn-xs" data-plat-clear="mac">Clear (Use All)</button>
                 </div>
                 <div id="platMacSlotsPicker" style="display:flex;gap:6px;flex-wrap:wrap;"></div>
+                <div style="margin-top:9px;padding-top:9px;border-top:1px dashed rgba(139,92,246,0.22);display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                  <label for="platMacPerUserInput" style="font-size:11.5px;font-weight:700;color:#ddd6fe;margin:0;">Mac Equal Divide / User:</label>
+                  <input id="platMacPerUserInput" class="input" type="number" min="0" max="50" value="0" style="width:68px;padding:4px 8px;font-size:12px;" />
+                  <div class="chips" style="margin:0;">
+                    <button type="button" class="chip" data-plat-cap-target="platMacPerUserInput" data-plat-cap-val="0">Full</button>
+                    <button type="button" class="chip" data-plat-cap-target="platMacPerUserInput" data-plat-cap-val="1">1</button>
+                    <button type="button" class="chip" data-plat-cap-target="platMacPerUserInput" data-plat-cap-val="2">2</button>
+                    <button type="button" class="chip" data-plat-cap-target="platMacPerUserInput" data-plat-cap-val="3">3</button>
+                    <button type="button" class="chip" data-plat-cap-target="platMacPerUserInput" data-plat-cap-val="4">4</button>
+                    <button type="button" class="chip" data-plat-cap-target="platMacPerUserInput" data-plat-cap-val="5">5</button>
+                  </div>
+                </div>
               </div>
               <div style="padding:12px 14px;border-radius:11px;border:1px solid rgba(245,158,11,0.30);background:rgba(245,158,11,0.06);">
                 <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
-                  <strong style="font-size:12.5px;color:#fde68a;">Windows / Linux Chrome Extension <span id="platWinExtCountBadge" class="badge badge-muted" style="margin-left:6px;font-size:10.5px;">All Slots</span></strong>
+                  <strong style="font-size:12.5px;color:#fde68a;">Windows / Linux Chrome Extension <span id="platWinExtCountBadge" class="badge badge-muted" style="margin-left:6px;font-size:10.5px;">All Slots</span> <span id="platWinExtDistBadge" class="badge badge-muted" style="margin-left:4px;font-size:10px;">Full Selected</span></strong>
                   <button type="button" class="btn btn-ghost btn-xs" data-plat-clear="win_ext">Clear (Use All)</button>
                 </div>
                 <div id="platWinExtSlotsPicker" style="display:flex;gap:6px;flex-wrap:wrap;"></div>
+                <div style="margin-top:9px;padding-top:9px;border-top:1px dashed rgba(245,158,11,0.22);display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                  <label for="platWinExtPerUserInput" style="font-size:11.5px;font-weight:700;color:#fde68a;margin:0;">Win Ext Equal Divide / User:</label>
+                  <input id="platWinExtPerUserInput" class="input" type="number" min="0" max="50" value="0" style="width:68px;padding:4px 8px;font-size:12px;" />
+                  <div class="chips" style="margin:0;">
+                    <button type="button" class="chip" data-plat-cap-target="platWinExtPerUserInput" data-plat-cap-val="0">Full</button>
+                    <button type="button" class="chip" data-plat-cap-target="platWinExtPerUserInput" data-plat-cap-val="1">1</button>
+                    <button type="button" class="chip" data-plat-cap-target="platWinExtPerUserInput" data-plat-cap-val="2">2</button>
+                    <button type="button" class="chip" data-plat-cap-target="platWinExtPerUserInput" data-plat-cap-val="3">3</button>
+                    <button type="button" class="chip" data-plat-cap-target="platWinExtPerUserInput" data-plat-cap-val="4">4</button>
+                    <button type="button" class="chip" data-plat-cap-target="platWinExtPerUserInput" data-plat-cap-val="5">5</button>
+                  </div>
+                </div>
               </div>
               <div style="padding:12px 14px;border-radius:11px;border:1px solid rgba(59,130,246,0.28);background:rgba(59,130,246,0.06);">
                 <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
-                  <strong style="font-size:12.5px;color:#bfdbfe;">Desktop App Users (Windows / Electron) <span id="platDesktopCountBadge" class="badge badge-muted" style="margin-left:6px;font-size:10.5px;">All Slots</span></strong>
+                  <strong style="font-size:12.5px;color:#bfdbfe;">Desktop App Users (Windows / Electron) <span id="platDesktopCountBadge" class="badge badge-muted" style="margin-left:6px;font-size:10.5px;">All Slots</span> <span id="platDesktopDistBadge" class="badge badge-muted" style="margin-left:4px;font-size:10px;">Full Selected</span></strong>
                   <button type="button" class="btn btn-ghost btn-xs" data-plat-clear="desktop">Clear (Use All)</button>
                 </div>
                 <div id="platDesktopSlotsPicker" style="display:flex;gap:6px;flex-wrap:wrap;"></div>
+                <div style="margin-top:9px;padding-top:9px;border-top:1px dashed rgba(59,130,246,0.22);display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                  <label for="platDesktopPerUserInput" style="font-size:11.5px;font-weight:700;color:#bfdbfe;margin:0;">Desktop Equal Divide / User:</label>
+                  <input id="platDesktopPerUserInput" class="input" type="number" min="0" max="50" value="0" style="width:68px;padding:4px 8px;font-size:12px;" />
+                  <div class="chips" style="margin:0;">
+                    <button type="button" class="chip" data-plat-cap-target="platDesktopPerUserInput" data-plat-cap-val="0">Full</button>
+                    <button type="button" class="chip" data-plat-cap-target="platDesktopPerUserInput" data-plat-cap-val="1">1</button>
+                    <button type="button" class="chip" data-plat-cap-target="platDesktopPerUserInput" data-plat-cap-val="2">2</button>
+                    <button type="button" class="chip" data-plat-cap-target="platDesktopPerUserInput" data-plat-cap-val="3">3</button>
+                    <button type="button" class="chip" data-plat-cap-target="platDesktopPerUserInput" data-plat-cap-val="4">4</button>
+                    <button type="button" class="chip" data-plat-cap-target="platDesktopPerUserInput" data-plat-cap-val="5">5</button>
+                  </div>
+                </div>
               </div>
               <div style="padding:12px 14px;border-radius:11px;border:1px solid rgba(16,185,129,0.28);background:rgba(16,185,129,0.06);">
                 <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
-                  <strong style="font-size:12.5px;color:#a7f3d0;">Mobile App Users (Android) <span id="platMobileCountBadge" class="badge badge-muted" style="margin-left:6px;font-size:10.5px;">All Slots</span></strong>
+                  <strong style="font-size:12.5px;color:#a7f3d0;">Mobile App Users (Android) <span id="platMobileCountBadge" class="badge badge-muted" style="margin-left:6px;font-size:10.5px;">All Slots</span> <span id="platMobileDistBadge" class="badge badge-muted" style="margin-left:4px;font-size:10px;">Full Selected</span></strong>
                   <button type="button" class="btn btn-ghost btn-xs" data-plat-clear="mobile">Clear (Use All)</button>
                 </div>
                 <div id="platMobileSlotsPicker" style="display:flex;gap:6px;flex-wrap:wrap;"></div>
+                <div style="margin-top:9px;padding-top:9px;border-top:1px dashed rgba(16,185,129,0.22);display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                  <label for="platMobilePerUserInput" style="font-size:11.5px;font-weight:700;color:#a7f3d0;margin:0;">Mobile Equal Divide / User:</label>
+                  <input id="platMobilePerUserInput" class="input" type="number" min="0" max="50" value="0" style="width:68px;padding:4px 8px;font-size:12px;" />
+                  <div class="chips" style="margin:0;">
+                    <button type="button" class="chip" data-plat-cap-target="platMobilePerUserInput" data-plat-cap-val="0">Full</button>
+                    <button type="button" class="chip" data-plat-cap-target="platMobilePerUserInput" data-plat-cap-val="1">1</button>
+                    <button type="button" class="chip" data-plat-cap-target="platMobilePerUserInput" data-plat-cap-val="2">2</button>
+                    <button type="button" class="chip" data-plat-cap-target="platMobilePerUserInput" data-plat-cap-val="3">3</button>
+                    <button type="button" class="chip" data-plat-cap-target="platMobilePerUserInput" data-plat-cap-val="4">4</button>
+                    <button type="button" class="chip" data-plat-cap-target="platMobilePerUserInput" data-plat-cap-val="5">5</button>
+                  </div>
+                </div>
               </div>
 
-              <!-- Per-User Random Equal Visible Server Cap -->
+              <!-- Universal Fallback Per-User Random Equal Visible Server Cap -->
               <div style="padding:14px 15px;border-radius:11px;border:1px solid rgba(236,72,153,0.34);background:linear-gradient(135deg,rgba(236,72,153,0.08),rgba(99,102,241,0.07));">
                 <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:8px;">
                   <div>
-                    <strong style="font-size:13px;color:#fbcfe8;">Random Equal Servers Per User (Visible Limit) <span id="perUserCapBadge" class="badge badge-muted" style="margin-left:6px;font-size:10.5px;">Show All (Off)</span></strong>
-                    <div style="font-size:11.5px;color:var(--text-muted);margin-top:3px;">Set how many random equally-balanced ACTIVE servers each user is allowed to see (e.g. <strong>1</strong>, <strong>2</strong>, or <strong>3</strong>). Stops everyone from crowding Server 1 and drastically reduces Google &ldquo;high demand&rdquo;! Works independently or together with Platform Routing above.</div>
+                    <strong style="font-size:13px;color:#fbcfe8;">Universal Fallback Equal Servers Per User <span id="perUserCapBadge" class="badge badge-muted" style="margin-left:6px;font-size:10.5px;">Show All (Off)</span></strong>
+                    <div style="font-size:11.5px;color:var(--text-muted);margin-top:3px;">Applies to any platform set to <strong>Full (0)</strong> above (or when Platform Routing is OFF). Per-platform limits above &amp; Reseller rules below always take priority.</div>
                   </div>
                   <button id="reshufflePerUserSlotsBtn" type="button" class="btn btn-amber btn-xs" title="Give every user a fresh balanced random subset of servers">Re-Randomize Users</button>
                 </div>
                 <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
                   <div style="display:flex;align-items:center;gap:6px;">
-                    <label for="perUserSlotCountInput" style="font-size:12px;font-weight:700;color:#e2e8f0;margin:0;">Servers per User:</label>
+                    <label for="perUserSlotCountInput" style="font-size:12px;font-weight:700;color:#e2e8f0;margin:0;">Universal Fallback:</label>
                     <input id="perUserSlotCountInput" class="input" type="number" min="0" max="50" value="0" style="width:86px;padding:6px 10px;" />
                   </div>
                   <div class="chips" style="margin:0;">
@@ -990,6 +1038,39 @@
               </div>
             </div>
             <div id="platSlotsHint" style="margin-top:10px;font-size:12px;color:var(--text-muted);"></div>
+          </div>
+
+          <!-- Reseller Session & Extension Access Overview (Full Management Inside Flow Sessions) -->
+          <div class="card" style="margin-bottom:16px;border-color:rgba(168,85,247,0.34);">
+            <div class="card-head">
+              <div>
+                <h3 class="card-title">Reseller Session &amp; Extension Access Management <span id="flowResellerCustomBadge" class="badge badge-muted" style="margin-left:8px;">0 Custom Rules</span></h3>
+                <p class="card-desc">See every reseller&rsquo;s dedicated Flow sessions, Extension Cutoff bypass (Windows / Mac), and per-user random equal server distribution at a glance. Click <strong>View Details</strong> or <strong>Configure</strong> to edit live.</p>
+              </div>
+              <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+                <input id="flowResellerSearchInput" class="input" type="search" placeholder="Search reseller..." style="width:185px;padding:6px 10px;font-size:12.5px;" />
+                <select id="flowResellerFilterSelect" class="select" style="width:165px;padding:6px 10px;font-size:12.5px;">
+                  <option value="custom">Custom Rules Only</option>
+                  <option value="all">All Resellers</option>
+                </select>
+              </div>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Reseller</th>
+                    <th>Extension Cutoff Access</th>
+                    <th>Assigned Flow Sessions</th>
+                    <th>Per-User Equal Divide</th>
+                    <th>Actions</th>
+                  </tr>
+                </thead>
+                <tbody id="flowResellerRoutingBody">
+                  <tr><td colspan="5" class="empty-state">Loading reseller routing overview...</td></tr>
+                </tbody>
+              </table>
+            </div>
           </div>
 
           <div class="card">
@@ -2724,13 +2805,52 @@
               <input id="rAllowMultiDevice" type="checkbox" style="width:18px;height:18px;accent-color:#8b5cf6;cursor:pointer;flex-shrink:0;" />
             </label>
           </div>
-          <div class="field" style="background:rgba(139,92,246,0.06);border:1px solid rgba(139,92,246,0.28);border-radius:10px;padding:10px 12px;">
-            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:6px;">
-              <strong style="color:#e9d5ff;font-size:12.5px;">Dedicated Flow Sessions <span id="rAssignedSlotsBadge" class="badge badge-muted" style="margin-left:6px;font-size:10px;">Normal / All Slots</span></strong>
-              <button id="rClearAssignedSlotsBtn" type="button" class="btn btn-ghost btn-xs">Clear (Use Normal)</button>
+          <div class="field" style="background:rgba(139,92,246,0.06);border:1px solid rgba(139,92,246,0.28);border-radius:10px;padding:12px 13px;">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
+              <strong style="color:#e9d5ff;font-size:12.5px;">Dedicated Flow Sessions &amp; Extension Cutoff Access <span id="rAssignedSlotsBadge" class="badge badge-muted" style="margin-left:6px;font-size:10px;">Normal / All Slots</span></strong>
+              <button id="rClearAssignedSlotsBtn" type="button" class="btn btn-ghost btn-xs">Clear Slots</button>
             </div>
-            <div style="font-size:11.5px;color:var(--text-muted);margin-bottom:8px;">Optional: Lock ALL users of this reseller (Extension, Desktop &amp; Mobile) to ONLY these sessions — zero app update required. Leave empty to use normal/platform slots.</div>
+            <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:8px;margin-bottom:10px;">
+              <label style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 10px;border-radius:8px;border:1px solid rgba(245,158,11,0.34);background:rgba(245,158,11,0.07);margin:0;cursor:pointer;">
+                <span>
+                  <strong style="display:block;font-size:12px;color:#fde68a;">Allow Windows Extension</strong>
+                  <span style="display:block;font-size:10.5px;color:var(--text-muted);">Bypass Global Cutoff for Windows users</span>
+                </span>
+                <input id="rAllowWinExtBypass" type="checkbox" style="width:17px;height:17px;accent-color:#f59e0b;cursor:pointer;flex-shrink:0;" />
+              </label>
+              <label style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 10px;border-radius:8px;border:1px solid rgba(139,92,246,0.38);background:rgba(139,92,246,0.10);margin:0;cursor:pointer;">
+                <span>
+                  <strong style="display:block;font-size:12px;color:#e9d5ff;">Allow Mac Extension</strong>
+                  <span style="display:block;font-size:10.5px;color:var(--text-muted);">Bypass Global Cutoff for macOS users</span>
+                </span>
+                <input id="rAllowMacExtBypass" type="checkbox" style="width:17px;height:17px;accent-color:#8b5cf6;cursor:pointer;flex-shrink:0;" />
+              </label>
+            </div>
+            <div style="font-size:11.5px;color:var(--text-muted);margin-bottom:8px;">Optional: Lock ALL users of this reseller (Extension, Desktop &amp; Mobile) to ONLY checked sessions. Leave empty to use all active / platform slots.</div>
             <div id="rAssignedSlotsPicker" style="display:flex;gap:6px;flex-wrap:wrap;"></div>
+            <div style="margin-top:10px;padding-top:10px;border-top:1px dashed rgba(139,92,246,0.28);">
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:6px;">
+                <strong style="font-size:12px;color:#f5d0fe;">Random Equal Servers Per User (For This Reseller)</strong>
+                <span id="rPerUserDistBadge" class="badge badge-muted" style="font-size:10px;">Inherit (Platform/Global)</span>
+              </div>
+              <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                <select id="rPerUserSlotMode" class="select" style="width:180px;padding:5px 9px;font-size:12px;">
+                  <option value="inherit">Inherit (Platform / Global)</option>
+                  <option value="all">Show Full Pool (No Cap)</option>
+                  <option value="custom">Equal Random Limit (Set K)</option>
+                </select>
+                <input id="rPerUserSlotCount" class="input" type="number" min="1" max="50" value="2" style="width:74px;padding:5px 8px;font-size:12px;display:none;" />
+                <div class="chips" style="margin:0;">
+                  <button type="button" class="chip" data-r-pu-preset="inherit">Inherit</button>
+                  <button type="button" class="chip" data-r-pu-preset="all">Full</button>
+                  <button type="button" class="chip" data-r-pu-preset="1">1</button>
+                  <button type="button" class="chip" data-r-pu-preset="2">2</button>
+                  <button type="button" class="chip" data-r-pu-preset="3">3</button>
+                  <button type="button" class="chip" data-r-pu-preset="4">4</button>
+                </div>
+              </div>
+              <div style="font-size:11px;color:var(--text-muted);margin-top:5px;">Example: Pick <strong>2</strong> &rarr; every user of this reseller sees 2 random equally-balanced active servers (from their assigned slots above, or from total active slots if none checked).</div>
+            </div>
           </div>
           <div class="field" id="rTotalPaidWrap">
             <label for="rTotalPaid">Recorded Paid Balance (Rs. PKR) — Adjust directly if needed</label>
@@ -2742,6 +2862,24 @@
           <button id="resellerSubmitBtn" type="submit" class="btn btn-primary">Save Reseller</button>
         </div>
       </form>
+    </div>
+  </div>
+
+  <!-- MODAL: RESELLER SESSION & ACCESS DETAILS (FROM FLOW SESSIONS) -->
+  <div id="resellerRoutingDetailModal" class="modal-backdrop hidden">
+    <div class="modal" role="dialog" aria-modal="true" style="max-width:620px;">
+      <div class="modal-head">
+        <div>
+          <h3 id="rrdModalTitle">Reseller Session &amp; Access Details</h3>
+          <p id="rrdModalSub" style="font-size:12px;color:var(--text-muted);margin-top:2px;"></p>
+        </div>
+        <button type="button" class="btn btn-ghost btn-icon" data-close-modal="resellerRoutingDetailModal" aria-label="Close">&times;</button>
+      </div>
+      <div id="rrdModalBody" class="modal-body" style="display:flex;flex-direction:column;gap:14px;"></div>
+      <div class="modal-foot">
+        <button type="button" class="btn btn-ghost" data-close-modal="resellerRoutingDetailModal">Close</button>
+        <button id="rrdEditRulesBtn" type="button" class="btn btn-primary">Edit Reseller Rules</button>
+      </div>
     </div>
   </div>
 
@@ -3491,6 +3629,7 @@
       if (resellersRes.status === 'fulfilled') {
         state.resellers = Array.isArray(resellersRes.value.resellers) ? resellersRes.value.resellers : [];
         renderResellers();
+        renderFlowResellerRoutingTable();
       }
       if (paymentsRes.status === 'fulfilled') {
         state.payments = Array.isArray(paymentsRes.value.payments) ? paymentsRes.value.payments : [];
@@ -3993,30 +4132,47 @@
       const winExt = Array.from(document.querySelectorAll('input[name="platSlotWinExtCb"]:checked')).map((i) => Number(i.value)).sort((a, b) => a - b);
       const desk = Array.from(document.querySelectorAll('input[name="platSlotDesktopCb"]:checked')).map((i) => Number(i.value)).sort((a, b) => a - b);
       const mob = Array.from(document.querySelectorAll('input[name="platSlotMobileCb"]:checked')).map((i) => Number(i.value)).sort((a, b) => a - b);
-      const perUserCnt = Math.max(0, Math.min(50, parseInt($('perUserSlotCountInput')?.value || '0', 10) || 0));
+      const readCap = (id) => Math.max(0, Math.min(50, parseInt($(id)?.value || '0', 10) || 0));
+      const macCap = readCap('platMacPerUserInput');
+      const winExtCap = readCap('platWinExtPerUserInput');
+      const deskCap = readCap('platDesktopPerUserInput');
+      const mobCap = readCap('platMobilePerUserInput');
+      const perUserCnt = readCap('perUserSlotCountInput');
+
       const setBadge = (id, list) => {
         const el = $(id);
         if (!el) return;
         el.textContent = list.length ? ('Slots: ' + list.map((n) => '#' + n).join(', ')) : 'All Slots';
         el.className = 'badge ' + (list.length ? 'badge-emerald' : 'badge-muted');
       };
+      const setDistBadge = (id, cap) => {
+        const el = $(id);
+        if (!el) return;
+        el.textContent = cap > 0 ? (cap + ' Equal / User') : 'Full Selected';
+        el.className = 'badge ' + (cap > 0 ? 'badge-emerald' : 'badge-muted');
+      };
       setBadge('platMacCountBadge', mac);
       setBadge('platWinExtCountBadge', winExt);
       setBadge('platDesktopCountBadge', desk);
       setBadge('platMobileCountBadge', mob);
+      setDistBadge('platMacDistBadge', macCap);
+      setDistBadge('platWinExtDistBadge', winExtCap);
+      setDistBadge('platDesktopDistBadge', deskCap);
+      setDistBadge('platMobileDistBadge', mobCap);
 
       const puBadge = $('perUserCapBadge');
       if (puBadge) {
         const ep = Number((state.controls && state.controls.platformSlotRouting && state.controls.platformSlotRouting.perUserSlotEpoch) || 1);
-        puBadge.textContent = perUserCnt > 0 ? (perUserCnt + ' Random Equal / User · Seed #' + ep) : 'Show All (Off)';
+        puBadge.textContent = perUserCnt > 0 ? (perUserCnt + ' Random Equal / User · Seed #' + ep) : ('Show All (Off) · Seed #' + ep);
         puBadge.className = 'badge ' + (perUserCnt > 0 ? 'badge-emerald' : 'badge-muted');
       }
 
+      const anyPlatCap = macCap > 0 || winExtCap > 0 || deskCap > 0 || mobCap > 0;
       const en = $('platSlotsEnabledToggle') ? $('platSlotsEnabledToggle').checked : false;
       const stBadge = $('platSlotsStatusBadge');
       if (stBadge) {
-        const activeAny = en || perUserCnt > 0;
-        stBadge.textContent = (en && perUserCnt > 0) ? ('PLATFORM + ' + perUserCnt + '/USER') : (en ? 'ACTIVE' : (perUserCnt > 0 ? (perUserCnt + '/USER ONLY') : 'OFF'));
+        const activeAny = en || perUserCnt > 0 || anyPlatCap;
+        stBadge.textContent = en ? ((anyPlatCap || perUserCnt > 0) ? 'ACTIVE + EQUAL SPLIT' : 'ACTIVE') : ((anyPlatCap || perUserCnt > 0) ? 'EQUAL SPLIT ONLY' : 'OFF');
         stBadge.className = 'badge ' + (activeAny ? 'badge-emerald' : 'badge-muted');
       }
 
@@ -4032,10 +4188,10 @@
       });
       if (overlaps.length) {
         hint.innerHTML = '<span style="color:#fbbf24;">Note: Shared across multiple platforms: ' + esc(overlaps.join(', ')) + '. Uncheck duplicates if you want 100% unique slots per platform.</span>';
-      } else if ((en && (mac.length || winExt.length || desk.length || mob.length)) || perUserCnt > 0) {
+      } else if ((en && (mac.length || winExt.length || desk.length || mob.length)) || perUserCnt > 0 || anyPlatCap) {
         hint.innerHTML = '<span style="color:#6ee7b7;">Ready — click Save Platform &amp; User Slot Rules to apply immediately to all live users.</span>';
       } else {
-        hint.textContent = 'Tip: Pick unique ACTIVE slots per platform and/or set Random Equal Servers Per User (e.g. 2) so users never crowd Server 1.';
+        hint.textContent = 'Tip: Pick unique ACTIVE slots per platform and/or set Equal Divide per platform (e.g. Mac 2, Desktop 3) so users never crowd Server 1.';
       }
     }
 
@@ -4051,12 +4207,12 @@
       if (!flowSlots.length) return;
 
       const cfg = (state.controls && state.controls.platformSlotRouting) || {};
-      if ($('platSlotsEnabledToggle')) {
-        $('platSlotsEnabledToggle').checked = Boolean(cfg.enabled);
-      }
-      if ($('perUserSlotCountInput')) {
-        $('perUserSlotCountInput').value = String(Number(cfg.perUserSlotCount || 0));
-      }
+      if ($('platSlotsEnabledToggle')) $('platSlotsEnabledToggle').checked = Boolean(cfg.enabled);
+      if ($('platMacPerUserInput')) $('platMacPerUserInput').value = String(Number(cfg.macPerUserCount || 0));
+      if ($('platWinExtPerUserInput')) $('platWinExtPerUserInput').value = String(Number(cfg.winExtPerUserCount || 0));
+      if ($('platDesktopPerUserInput')) $('platDesktopPerUserInput').value = String(Number(cfg.desktopPerUserCount || 0));
+      if ($('platMobilePerUserInput')) $('platMobilePerUserInput').value = String(Number(cfg.mobilePerUserCount || 0));
+      if ($('perUserSlotCountInput')) $('perUserSlotCountInput').value = String(Number(cfg.perUserSlotCount || 0));
 
       const renderGroup = (container, inputName, savedArr, accentRgb) => {
         const selected = new Set(Array.isArray(savedArr) ? savedArr.map(Number) : []);
@@ -4352,9 +4508,19 @@
     if ($('platSlotsEnabledToggle')) {
       $('platSlotsEnabledToggle').addEventListener('change', updatePlatformSlotsHint);
     }
-    if ($('perUserSlotCountInput')) {
-      $('perUserSlotCountInput').addEventListener('input', updatePlatformSlotsHint);
-    }
+    ['perUserSlotCountInput', 'platMacPerUserInput', 'platWinExtPerUserInput', 'platDesktopPerUserInput', 'platMobilePerUserInput'].forEach((id) => {
+      if ($(id)) $(id).addEventListener('input', updatePlatformSlotsHint);
+    });
+    document.querySelectorAll('[data-plat-cap-target]').forEach((chip) => {
+      chip.addEventListener('click', () => {
+        const tid = chip.getAttribute('data-plat-cap-target');
+        const val = chip.getAttribute('data-plat-cap-val') || '0';
+        if (tid && $(tid)) {
+          $(tid).value = val;
+          updatePlatformSlotsHint();
+        }
+      });
+    });
     document.querySelectorAll('[data-per-user-cap]').forEach((chip) => {
       chip.addEventListener('click', () => {
         if ($('perUserSlotCountInput')) {
@@ -4376,24 +4542,41 @@
     async function submitPlatformSlotsConfig(extraPayload) {
       const btn = $('savePlatformSlotsBtn');
       const rBtn = $('reshufflePerUserSlotsBtn');
+      const readCap = (id) => Math.max(0, Math.min(50, parseInt($(id)?.value || '0', 10) || 0));
       const enabled = $('platSlotsEnabledToggle') ? $('platSlotsEnabledToggle').checked : false;
       const macSlots = Array.from(document.querySelectorAll('input[name="platSlotMacCb"]:checked')).map((i) => Number(i.value));
       const winExtSlots = Array.from(document.querySelectorAll('input[name="platSlotWinExtCb"]:checked')).map((i) => Number(i.value));
       const desktopSlots = Array.from(document.querySelectorAll('input[name="platSlotDesktopCb"]:checked')).map((i) => Number(i.value));
       const mobileSlots = Array.from(document.querySelectorAll('input[name="platSlotMobileCb"]:checked')).map((i) => Number(i.value));
-      const perUserSlotCount = Math.max(0, Math.min(50, parseInt($('perUserSlotCountInput')?.value || '0', 10) || 0));
+      const macPerUserCount = readCap('platMacPerUserInput');
+      const winExtPerUserCount = readCap('platWinExtPerUserInput');
+      const desktopPerUserCount = readCap('platDesktopPerUserInput');
+      const mobilePerUserCount = readCap('platMobilePerUserInput');
+      const perUserSlotCount = readCap('perUserSlotCountInput');
       if (btn) btn.disabled = true;
       if (rBtn) rBtn.disabled = true;
       try {
         const res = await api('/api/admin/controls/platform-slots', {
           method: 'PUT',
-          body: JSON.stringify(Object.assign({ enabled, macSlots, winExtSlots, desktopSlots, mobileSlots, perUserSlotCount }, extraPayload || {})),
+          body: JSON.stringify(Object.assign({
+            enabled,
+            macSlots,
+            winExtSlots,
+            desktopSlots,
+            mobileSlots,
+            macPerUserCount,
+            winExtPerUserCount,
+            desktopPerUserCount,
+            mobilePerUserCount,
+            perUserSlotCount,
+          }, extraPayload || {})),
         });
         if (state.controls && res.platformSlotRouting) {
           state.controls.platformSlotRouting = res.platformSlotRouting;
         }
         showToast(res.message || 'Platform & user slot rules saved!');
         await loadControlsOnly();
+        renderFlowResellerRoutingTable();
       } catch (err) {
         showToast(err.message, true);
       } finally {
@@ -4406,9 +4589,11 @@
     }
     if ($('reshufflePerUserSlotsBtn')) {
       $('reshufflePerUserSlotsBtn').addEventListener('click', () => {
-        const cnt = Math.max(0, Math.min(50, parseInt($('perUserSlotCountInput')?.value || '0', 10) || 0));
-        if (cnt <= 0) {
-          showToast('Set Servers per User to 1 or higher first!', true);
+        const anyCap = ['perUserSlotCountInput', 'platMacPerUserInput', 'platWinExtPerUserInput', 'platDesktopPerUserInput', 'platMobilePerUserInput']
+          .some((id) => (parseInt($(id)?.value || '0', 10) || 0) > 0)
+          || (state.resellers || []).some((r) => Number(r.perUserSlotCount || 0) > 0);
+        if (!anyCap) {
+          showToast('Set an Equal Divide limit (1 or higher) on any platform, reseller, or universal fallback first!', true);
           return;
         }
         submitPlatformSlotsConfig({ reshufflePerUser: true });
@@ -5331,9 +5516,21 @@
           ? '<button type="button" class="btn btn-xs" style="padding:2px 7px;font-size:10.5px;background:rgba(16,185,129,0.16);color:#6ee7b7;border:1px solid rgba(16,185,129,0.42);" data-r-act="online-users" data-id="' + r.id + '" title="Users of this reseller currently online (last 10m)">&#9679; ' + onlineCount + ' Online</button>'
           : '<span class="badge badge-muted" style="font-size:10px;padding:2px 6px;" title="No users online in last 10m">0 Online</span>';
         const assignedSlotList = Array.isArray(r.assignedSlots) ? r.assignedSlots.map(Number).filter((n) => n >= 1) : [];
-        const assignedSlotsPill = assignedSlotList.length
-          ? '<div style="margin-top:4px;"><span class="badge" style="background:rgba(139,92,246,0.18);color:#d8b4fe;border:1px solid rgba(139,92,246,0.42);font-size:10px;padding:2px 7px;font-family:var(--font-mono);" title="All users of this reseller are locked to these Flow sessions">Sessions: #' + assignedSlotList.join(', #') + '</span></div>'
-          : '';
+        const rTags = [];
+        if (assignedSlotList.length) {
+          rTags.push('<span class="badge" style="background:rgba(139,92,246,0.18);color:#d8b4fe;border:1px solid rgba(139,92,246,0.42);font-size:10px;padding:2px 6px;font-family:var(--font-mono);" title="Dedicated Flow sessions">S#' + assignedSlotList.join(',#') + '</span>');
+        }
+        if (r.allowWinExtensionUnderCutoff) {
+          rTags.push('<span class="badge badge-amber" style="font-size:10px;padding:2px 6px;" title="Allowed Windows Chrome Extension even under Global Cutoff">Win Ext ON</span>');
+        }
+        if (r.allowMacExtensionUnderCutoff) {
+          rTags.push('<span class="badge badge-emerald" style="font-size:10px;padding:2px 6px;" title="Allowed Mac Chrome Extension even under Global Cutoff">Mac Ext ON</span>');
+        }
+        if (r.perUserSlotCount !== null && r.perUserSlotCount !== undefined && r.perUserSlotCount !== '') {
+          const rpu = Number(r.perUserSlotCount);
+          rTags.push('<span class="badge" style="background:rgba(236,72,153,0.16);color:#f9a8d4;border:1px solid rgba(236,72,153,0.38);font-size:10px;padding:2px 6px;">' + (rpu > 0 ? (rpu + ' Equal/User') : 'Full Pool') + '</span>');
+        }
+        const assignedSlotsPill = rTags.length ? ('<div style="margin-top:4px;display:flex;gap:4px;flex-wrap:wrap;">' + rTags.join('') + '</div>') : '';
         return (
           '<tr>' +
             '<td><div class="user-cell-name">' + esc(r.name || 'Reseller') + '</div><div class="user-cell-email">' + esc(r.email) + '</div>' + assignedSlotsPill + '</td>' +
@@ -6008,6 +6205,230 @@
       finally { btn.disabled = false; }
     });
 
+    function hasResellerCustomRouting(r) {
+      if (!r) return false;
+      const hasSlots = Array.isArray(r.assignedSlots) && r.assignedSlots.length > 0;
+      const hasPu = r.perUserSlotCount !== null && r.perUserSlotCount !== undefined && r.perUserSlotCount !== '';
+      return hasSlots || hasPu || Boolean(r.allowWinExtensionUnderCutoff) || Boolean(r.allowMacExtensionUnderCutoff);
+    }
+
+    function openEditResellerById(id) {
+      const r = (state.resellers || []).find((x) => Number(x.id) === Number(id));
+      if (!r) return;
+      $('resellerModalTitle').textContent = 'Edit Reseller';
+      $('rEditId').value = r.id;
+      $('rName').value = r.name || '';
+      $('rEmail').value = r.email || '';
+      $('rPassword').value = '';
+      $('rPassword').required = false;
+      $('rWhatsapp').value = r.whatsapp || '';
+      $('rAllowedUsers').value = r.allowedUsers ?? 50;
+      $('rStatus').value = String(r.rawStatus || r.status || 'active').toLowerCase() === 'suspended' ? 'suspended' : 'active';
+      $('rProRate').value = r.proRate != null ? r.proRate : '';
+      $('rMaxRate').value = r.maxRate != null ? r.maxRate : '';
+      if ($('rProCredits')) $('rProCredits').value = r.proCredits != null ? r.proCredits : '';
+      if ($('rMaxCredits')) $('rMaxCredits').value = r.maxCredits != null ? r.maxCredits : '';
+      $('rDiscount').value = r.discount ?? 0;
+      $('rDiscountPct').value = r.discountPercent ?? 0;
+      if ($('rAddedBy')) $('rAddedBy').value = r.addedBy || 'Admin';
+      if ($('rAllowMultiDevice')) $('rAllowMultiDevice').checked = Boolean(r.allowMultiDevice);
+      if ($('rAllowWinExtBypass')) $('rAllowWinExtBypass').checked = Boolean(r.allowWinExtensionUnderCutoff);
+      if ($('rAllowMacExtBypass')) $('rAllowMacExtBypass').checked = Boolean(r.allowMacExtensionUnderCutoff);
+      renderResellerAssignedSlotsPicker(Array.isArray(r.assignedSlots) ? r.assignedSlots : []);
+      applyResellerPerUserControl(r.perUserSlotCount);
+      $('rTotalPaid').value = Math.round(Number(r.totalPaid || 0));
+      $('rTotalPaidWrap').classList.remove('hidden');
+      $('resellerModal').classList.remove('hidden');
+    }
+
+    let activeRrdResellerId = 0;
+    function openResellerRoutingDetailModal(id) {
+      const r = (state.resellers || []).find((x) => Number(x.id) === Number(id));
+      if (!r || !$('resellerRoutingDetailModal')) return;
+      activeRrdResellerId = Number(r.id);
+      $('rrdModalTitle').textContent = (r.name || 'Reseller') + ' — Session & Extension Policy';
+      $('rrdModalSub').textContent = (r.email || '') + ' · Subscribed Users: ' + Number(r.usersCreated || 0) + ' · Online Now: ' + Number(r.onlineUsersCount || 0);
+
+      const ap = (state.controls && state.controls.accessPolicy) || {};
+      const globalCut = Boolean(ap.disableAllExtensions);
+      const globalMac = Boolean(ap.allowMacExtensions);
+      const winOk = !globalCut || Boolean(r.allowWinExtensionUnderCutoff);
+      const macOk = !globalCut || globalMac || Boolean(r.allowMacExtensionUnderCutoff);
+
+      const flowSlots = (Array.isArray(state.slots) ? state.slots : []).filter((s) => !isNanoSlotObj(s));
+      const slotByNum = {};
+      flowSlots.forEach((s) => { slotByNum[Number(s.slotNumber)] = s; });
+      const assigned = Array.isArray(r.assignedSlots) ? r.assignedSlots.map(Number).filter((n) => n >= 1) : [];
+      const effectivePool = assigned.length
+        ? assigned.map((n) => slotByNum[n] || { slotNumber: n, status: 'MISSING', cookieCount: 0 })
+        : flowSlots.filter((s) => String(s.status || '').toUpperCase() === 'ACTIVE' && Number(s.cookieCount || 0) > 0);
+
+      const activePoolCount = effectivePool.filter((s) => String(s.status || '').toUpperCase() === 'ACTIVE' && Number(s.cookieCount || 0) > 0).length;
+      const puVal = (r.perUserSlotCount === null || r.perUserSlotCount === undefined || r.perUserSlotCount === '') ? null : Number(r.perUserSlotCount);
+      const distDesc = puVal === null
+        ? 'Inherit from Platform / Universal settings'
+        : (puVal === 0 ? 'Show Full Pool (all assigned/active servers visible)' : ('Random Equal Split: ' + puVal + ' active server(s) per user'));
+
+      const slotBadgesHtml = effectivePool.length
+        ? effectivePool.map((s) => {
+            const n = Number(s.slotNumber);
+            const cnt = Number(s.cookieCount || 0);
+            const act = String(s.status || '').toUpperCase() === 'ACTIVE' && cnt > 0;
+            return '<span class="badge ' + (act ? 'badge-emerald' : 'badge-rose') + '" style="font-family:var(--font-mono);font-size:11px;padding:4px 8px;">S' + n + ' · ' + (act ? ('Active (' + cnt + ')') : 'EMPTY') + '</span>';
+          }).join('')
+        : '<span class="badge badge-rose">No active Flow sessions available</span>';
+
+      $('rrdModalBody').innerHTML =
+        '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px;">' +
+          '<div style="padding:10px 12px;border-radius:10px;border:1px solid var(--border);background:rgba(15,23,42,0.5);">' +
+            '<div style="font-size:11px;color:var(--text-muted);">Windows Chrome Ext</div>' +
+            '<div style="margin-top:4px;">' + (winOk ? '<span class="badge badge-emerald">ALLOWED' + (globalCut ? ' (Bypass)' : '') + '</span>' : '<span class="badge badge-rose">BLOCKED (Cutoff)</span>') + '</div>' +
+          '</div>' +
+          '<div style="padding:10px 12px;border-radius:10px;border:1px solid var(--border);background:rgba(15,23,42,0.5);">' +
+            '<div style="font-size:11px;color:var(--text-muted);">Mac Chrome Ext</div>' +
+            '<div style="margin-top:4px;">' + (macOk ? '<span class="badge badge-emerald">ALLOWED' + (globalCut && r.allowMacExtensionUnderCutoff ? ' (Reseller Bypass)' : (globalCut ? ' (Global Mac)' : '')) + '</span>' : '<span class="badge badge-rose">BLOCKED (Cutoff)</span>') + '</div>' +
+          '</div>' +
+          '<div style="padding:10px 12px;border-radius:10px;border:1px solid var(--border);background:rgba(15,23,42,0.5);">' +
+            '<div style="font-size:11px;color:var(--text-muted);">Desktop &amp; Mobile App</div>' +
+            '<div style="margin-top:4px;"><span class="badge badge-emerald">ALWAYS ALLOWED</span></div>' +
+          '</div>' +
+        '</div>' +
+        '<div style="padding:12px 14px;border-radius:11px;border:1px solid rgba(139,92,246,0.3);background:rgba(139,92,246,0.06);">' +
+          '<div style="font-size:12px;font-weight:700;color:#e9d5ff;margin-bottom:8px;">' + (assigned.length ? ('Dedicated Assigned Sessions (' + assigned.length + ' selected · ' + activePoolCount + ' active)') : ('Using All Active Flow Sessions (' + activePoolCount + ' active)')) + '</div>' +
+          '<div style="display:flex;gap:6px;flex-wrap:wrap;">' + slotBadgesHtml + '</div>' +
+        '</div>' +
+        '<div style="padding:12px 14px;border-radius:11px;border:1px solid rgba(236,72,153,0.3);background:rgba(236,72,153,0.06);">' +
+          '<div style="font-size:12px;font-weight:700;color:#fbcfe8;">Per-User Random Equal Distribution</div>' +
+          '<div style="font-size:12.5px;color:#e2e8f0;margin-top:4px;">' + esc(distDesc) + '</div>' +
+          (activePoolCount > 0 && Number(r.onlineUsersCount || 0) > 0
+            ? '<div style="font-size:11.5px;color:var(--text-muted);margin-top:4px;">Estimated live load across ' + activePoolCount + ' active slot(s): ~' + Math.max(1, Math.ceil((Number(r.onlineUsersCount || 0) * (puVal > 0 ? Math.min(puVal, activePoolCount) : 1)) / activePoolCount)) + ' online user(s)/server.</div>'
+            : '') +
+        '</div>';
+
+      $('resellerRoutingDetailModal').classList.remove('hidden');
+    }
+
+    if ($('rrdEditRulesBtn')) {
+      $('rrdEditRulesBtn').addEventListener('click', () => {
+        if ($('resellerRoutingDetailModal')) $('resellerRoutingDetailModal').classList.add('hidden');
+        if (activeRrdResellerId > 0) openEditResellerById(activeRrdResellerId);
+      });
+    }
+
+    function renderFlowResellerRoutingTable() {
+      const tb = $('flowResellerRoutingBody');
+      if (!tb) return;
+      const all = Array.isArray(state.resellers) ? state.resellers : [];
+      const customCount = all.filter(hasResellerCustomRouting).length;
+      const cBadge = $('flowResellerCustomBadge');
+      if (cBadge) {
+        cBadge.textContent = customCount + ' Custom Rule' + (customCount === 1 ? '' : 's');
+        cBadge.className = 'badge ' + (customCount > 0 ? 'badge-emerald' : 'badge-muted');
+      }
+      const q = ($('flowResellerSearchInput')?.value || '').trim().toLowerCase();
+      const flt = $('flowResellerFilterSelect')?.value || 'custom';
+      const rows = all.filter((r) => {
+        if (flt === 'custom' && !hasResellerCustomRouting(r)) return false;
+        if (q) {
+          const hay = ((r.name || '') + ' ' + (r.email || '')).toLowerCase();
+          if (!hay.includes(q)) return false;
+        }
+        return true;
+      });
+      if (!rows.length) {
+        tb.innerHTML = '<tr><td colspan="5" class="empty-state">' +
+          (flt === 'custom' && all.length
+            ? 'No custom reseller rules configured yet. Switch filter to <strong>All Resellers</strong> to configure any reseller.'
+            : 'No resellers found.') +
+        '</td></tr>';
+        return;
+      }
+      tb.innerHTML = rows.map((r) => {
+        const slots = Array.isArray(r.assignedSlots) ? r.assignedSlots.map(Number).filter((n) => n >= 1) : [];
+        const extPills = [];
+        if (r.allowWinExtensionUnderCutoff) extPills.push('<span class="badge badge-amber" style="font-size:10.5px;">Win Ext Bypass</span>');
+        if (r.allowMacExtensionUnderCutoff) extPills.push('<span class="badge badge-emerald" style="font-size:10.5px;">Mac Ext Bypass</span>');
+        const extHtml = extPills.length ? ('<div style="display:flex;gap:5px;flex-wrap:wrap;">' + extPills.join('') + '</div>') : '<span class="badge badge-muted" style="font-size:10.5px;">Follow Global</span>';
+        const slotsHtml = slots.length
+          ? '<span class="badge" style="background:rgba(139,92,246,0.18);color:#d8b4fe;border:1px solid rgba(139,92,246,0.42);font-family:var(--font-mono);font-size:11px;">#' + slots.join(', #') + '</span>'
+          : '<span class="badge badge-muted" style="font-size:10.5px;">All Active / Platform</span>';
+        const puRaw = r.perUserSlotCount;
+        const puHtml = (puRaw === null || puRaw === undefined || puRaw === '')
+          ? '<span class="badge badge-muted" style="font-size:10.5px;">Inherit</span>'
+          : (Number(puRaw) > 0
+            ? '<span class="badge badge-emerald" style="font-size:10.5px;">' + Number(puRaw) + ' Random Equal / User</span>'
+            : '<span class="badge" style="background:rgba(59,130,246,0.16);color:#93c5fd;border:1px solid rgba(59,130,246,0.35);font-size:10.5px;">Show Full Pool</span>');
+        return '<tr>' +
+          '<td><div class="user-cell-name">' + esc(r.name || 'Reseller') + '</div><div class="user-cell-email">' + esc(r.email || '') + ' · ' + Number(r.usersCreated || 0) + ' users (' + Number(r.onlineUsersCount || 0) + ' online)</div></td>' +
+          '<td>' + extHtml + '</td>' +
+          '<td>' + slotsHtml + '</td>' +
+          '<td>' + puHtml + '</td>' +
+          '<td><div style="display:flex;gap:6px;flex-wrap:wrap;">' +
+            '<button type="button" class="btn btn-ghost btn-xs" data-frr-act="details" data-id="' + r.id + '">View Details</button>' +
+            '<button type="button" class="btn btn-primary btn-xs" data-frr-act="edit" data-id="' + r.id + '">Configure</button>' +
+          '</div></td>' +
+        '</tr>';
+      }).join('');
+    }
+    if ($('flowResellerSearchInput')) $('flowResellerSearchInput').addEventListener('input', renderFlowResellerRoutingTable);
+    if ($('flowResellerFilterSelect')) $('flowResellerFilterSelect').addEventListener('change', renderFlowResellerRoutingTable);
+    if ($('flowResellerRoutingBody')) {
+      $('flowResellerRoutingBody').addEventListener('click', (e) => {
+        const btn = e.target.closest('button[data-frr-act]');
+        if (!btn) return;
+        const id = Number(btn.dataset.id);
+        if (btn.dataset.frrAct === 'details') openResellerRoutingDetailModal(id);
+        else if (btn.dataset.frrAct === 'edit') openEditResellerById(id);
+      });
+    }
+
+    function applyResellerPerUserControl(val) {
+      const modeSel = $('rPerUserSlotMode');
+      const cntInp = $('rPerUserSlotCount');
+      const badge = $('rPerUserDistBadge');
+      if (!modeSel || !cntInp) return;
+      if (val === null || val === undefined || val === '') {
+        modeSel.value = 'inherit';
+        cntInp.style.display = 'none';
+        if (badge) { badge.textContent = 'Inherit (Platform/Global)'; badge.className = 'badge badge-muted'; }
+      } else if (Number(val) === 0) {
+        modeSel.value = 'all';
+        cntInp.style.display = 'none';
+        if (badge) { badge.textContent = 'Show Full Pool'; badge.className = 'badge badge-emerald'; }
+      } else {
+        modeSel.value = 'custom';
+        cntInp.style.display = '';
+        cntInp.value = String(Math.max(1, Math.min(50, Number(val))));
+        if (badge) { badge.textContent = cntInp.value + ' Random Equal / User'; badge.className = 'badge badge-emerald'; }
+      }
+    }
+    function syncResellerPerUserFromUI() {
+      const mode = $('rPerUserSlotMode')?.value || 'inherit';
+      const cntInp = $('rPerUserSlotCount');
+      const badge = $('rPerUserDistBadge');
+      if (mode === 'custom') {
+        if (cntInp) cntInp.style.display = '';
+        const v = Math.max(1, Math.min(50, parseInt(cntInp?.value || '2', 10) || 2));
+        if (badge) { badge.textContent = v + ' Random Equal / User'; badge.className = 'badge badge-emerald'; }
+      } else if (mode === 'all') {
+        if (cntInp) cntInp.style.display = 'none';
+        if (badge) { badge.textContent = 'Show Full Pool'; badge.className = 'badge badge-emerald'; }
+      } else {
+        if (cntInp) cntInp.style.display = 'none';
+        if (badge) { badge.textContent = 'Inherit (Platform/Global)'; badge.className = 'badge badge-muted'; }
+      }
+    }
+    if ($('rPerUserSlotMode')) $('rPerUserSlotMode').addEventListener('change', syncResellerPerUserFromUI);
+    if ($('rPerUserSlotCount')) $('rPerUserSlotCount').addEventListener('input', syncResellerPerUserFromUI);
+    document.querySelectorAll('[data-r-pu-preset]').forEach((chip) => {
+      chip.addEventListener('click', () => {
+        const p = chip.getAttribute('data-r-pu-preset');
+        if (p === 'inherit') applyResellerPerUserControl(null);
+        else if (p === 'all') applyResellerPerUserControl(0);
+        else applyResellerPerUserControl(Number(p));
+      });
+    });
+
     function updateResellerAssignedSlotsBadge() {
       const badge = $('rAssignedSlotsBadge');
       if (!badge) return;
@@ -6072,7 +6493,10 @@
         $('rAddedBy').value = lastAb;
       }
       if ($('rAllowMultiDevice')) $('rAllowMultiDevice').checked = false;
+      if ($('rAllowWinExtBypass')) $('rAllowWinExtBypass').checked = false;
+      if ($('rAllowMacExtBypass')) $('rAllowMacExtBypass').checked = false;
       renderResellerAssignedSlotsPicker([]);
+      applyResellerPerUserControl(null);
       $('rTotalPaidWrap').classList.add('hidden');
       $('resellerModal').classList.remove('hidden');
     });
@@ -6098,27 +6522,7 @@
       } else if (act === 'dues') {
         openResellerDuesModal(r);
       } else if (act === 'edit') {
-        $('resellerModalTitle').textContent = 'Edit Reseller';
-        $('rEditId').value = r.id;
-        $('rName').value = r.name || '';
-        $('rEmail').value = r.email || '';
-        $('rPassword').value = '';
-        $('rPassword').required = false;
-        $('rWhatsapp').value = r.whatsapp || '';
-        $('rAllowedUsers').value = r.allowedUsers ?? 50;
-        $('rStatus').value = String(r.rawStatus || r.status || 'active').toLowerCase() === 'suspended' ? 'suspended' : 'active';
-        $('rProRate').value = r.proRate != null ? r.proRate : '';
-        $('rMaxRate').value = r.maxRate != null ? r.maxRate : '';
-        if ($('rProCredits')) $('rProCredits').value = r.proCredits != null ? r.proCredits : '';
-        if ($('rMaxCredits')) $('rMaxCredits').value = r.maxCredits != null ? r.maxCredits : '';
-        $('rDiscount').value = r.discount ?? 0;
-        $('rDiscountPct').value = r.discountPercent ?? 0;
-        if ($('rAddedBy')) $('rAddedBy').value = r.addedBy || 'Admin';
-        if ($('rAllowMultiDevice')) $('rAllowMultiDevice').checked = Boolean(r.allowMultiDevice);
-        renderResellerAssignedSlotsPicker(Array.isArray(r.assignedSlots) ? r.assignedSlots : []);
-        $('rTotalPaid').value = Math.round(Number(r.totalPaid || 0));
-        $('rTotalPaidWrap').classList.remove('hidden');
-        $('resellerModal').classList.remove('hidden');
+        openEditResellerById(r.id);
       } else if (act === 'del') {
         if (!confirm('Delete reseller ' + r.email + '?')) return;
         try {
@@ -6146,7 +6550,15 @@
         discountPercent: Math.max(0, Math.min(100, parseFloat($('rDiscountPct').value) || 0)),
         addedBy: ($('rAddedBy') && $('rAddedBy').value.trim()) ? $('rAddedBy').value.trim() : 'Admin',
         allowMultiDevice: Boolean($('rAllowMultiDevice') && $('rAllowMultiDevice').checked),
+        allowWinExtensionUnderCutoff: Boolean($('rAllowWinExtBypass') && $('rAllowWinExtBypass').checked),
+        allowMacExtensionUnderCutoff: Boolean($('rAllowMacExtBypass') && $('rAllowMacExtBypass').checked),
         assignedSlots: Array.from(document.querySelectorAll('input[name="rAssignedSlotCb"]:checked')).map((i) => Number(i.value)).sort((a, b) => a - b),
+        perUserSlotCount: (() => {
+          const m = $('rPerUserSlotMode')?.value || 'inherit';
+          if (m === 'inherit') return null;
+          if (m === 'all') return 0;
+          return Math.max(1, Math.min(50, parseInt($('rPerUserSlotCount')?.value || '2', 10) || 2));
+        })(),
       };
       try { localStorage.setItem('pakflow_last_added_by', payload.addedBy); } catch (_) {}
       if (editId && $('rTotalPaid').value.trim() !== '') {

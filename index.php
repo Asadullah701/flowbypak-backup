@@ -668,6 +668,9 @@ if ($method === 'GET' && in_array($reqPath, ['/api/slots/version', '/api/cookies
                 'softUpdateBannerUrl' => $bannerUrl,
             ];
             $enforceNewExtProto = !empty($ap['enforceNewExtProto']);
+            $resellerExtBypassSnap = is_array($st['platformSlotRouting']['resellerExtBypass'] ?? null)
+                ? $st['platformSlotRouting']['resellerExtBypass']
+                : [];
             $sh = is_array($st['serverShuffle'] ?? null) ? $st['serverShuffle'] : [];
             $rawShuffle = [
                 'enabled' => !empty($sh['enabled']),
@@ -692,6 +695,7 @@ if ($method === 'GET' && in_array($reqPath, ['/api/slots/version', '/api/cookies
             'latestExtVersion' => $latestExtVersion,
             'minExtVersion' => $minExtVersion,
             'enforceNewExtProto' => !empty($enforceNewExtProto),
+            'resellerExtBypass' => is_array($resellerExtBypassSnap ?? null) ? $resellerExtBypassSnap : [],
         ];
         if ($rawShuffle !== null) {
             if (!is_dir($dataDir)) {
@@ -760,13 +764,39 @@ if ($method === 'GET' && in_array($reqPath, ['/api/slots/version', '/api/cookies
     $isNewProtoOrDesktop = ($reqProto === '3') || $isNativeApp;
     $policyMetaOut = is_array($policyMeta) ? $policyMeta : null;
     $macAllowedUnderCutoff = is_array($policyMetaOut) && !empty($policyMetaOut['allowMacExtensions']) && $isMacClient;
+    $resellerAllowedUnderCutoff = false;
+    $resBypassMap = is_array($cachedSnap['resellerExtBypass'] ?? null) ? $cachedSnap['resellerExtBypass'] : [];
+    if (is_array($policyMetaOut) && !empty($policyMetaOut['disableAllExtensions']) && !$isNativeApp && !empty($resBypassMap)) {
+        // 0-MySQL fast lookup: check IP stamp written on login/auth/slots for exempted reseller users,
+        // cross-verified against LIVE resellerExtBypass in version_cache.json (turns OFF instantaneously!).
+        $vIp = Http::clientIp();
+        if ($vIp !== '' && $vIp !== 'unknown') {
+            $ipStampFile = $dataDir . DIRECTORY_SEPARATOR . 'reseller_ext_allow' . DIRECTORY_SEPARATOR . 'ip_' . sha1($vIp) . '.json';
+            if (is_file($ipStampFile) && is_readable($ipStampFile)) {
+                $stampAge = time() - (@filemtime($ipStampFile) ?: 0);
+                if ($stampAge >= 0 && $stampAge <= 86400) {
+                    $stampDec = @json_decode((string)@file_get_contents($ipStampFile), true);
+                    $sRid = is_array($stampDec) ? (int)($stampDec['rid'] ?? 0) : 0;
+                    if ($sRid > 0) {
+                        $bpRule = $resBypassMap[(string)$sRid] ?? ($resBypassMap[$sRid] ?? null);
+                        if (is_array($bpRule) && ($isMacClient ? !empty($bpRule['mac']) : !empty($bpRule['win']))) {
+                            $resellerAllowedUnderCutoff = true;
+                        }
+                    }
+                }
+            }
+        }
+    }
     // Master Full Extension Cutoff:
-    // - For Mac when allowMacExtensions=true: clear disableAllExtensions so Mac Chrome keeps running seamlessly.
+    // - For Mac when allowMacExtensions=true OR Reseller-exempted users: clear disableAllExtensions so Chrome keeps running seamlessly.
     // - For v2.1+ (X-PakFlow-Proto: 3): keep normal minExtVersion so they hit the native polite "Extension Under Maintenance" screen (never "Latest v99.0"!).
     // - For legacy v1.x / v2.0 (without Proto 3): force minExtVersion=99.0 so even old builds wipe cookies & lock Flow immediately.
     if (is_array($policyMetaOut) && !empty($policyMetaOut['disableAllExtensions']) && !$isNativeApp) {
-        if ($macAllowedUnderCutoff) {
+        if ($macAllowedUnderCutoff || $resellerAllowedUnderCutoff) {
             $policyMetaOut['disableAllExtensions'] = false;
+            if ($resellerAllowedUnderCutoff) {
+                $policyMetaOut['resellerExtensionAllowed'] = true;
+            }
         } elseif (!$isNewProtoOrDesktop) {
             $enforcedMinExt = '99.0';
         }

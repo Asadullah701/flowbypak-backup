@@ -1858,9 +1858,16 @@ final class AdminRoutes
         $flowExt = $settings['extensions']['flow'] ?? ($defaults['extensions']['flow'] ?? []);
         $extRange = Helpers::getAllowedExtVersionRange($settings);
         $rawAccessPolicy = array_merge($defaults['accessPolicy'], is_array($settings['accessPolicy'] ?? null) ? $settings['accessPolicy'] : []);
-        $effectiveAccessPolicy = Helpers::resolveEffectiveAccessPolicyForClient($rawAccessPolicy);
+        $pubReqUser = (!empty($rawAccessPolicy['disableAllExtensions']) && !empty($settings['platformSlotRouting']['resellerExtBypass']))
+            ? Helpers::resolveRequestUserForCutoffCheck()
+            : null;
+        if (is_array($pubReqUser)) {
+            Helpers::stampResellerExtBypassIp($pubReqUser, $settings);
+        }
+        $effectiveAccessPolicy = Helpers::resolveEffectiveAccessPolicyForClient($rawAccessPolicy, $pubReqUser, $settings);
         $isMacClient = !empty($effectiveAccessPolicy['clientIsMacOS']);
-        $sigHash = substr(md5(json_encode([$rev, $mobResolved, $deskResolved, $flowExt, $extRange['min'], $extRange['max'], !empty($rawAccessPolicy['disableAllExtensions']), !empty($rawAccessPolicy['allowMacExtensions']), $isMacClient])), 0, 12);
+        $isResellerExtExempt = !empty($effectiveAccessPolicy['resellerExtensionAllowed']);
+        $sigHash = substr(md5(json_encode([$rev, $mobResolved, $deskResolved, $flowExt, $extRange['min'], $extRange['max'], !empty($rawAccessPolicy['disableAllExtensions']), !empty($rawAccessPolicy['allowMacExtensions']), $isMacClient, $isResellerExtExempt])), 0, 12);
         $etag = "W/\"pubset-{$rev}-{$sigHash}\"";
         header('Cache-Control: no-store, no-cache, must-revalidate, private');
         header('Vary: User-Agent, Sec-CH-UA-Platform');
@@ -2094,6 +2101,14 @@ final class AdminRoutes
         $winExtSlots = array_key_exists('winExtSlots', $body) ? $filterValid($body['winExtSlots']) : $filterValid($cur['winExtSlots'] ?? []);
         $desktopSlots = array_key_exists('desktopSlots', $body) ? $filterValid($body['desktopSlots']) : $filterValid($cur['desktopSlots'] ?? []);
         $mobileSlots = array_key_exists('mobileSlots', $body) ? $filterValid($body['mobileSlots']) : $filterValid($cur['mobileSlots'] ?? []);
+        $clampCap = static function ($v): int {
+            $n = (int)$v;
+            return ($n >= 1 && $n <= 50) ? $n : 0;
+        };
+        $macPerUserCount = array_key_exists('macPerUserCount', $body) ? $clampCap($body['macPerUserCount']) : $clampCap($cur['macPerUserCount'] ?? 0);
+        $winExtPerUserCount = array_key_exists('winExtPerUserCount', $body) ? $clampCap($body['winExtPerUserCount']) : $clampCap($cur['winExtPerUserCount'] ?? 0);
+        $desktopPerUserCount = array_key_exists('desktopPerUserCount', $body) ? $clampCap($body['desktopPerUserCount']) : $clampCap($cur['desktopPerUserCount'] ?? 0);
+        $mobilePerUserCount = array_key_exists('mobilePerUserCount', $body) ? $clampCap($body['mobilePerUserCount']) : $clampCap($cur['mobilePerUserCount'] ?? 0);
         $rawPerUser = array_key_exists('perUserSlotCount', $body) ? (int)$body['perUserSlotCount'] : (int)($cur['perUserSlotCount'] ?? 0);
         $perUserSlotCount = ($rawPerUser >= 1 && $rawPerUser <= 50) ? $rawPerUser : 0;
         $perUserSlotEpoch = max(1, (int)($cur['perUserSlotEpoch'] ?? 1));
@@ -2107,7 +2122,13 @@ final class AdminRoutes
             'winExtSlots' => $winExtSlots,
             'desktopSlots' => $desktopSlots,
             'mobileSlots' => $mobileSlots,
+            'macPerUserCount' => $macPerUserCount,
+            'winExtPerUserCount' => $winExtPerUserCount,
+            'desktopPerUserCount' => $desktopPerUserCount,
+            'mobilePerUserCount' => $mobilePerUserCount,
             'resellerSlots' => is_array($cur['resellerSlots'] ?? null) ? $cur['resellerSlots'] : [],
+            'resellerPerUserCount' => is_array($cur['resellerPerUserCount'] ?? null) ? $cur['resellerPerUserCount'] : [],
+            'resellerExtBypass' => is_array($cur['resellerExtBypass'] ?? null) ? $cur['resellerExtBypass'] : [],
             'perUserSlotCount' => $perUserSlotCount,
             'perUserSlotEpoch' => $perUserSlotEpoch,
             'updatedAt' => Db::isoNow(),

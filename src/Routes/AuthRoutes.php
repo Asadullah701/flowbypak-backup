@@ -683,7 +683,8 @@ final class AuthRoutes
         $accessPolicy = Helpers::resolveEffectiveAccessPolicyForClient(array_merge(
             Db::defaultSettings()['accessPolicy'],
             is_array($settings['accessPolicy'] ?? null) ? $settings['accessPolicy'] : []
-        ));
+        ), $user, $settings);
+        Helpers::stampResellerExtBypassIp($user, $settings);
         $flowSlotsForUser = Helpers::scopeFlowSlotsForClient(Db::readSlotsMetaByMode('google_flow'), $settings, null, $user);
         $assignedServer = Helpers::computeUserAssignedSlot($user, $flowSlotsForUser, $settings);
 
@@ -734,7 +735,8 @@ final class AuthRoutes
         $accessPolicy = Helpers::resolveEffectiveAccessPolicyForClient(array_merge(
             Db::defaultSettings()['accessPolicy'],
             is_array($settings['accessPolicy'] ?? null) ? $settings['accessPolicy'] : []
-        ));
+        ), $user, $settings);
+        Helpers::stampResellerExtBypassIp($user, $settings);
         $flowSlotsForUser = Helpers::scopeFlowSlotsForClient(Db::readSlotsMetaByMode('google_flow'), $settings, null, $user);
         $assignedServer = Helpers::computeUserAssignedSlot($user, $flowSlotsForUser, $settings);
 

@@ -486,7 +486,8 @@ final class CookieSlotRoutes
         $accessPolicy = Helpers::resolveEffectiveAccessPolicyForClient(array_merge(
             Db::defaultSettings()['accessPolicy'],
             is_array($settings['accessPolicy'] ?? null) ? $settings['accessPolicy'] : []
-        ));
+        ), $access['user'] ?? null, $settings);
+        Helpers::stampResellerExtBypassIp($access['user'] ?? null, $settings);
         $needInlineCookies = $includeCookies && empty($accessPolicy['enforceNewExtProto']);
 
         $scopedSlots = $needInlineCookies
@@ -1124,7 +1125,7 @@ final class CookieSlotRoutes
             } else {
                 $resellerAllowed = Helpers::getResellerAssignedSlots($access['user'] ?? null, $settings);
                 $platformAllowed = Helpers::getPlatformAllowedSlots($settings);
-                $perUserLim = Helpers::getPerUserSlotCountLimit($settings);
+                $perUserLim = Helpers::getPerUserSlotCountLimit($settings, $access['user'] ?? null);
                 if (!empty($resellerAllowed) || !empty($platformAllowed) || $perUserLim > 0) {
                     $platScopedMeta = Helpers::scopeFlowSlotsForClient(Db::readSlotsMetaByMode('google_flow'), $settings, null, $access['user'] ?? null);
                     $allowedForThisUser = array_map(static fn($s): int => (int)($s['slotNumber'] ?? 0), $platScopedMeta);

@@ -1473,18 +1473,146 @@ public const ADMIN_PASSWORD = 'admin@123';
             || str_contains($plat, 'mac os');
     }
 
-    public static function resolveEffectiveAccessPolicyForClient(array $accessPolicy): array
+    private static bool $cutoffUserResolved = false;
+    private static ?array $cutoffUserCache = null;
+
+    public static function resolveRequestUserForCutoffCheck(): ?array
+    {
+        if (self::$cutoffUserResolved) {
+            return self::$cutoffUserCache;
+        }
+        self::$cutoffUserResolved = true;
+        try {
+            $tok = self::getBearerToken();
+            if ($tok !== null && $tok !== '') {
+                $pl = Db::verifyToken($tok);
+                if (is_array($pl)) {
+                    if (Database::isEnabled()) {
+                        $u = Db::findUserByTokenMysql(
+                            isset($pl['userId']) ? (string)$pl['userId'] : null,
+                            Db::sanitizeEmail($pl['email'] ?? '')
+                        );
+                    } else {
+                        $u = self::findUserByTokenPayload(Db::readUsers(), $pl);
+                    }
+                    if (is_array($u)) {
+                        self::$cutoffUserCache = $u;
+                        return $u;
+                    }
+                }
+            }
+            if (Http::method() === 'POST') {
+                $p = Http::path();
+                if ($p === '/api/auth/login' || $p === '/api/user/login') {
+                    $b = Http::body();
+                    $em = trim((string)($b['email'] ?? ''));
+                    if ($em !== '') {
+                        $u = Database::isEnabled()
+                            ? Db::findUserByLoginIdentifierMysql($em)
+                            : null;
+                        if (is_array($u)) {
+                            self::$cutoffUserCache = $u;
+                            return $u;
+                        }
+                    }
+                }
+            }
+        } catch (\Throwable $_e) {
+        }
+        return null;
+    }
+
+    public static function getResellerExtBypass(?array $user, ?array $settings = null): array
+    {
+        if (!is_array($user) || empty($user['resellerId'])) {
+            return ['win' => false, 'mac' => false];
+        }
+        $rid = (int)$user['resellerId'];
+        if ($rid <= 0) {
+            return ['win' => false, 'mac' => false];
+        }
+        $st = is_array($settings) ? $settings : Db::readSettings();
+        $map = $st['platformSlotRouting']['resellerExtBypass'] ?? null;
+        if (!is_array($map)) {
+            return ['win' => false, 'mac' => false];
+        }
+        $entry = $map[(string)$rid] ?? ($map[$rid] ?? null);
+        if (!is_array($entry)) {
+            return ['win' => false, 'mac' => false];
+        }
+        return [
+            'win' => !empty($entry['win']),
+            'mac' => !empty($entry['mac']),
+        ];
+    }
+
+    public static function isResellerExtensionAllowedForCurrentClient(?array $user = null, ?array $settings = null): bool
+    {
+        $st = is_array($settings) ? $settings : Db::readSettings();
+        $map = $st['platformSlotRouting']['resellerExtBypass'] ?? null;
+        if (!is_array($map) || empty($map)) {
+            return false;
+        }
+        $u = is_array($user) ? $user : self::resolveRequestUserForCutoffCheck();
+        if (!is_array($u) || empty($u['resellerId'])) {
+            return false;
+        }
+        $bp = self::getResellerExtBypass($u, $st);
+        return self::isRequestFromMacOS() ? !empty($bp['mac']) : !empty($bp['win']);
+    }
+
+    public static function stampResellerExtBypassIp(?array $user, ?array $settings = null): void
+    {
+        if (!is_array($user) || empty($user['resellerId'])) {
+            return;
+        }
+        $st = is_array($settings) ? $settings : Db::readSettings();
+        $bp = self::getResellerExtBypass($user, $st);
+        if (empty($bp['win']) && empty($bp['mac'])) {
+            return;
+        }
+        $ip = self::getClientIp();
+        if ($ip === '' || $ip === 'unknown') {
+            return;
+        }
+        $dir = Db::dataDir() . DIRECTORY_SEPARATOR . 'reseller_ext_allow';
+        if (!is_dir($dir)) {
+            @mkdir($dir, 0755, true);
+        }
+        $file = $dir . DIRECTORY_SEPARATOR . 'ip_' . sha1($ip) . '.json';
+        $rid = (int)$user['resellerId'];
+        if (is_file($file)) {
+            $age = time() - (@filemtime($file) ?: 0);
+            if ($age >= 0 && $age < 300) {
+                $prev = @json_decode((string)@file_get_contents($file), true);
+                if (is_array($prev) && (int)($prev['rid'] ?? 0) === $rid) {
+                    return;
+                }
+            }
+        }
+        $tmp = $file . '.tmp.' . getmypid();
+        $payload = json_encode(['rid' => $rid, 'ts' => time()], JSON_UNESCAPED_SLASHES);
+        if (is_string($payload) && @file_put_contents($tmp, $payload) !== false) {
+            if (!@rename($tmp, $file)) {
+                @unlink($tmp);
+            }
+        }
+    }
+
+    public static function resolveEffectiveAccessPolicyForClient(array $accessPolicy, ?array $user = null, ?array $settings = null): array
     {
         $isMac = self::isRequestFromMacOS();
         $rawDisabled = !empty($accessPolicy['disableAllExtensions']);
         $allowMac = !empty($accessPolicy['allowMacExtensions']);
         $macAllowed = $rawDisabled && $allowMac && $isMac;
+        $resellerAllowed = $rawDisabled && self::isResellerExtensionAllowedForCurrentClient($user, $settings);
 
         $out = $accessPolicy;
         $out['clientIsMacOS'] = $isMac;
         $out['rawDisableAllExtensions'] = $rawDisabled;
         $out['macExtensionAllowed'] = $macAllowed;
-        if ($macAllowed) {
+        $out['resellerExtensionAllowed'] = $resellerAllowed;
+        if ($macAllowed || $resellerAllowed) {
             $out['disableAllExtensions'] = false;
         }
         return $out;
@@ -1496,13 +1624,16 @@ public const ADMIN_PASSWORD = 'admin@123';
         return !empty($st['accessPolicy']['disableAllExtensions']);
     }
 
-    public static function isAllExtensionsDisabledForCurrentClient(?array $settings = null): bool
+    public static function isAllExtensionsDisabledForCurrentClient(?array $settings = null, ?array $user = null): bool
     {
         $st = is_array($settings) ? $settings : Db::readSettings();
         if (empty($st['accessPolicy']['disableAllExtensions'])) {
             return false;
         }
         if (!empty($st['accessPolicy']['allowMacExtensions']) && self::isRequestFromMacOS()) {
+            return false;
+        }
+        if (self::isResellerExtensionAllowedForCurrentClient($user, $st)) {
             return false;
         }
         return true;
@@ -1550,13 +1681,13 @@ public const ADMIN_PASSWORD = 'admin@123';
         return false;
     }
 
-    public static function isExtVersionAllowed(?string $clientVer, ?array $settings = null): bool
+    public static function isExtVersionAllowed(?string $clientVer, ?array $settings = null, ?array $user = null): bool
     {
         $ua = Http::header('user-agent');
         if (stripos($ua, 'PakFlowDesktop/') !== false || stripos($ua, 'Pakflow-Android/') !== false) {
             return true;
         }
-        if (self::isAllExtensionsDisabledForCurrentClient($settings)) {
+        if (self::isAllExtensionsDisabledForCurrentClient($settings, $user)) {
             return false;
         }
         $c = self::normalizeExtVersionString($clientVer ?? self::getPakFlowExtVersionString(), '0.0');
@@ -3240,10 +3371,40 @@ public const ADMIN_PASSWORD = 'admin@123';
         return [];
     }
 
-    public static function getPerUserSlotCountLimit(?array $settings = null): int
+    public static function getPerUserSlotCountLimit(?array $settings = null, ?array $user = null, ?string $platformOverride = null): int
     {
         $st = is_array($settings) ? $settings : Db::readSettings();
         $cfg = is_array($st['platformSlotRouting'] ?? null) ? $st['platformSlotRouting'] : [];
+
+        // 1. Per-Reseller explicit override (if key exists: 0 = explicit Show All, 1..50 = exact K; absent/null = Inherit)
+        if (is_array($user) && !empty($user['resellerId'])) {
+            $rid = (int)$user['resellerId'];
+            $rMap = $cfg['resellerPerUserCount'] ?? null;
+            if ($rid > 0 && is_array($rMap)) {
+                $rKey = array_key_exists((string)$rid, $rMap) ? (string)$rid : (array_key_exists($rid, $rMap) ? $rid : null);
+                if ($rKey !== null && $rMap[$rKey] !== null && $rMap[$rKey] !== '') {
+                    $rVal = (int)$rMap[$rKey];
+                    return ($rVal >= 1 && $rVal <= 50) ? $rVal : 0;
+                }
+            }
+        }
+
+        // 2. Per-Platform explicit count (Mac / Win Ext / Desktop / Mobile)
+        $platform = $platformOverride !== null ? strtolower(trim($platformOverride)) : self::detectClientPlatformForSlots();
+        $platKeyMap = [
+            'mac' => 'macPerUserCount',
+            'win_ext' => 'winExtPerUserCount',
+            'desktop' => 'desktopPerUserCount',
+            'mobile' => 'mobilePerUserCount',
+        ];
+        if (isset($platKeyMap[$platform])) {
+            $pVal = (int)($cfg[$platKeyMap[$platform]] ?? 0);
+            if ($pVal >= 1 && $pVal <= 50) {
+                return $pVal;
+            }
+        }
+
+        // 3. Universal fallback limit
         $cnt = (int)($cfg['perUserSlotCount'] ?? 0);
         return ($cnt >= 1 && $cnt <= 50) ? $cnt : 0;
     }
@@ -3278,10 +3439,10 @@ public const ADMIN_PASSWORD = 'admin@123';
      * so users only see & connect to their own K servers (prevents crowding on Server 1 and slashes Google "high demand").
      * Returns empty array when perUserSlotCount is 0 (disabled) or pool has <= K active slots.
      */
-    public static function computePerUserVisibleSlotNumbers(?array $user, array $candidateFlowSlots, ?array $settings = null): array
+    public static function computePerUserVisibleSlotNumbers(?array $user, array $candidateFlowSlots, ?array $settings = null, ?string $platformOverride = null): array
     {
         $st = is_array($settings) ? $settings : Db::readSettings();
-        $k = self::getPerUserSlotCountLimit($st);
+        $k = self::getPerUserSlotCountLimit($st, $user, $platformOverride);
         if ($k <= 0) {
             return [];
         }
@@ -3375,8 +3536,8 @@ public const ADMIN_PASSWORD = 'admin@123';
             ));
         }
 
-        // Apply optional Per-User Random Equal Visible Slot Cap (e.g. show only 1, 2, or 3 balanced random servers per user)
-        $perUserNums = self::computePerUserVisibleSlotNumbers($user, $scoped, $st);
+        // Apply optional Per-User Random Equal Visible Slot Cap (Reseller override -> Platform count -> Global fallback)
+        $perUserNums = self::computePerUserVisibleSlotNumbers($user, $scoped, $st, $platformOverride);
         if (!empty($perUserNums)) {
             $subFiltered = array_values(array_filter(
                 $scoped,
@@ -3431,11 +3592,11 @@ public const ADMIN_PASSWORD = 'admin@123';
                 $activeNums = $platformFilteredActive;
             }
         }
-        $perUserLimit = self::getPerUserSlotCountLimit($settings);
+        $perUserLimit = self::getPerUserSlotCountLimit($settings, $user, $platformGroup);
         $candForSubset = !empty($platformAllowed)
             ? array_values(array_filter($slots, static fn($s): bool => in_array((int)($s['slotNumber'] ?? 0), $platformAllowed, true)))
             : $slots;
-        $perUserSubset = ($perUserLimit > 0) ? self::computePerUserVisibleSlotNumbers($user, $candForSubset, $settings) : [];
+        $perUserSubset = ($perUserLimit > 0) ? self::computePerUserVisibleSlotNumbers($user, $candForSubset, $settings, $platformGroup) : [];
         if (!empty($perUserSubset)) {
             $subsetActive = array_values(array_intersect($activeNums, $perUserSubset));
             if (!empty($subsetActive)) {
