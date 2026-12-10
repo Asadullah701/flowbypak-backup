@@ -1431,8 +1431,11 @@ final class Db
             'platformSlotRouting' => [
                 'enabled' => false,
                 'macSlots' => [],
+                'winExtSlots' => [],
                 'desktopSlots' => [],
                 'mobileSlots' => [],
+                'perUserSlotCount' => 0,
+                'perUserSlotEpoch' => 1,
                 'updatedAt' => null,
             ],
             'welcomeMessageTemplate' => "🎉 Welcome to PakFlow!\nYour account is ready:\n\n🌐 Website: {{site_link}}\n📧 Email: {{email}}\n🔑 Password: {{password}}\n📦 Plan: {{plan}} ({{days}} Days)\n\nDownload the extension from your dashboard and start creating!",

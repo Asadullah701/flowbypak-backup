@@ -911,7 +911,7 @@ if (
                                 ? 'desktop'
                                 : (($mClient === 'android' || $mClient === 'mobile' || stripos($mUa, 'Pakflow-Android/') !== false || stripos($mUa, 'PakFlowMobile/') !== false)
                                     ? 'mobile'
-                                    : ($mIsMac ? 'mac' : 'other'));
+                                    : ($mIsMac ? 'mac' : (($mIsExtOrig || $mExtV !== '' || $mProto !== '' || $mClient === 'extension') ? 'win_ext' : 'other')));
                             $mVarKey = $reqPath . '|' . $mPlatGroup . '|' . ($mIsMac ? '1' : '0') . '|' . ($mIsNative ? '1' : '0') . '|' . ($mIsExtOrig ? '1' : '0')
                                 . '|' . $mExtV . '|' . $mProto . '|' . $mDyn . '|' . $fSid;
                             $mVarHash = substr(hash('sha256', $mVarKey), 0, 10);

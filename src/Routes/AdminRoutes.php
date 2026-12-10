@@ -2091,21 +2091,31 @@ final class AdminRoutes
 
         $enabled = array_key_exists('enabled', $body) ? (bool)$body['enabled'] : !empty($cur['enabled']);
         $macSlots = array_key_exists('macSlots', $body) ? $filterValid($body['macSlots']) : $filterValid($cur['macSlots'] ?? []);
+        $winExtSlots = array_key_exists('winExtSlots', $body) ? $filterValid($body['winExtSlots']) : $filterValid($cur['winExtSlots'] ?? []);
         $desktopSlots = array_key_exists('desktopSlots', $body) ? $filterValid($body['desktopSlots']) : $filterValid($cur['desktopSlots'] ?? []);
         $mobileSlots = array_key_exists('mobileSlots', $body) ? $filterValid($body['mobileSlots']) : $filterValid($cur['mobileSlots'] ?? []);
+        $rawPerUser = array_key_exists('perUserSlotCount', $body) ? (int)$body['perUserSlotCount'] : (int)($cur['perUserSlotCount'] ?? 0);
+        $perUserSlotCount = ($rawPerUser >= 1 && $rawPerUser <= 50) ? $rawPerUser : 0;
+        $perUserSlotEpoch = max(1, (int)($cur['perUserSlotEpoch'] ?? 1));
+        if (!empty($body['reshufflePerUser'])) {
+            $perUserSlotEpoch++;
+        }
 
         $next = [
             'enabled' => $enabled,
             'macSlots' => $macSlots,
+            'winExtSlots' => $winExtSlots,
             'desktopSlots' => $desktopSlots,
             'mobileSlots' => $mobileSlots,
+            'perUserSlotCount' => $perUserSlotCount,
+            'perUserSlotEpoch' => $perUserSlotEpoch,
             'updatedAt' => Db::isoNow(),
         ];
         $settings['platformSlotRouting'] = $next;
         Db::writeSettings($settings);
 
         $emptyWarnings = [];
-        foreach (['Mac' => $macSlots, 'Desktop' => $desktopSlots, 'Mobile' => $mobileSlots] as $label => $list) {
+        foreach (['Mac' => $macSlots, 'Win Ext' => $winExtSlots, 'Desktop' => $desktopSlots, 'Mobile' => $mobileSlots] as $label => $list) {
             if (!empty($list)) {
                 $hasActive = false;
                 foreach ($list as $sn) {
@@ -2119,11 +2129,18 @@ final class AdminRoutes
                 }
             }
         }
-        $msg = $enabled
-            ? ('Platform slot routing saved & live! Mac: ' . (empty($macSlots) ? 'All' : ('#' . implode(',#', $macSlots)))
+        $perUserTag = $perUserSlotCount > 0 ? (" · Per-User Cap: {$perUserSlotCount} random equal server(s) (Seed #{$perUserSlotEpoch})") : '';
+        if (!empty($body['reshufflePerUser'])) {
+            $msg = "All users re-randomized to a fresh balanced set of {$perUserSlotCount} server(s) (Seed #{$perUserSlotEpoch})!";
+        } elseif ($enabled) {
+            $msg = 'Platform slot routing saved & live! Mac: ' . (empty($macSlots) ? 'All' : ('#' . implode(',#', $macSlots)))
+                . ' · Win Ext: ' . (empty($winExtSlots) ? 'All' : ('#' . implode(',#', $winExtSlots)))
                 . ' · Desktop: ' . (empty($desktopSlots) ? 'All' : ('#' . implode(',#', $desktopSlots)))
-                . ' · Mobile: ' . (empty($mobileSlots) ? 'All' : ('#' . implode(',#', $mobileSlots))))
-            : 'Platform slot routing saved (currently OFF — all platforms share normal slots).';
+                . ' · Mobile: ' . (empty($mobileSlots) ? 'All' : ('#' . implode(',#', $mobileSlots)))
+                . $perUserTag;
+        } else {
+            $msg = 'Settings saved' . ($perUserSlotCount > 0 ? (' — Per-User Cap ACTIVE: ' . $perUserSlotCount . ' random equal server(s) per user!') : ' (Platform Routing OFF, Per-User Cap OFF).');
+        }
         if ($enabled && !empty($emptyWarnings)) {
             $msg .= ' Note: ' . implode('; ', $emptyWarnings) . '.';
         }

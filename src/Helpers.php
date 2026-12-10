@@ -3190,6 +3190,17 @@ public const ADMIN_PASSWORD = 'admin@123';
         if (self::isRequestFromMacOS()) {
             return 'mac';
         }
+        $origin = Http::header('origin');
+        $extV = trim((string)(Http::query('ext_v') ?? Http::header('x-pakflow-ext-version') ?? ''));
+        $proto = trim(Http::header('x-pakflow-proto'));
+        if (
+            str_starts_with($origin, 'chrome-extension://')
+            || $extV !== ''
+            || $proto !== ''
+            || $clientHdr === 'extension'
+        ) {
+            return 'win_ext';
+        }
         return 'other';
     }
 
@@ -3217,6 +3228,9 @@ public const ADMIN_PASSWORD = 'admin@123';
         if ($platform === 'mac') {
             return self::normalizePlatformSlotNumbers($cfg['macSlots'] ?? []);
         }
+        if ($platform === 'win_ext') {
+            return self::normalizePlatformSlotNumbers($cfg['winExtSlots'] ?? []);
+        }
         if ($platform === 'desktop') {
             return self::normalizePlatformSlotNumbers($cfg['desktopSlots'] ?? []);
         }
@@ -3226,25 +3240,127 @@ public const ADMIN_PASSWORD = 'admin@123';
         return [];
     }
 
-    public static function scopeFlowSlotsForClient(array $flowSlots, ?array $settings = null, ?string $platformOverride = null): array
+    public static function getPerUserSlotCountLimit(?array $settings = null): int
     {
-        $allowed = self::getPlatformAllowedSlots($settings, $platformOverride);
+        $st = is_array($settings) ? $settings : Db::readSettings();
+        $cfg = is_array($st['platformSlotRouting'] ?? null) ? $st['platformSlotRouting'] : [];
+        $cnt = (int)($cfg['perUserSlotCount'] ?? 0);
+        return ($cnt >= 1 && $cnt <= 50) ? $cnt : 0;
+    }
+
+    /**
+     * Deterministically assigns each user an equally balanced, random-looking subset of K active Flow slots
+     * so users only see & connect to their own K servers (prevents crowding on Server 1 and slashes Google "high demand").
+     * Returns empty array when perUserSlotCount is 0 (disabled) or pool has <= K active slots.
+     */
+    public static function computePerUserVisibleSlotNumbers(?array $user, array $candidateFlowSlots, ?array $settings = null): array
+    {
+        $st = is_array($settings) ? $settings : Db::readSettings();
+        $k = self::getPerUserSlotCountLimit($st);
+        if ($k <= 0) {
+            return [];
+        }
+        // Only draw from ACTIVE slots with cookies so no user is ever trapped on EMPTY slots
+        $healthy = [];
+        $fallbackActive = [];
+        foreach ($candidateFlowSlots as $s) {
+            $num = (int)($s['slotNumber'] ?? 0);
+            if ($num < 1 || $num > Db::MAX_SLOT_NUMBER || Db::isNanoSlot($s)) {
+                continue;
+            }
+            $cnt = (int)($s['cookieCount'] ?? count($s['cookies'] ?? []));
+            if (($s['status'] ?? '') === 'ACTIVE' && $cnt >= 3) {
+                $healthy[] = $num;
+            } elseif (($s['status'] ?? '') === 'ACTIVE' && $cnt > 0) {
+                $fallbackActive[] = $num;
+            }
+        }
+        $pool = !empty($healthy) ? $healthy : $fallbackActive;
+        $pool = array_values(array_unique($pool));
+        sort($pool);
+        $m = count($pool);
+        if ($m <= 0 || $m <= $k) {
+            return $pool;
+        }
+
+        $cfg = is_array($st['platformSlotRouting'] ?? null) ? $st['platformSlotRouting'] : [];
+        $ep = max(1, (int)($cfg['perUserSlotEpoch'] ?? 1));
+        $shCfg = is_array($st['serverShuffle'] ?? null) ? $st['serverShuffle'] : [];
+        $shEp = max(1, (int)($shCfg['shuffleEpoch'] ?? 1));
+        $seedEp = $ep + ($shEp * 1000);
+
+        // Build deterministic random permutation of 0..M-1 seeded by epoch for uniform balance across all slots
+        $perm = range(0, $m - 1);
+        for ($i = $m - 1; $i > 0; $i--) {
+            $h = (int)sprintf('%u', crc32("pf-perm:{$seedEp}:{$m}:{$i}"));
+            $j = $h % ($i + 1);
+            $tmp = $perm[$i];
+            $perm[$i] = $perm[$j];
+            $perm[$j] = $tmp;
+        }
+
+        // If Equal Split explicitly mapped this user to a slot inside $pool, anchor at that slot!
+        $startIdx = -1;
+        $uidStr = ($user && isset($user['id']) && $user['id'] !== '') ? (string)$user['id'] : '';
+        if (!empty($shCfg['equalMode']) && $uidStr !== '' && is_array($shCfg['equalAssignments'] ?? null) && isset($shCfg['equalAssignments'][$uidStr])) {
+            $eqSlot = (int)$shCfg['equalAssignments'][$uidStr];
+            $pos = array_search($eqSlot, $pool, true);
+            if ($pos !== false) {
+                $startIdx = (int)$pos;
+            }
+        }
+        if ($startIdx < 0) {
+            if ($user && isset($user['id']) && is_numeric($user['id'])) {
+                $numId = abs((int)$user['id']);
+                $startIdx = $perm[$numId % $m];
+            } else {
+                $anonKey = $user ? strtolower(trim((string)($user['email'] ?? ''))) : self::getClientIp();
+                $startIdx = $perm[(int)sprintf('%u', crc32("pf-u:{$anonKey}")) % $m];
+            }
+        }
+
+        $picked = [];
+        for ($i = 0; $i < $k; $i++) {
+            $idx = ($startIdx + (int)floor(($i * $m) / $k)) % $m;
+            $picked[] = $pool[$idx];
+        }
+        $picked = array_values(array_unique($picked));
+        sort($picked);
+        return $picked;
+    }
+
+    public static function scopeFlowSlotsForClient(array $flowSlots, ?array $settings = null, ?string $platformOverride = null, ?array $user = null): array
+    {
+        $st = is_array($settings) ? $settings : Db::readSettings();
+        $allowed = self::getPlatformAllowedSlots($st, $platformOverride);
+        $scoped = $flowSlots;
         if (!empty($allowed)) {
             $filtered = array_values(array_filter(
                 $flowSlots,
                 static fn($s): bool => in_array((int)($s['slotNumber'] ?? 0), $allowed, true)
             ));
             if (!empty($filtered)) {
-                return $filtered;
+                $scoped = $filtered;
             }
-        }
-        if (!self::clientSupportsDynamicSlots()) {
-            return array_values(array_filter(
+        } elseif (!self::clientSupportsDynamicSlots()) {
+            $scoped = array_values(array_filter(
                 $flowSlots,
                 static fn($s): bool => (int)($s['slotNumber'] ?? 0) <= 10
             ));
         }
-        return $flowSlots;
+
+        // Apply optional Per-User Random Equal Visible Slot Cap (e.g. show only 1, 2, or 3 balanced random servers per user)
+        $perUserNums = self::computePerUserVisibleSlotNumbers($user, $scoped, $st);
+        if (!empty($perUserNums)) {
+            $subFiltered = array_values(array_filter(
+                $scoped,
+                static fn($s): bool => in_array((int)($s['slotNumber'] ?? 0), $perUserNums, true)
+            ));
+            if (!empty($subFiltered)) {
+                return $subFiltered;
+            }
+        }
+        return $scoped;
     }
 
     public static function computeUserAssignedSlot(?array $user, array $slots, ?array $settings = null): array
@@ -3288,9 +3404,20 @@ public const ADMIN_PASSWORD = 'admin@123';
                 $activeNums = $platformFilteredActive;
             }
         }
+        $perUserLimit = self::getPerUserSlotCountLimit($settings);
+        $candForSubset = !empty($platformAllowed)
+            ? array_values(array_filter($slots, static fn($s): bool => in_array((int)($s['slotNumber'] ?? 0), $platformAllowed, true)))
+            : $slots;
+        $perUserSubset = ($perUserLimit > 0) ? self::computePerUserVisibleSlotNumbers($user, $candForSubset, $settings) : [];
+        if (!empty($perUserSubset)) {
+            $subsetActive = array_values(array_intersect($activeNums, $perUserSubset));
+            if (!empty($subsetActive)) {
+                $activeNums = $subsetActive;
+            }
+        }
 
-        $pool = !empty($platformAllowed)
-            ? (!empty($activeNums) ? $activeNums : $platformAllowed)
+        $pool = (!empty($platformAllowed) || !empty($perUserSubset))
+            ? (!empty($activeNums) ? $activeNums : (!empty($perUserSubset) ? $perUserSubset : $platformAllowed))
             : (!empty($configuredPool)
                 ? array_values(array_intersect($configuredPool, $activeNums))
                 : $activeNums);
@@ -3359,7 +3486,7 @@ public const ADMIN_PASSWORD = 'admin@123';
                 $assigned = $pool[($numId + $epoch) % count($pool)];
             }
         } elseif (!in_array($assigned, $pool, true) && !empty($pool)) {
-            if (!empty($platformAllowed) && count($pool) > 1) {
+            if ((!empty($platformAllowed) || !empty($perUserSubset)) && count($pool) > 1) {
                 $numId = ($user && isset($user['id']) && is_numeric($user['id']))
                     ? abs((int)$user['id'])
                     : (int)sprintf('%u', crc32($user ? strtolower(trim((string)($user['email'] ?? ''))) : self::getClientIp()));
@@ -3372,6 +3499,10 @@ public const ADMIN_PASSWORD = 'admin@123';
         $outPeriod = (string)$period;
         if (!empty($platformAllowed)) {
             $outPeriod .= '-p' . $platformGroup . '-' . implode('_', $platformAllowed);
+        }
+        if (!empty($perUserSubset)) {
+            $perEp = max(1, (int)($settings['platformSlotRouting']['perUserSlotEpoch'] ?? 1));
+            $outPeriod .= '-u' . $perEp . '-' . implode('_', $perUserSubset);
         }
 
         return [
@@ -3392,6 +3523,7 @@ public const ADMIN_PASSWORD = 'admin@123';
             'activePoolCount' => count($pool),
             'platformGroup' => $platformGroup,
             'platformLocked' => !empty($platformAllowed),
+            'perUserSlotCount' => $perUserLimit,
         ];
     }
 }

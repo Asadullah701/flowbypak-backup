@@ -494,21 +494,18 @@ final class CookieSlotRoutes
             : ($isAllMode ? Db::readSlotsMeta() : ($isNanoMode ? Db::readSlotsMetaByMode('nano_banana') : Db::readSlotsMetaByMode('google_flow')));
 
         // Lock Demo / Site Trial users to ONLY their assigned Cookie Slot(s) first (priority over platform routing),
-        // otherwise apply platform-specific dedicated slot routing (Mac / Desktop / Mobile) or legacy 1..10 cap.
+        // otherwise apply platform-specific dedicated slot routing (Mac / Win Ext / Desktop / Mobile) + Per-User Random Equal Cap.
         $forcedTrialSlots = !$isNanoMode ? Helpers::getSiteTrialAssignedSlots($access['user'] ?? null, $settings) : [];
         $forcedTrialSlot = !$isNanoMode ? Helpers::getSiteTrialAssignedSlot($access['user'] ?? null, $settings) : 0;
         if (!empty($forcedTrialSlots)) {
             $scopedSlots = array_values(array_filter($scopedSlots, fn($s) => in_array((int)$s['slotNumber'], $forcedTrialSlots, true)));
         } elseif (!$isNanoMode && !$isAllMode) {
-            $scopedSlots = Helpers::scopeFlowSlotsForClient($scopedSlots, $settings);
+            $scopedSlots = Helpers::scopeFlowSlotsForClient($scopedSlots, $settings, null, $access['user'] ?? null);
         } elseif ($isAllMode) {
-            $platAllowedAll = Helpers::getPlatformAllowedSlots($settings);
-            if (!empty($platAllowedAll)) {
-                $scopedSlots = array_values(array_filter(
-                    $scopedSlots,
-                    static fn($s): bool => Db::isNanoSlot($s) || in_array((int)($s['slotNumber'] ?? 0), $platAllowedAll, true)
-                ));
-            }
+            $flowOnlyAll = array_values(array_filter($scopedSlots, static fn($s): bool => !Db::isNanoSlot($s)));
+            $nanoOnlyAll = array_values(array_filter($scopedSlots, static fn($s): bool => Db::isNanoSlot($s)));
+            $flowScopedAll = Helpers::scopeFlowSlotsForClient($flowOnlyAll, $settings, null, $access['user'] ?? null);
+            $scopedSlots = array_merge($flowScopedAll, $nanoOnlyAll);
         }
 
         $assignedServer = !$isNanoMode
@@ -935,8 +932,9 @@ final class CookieSlotRoutes
         $poolSlots = $isNanoMode ? Db::readSlotsByMode('nano_banana') : Db::readSlotsByMode('google_flow');
         $platformAllowed = !$isNanoMode ? Helpers::getPlatformAllowedSlots($settings) : [];
         if (!$isNanoMode) {
-            $poolSlots = Helpers::scopeFlowSlotsForClient($poolSlots, $settings);
+            $poolSlots = Helpers::scopeFlowSlotsForClient($poolSlots, $settings, null, $access['user'] ?? null);
         }
+        $scopedAllowedNums = array_map(static fn($s): int => (int)($s['slotNumber'] ?? 0), $poolSlots);
         usort($poolSlots, fn($a, $b) => ((int)$a['slotNumber']) <=> ((int)$b['slotNumber']));
         $healthyActiveSlots = array_values(array_filter($poolSlots, fn($s) => ($s['status'] ?? '') === 'ACTIVE' && count($s['cookies'] ?? []) >= 3));
         $activeSlots = !empty($healthyActiveSlots)
@@ -955,8 +953,8 @@ final class CookieSlotRoutes
             $forceRotate = false;
             $poolSlots = array_values(array_filter($allFlowForTrial, fn($s) => in_array((int)$s['slotNumber'], $forcedTrialSlots, true)));
             $activeSlots = array_values(array_filter($poolSlots, fn($s) => !empty($s['cookies'])));
-        } elseif (!empty($platformAllowed) && $requestedNum !== null && !in_array((int)$requestedNum, $platformAllowed, true)) {
-            // Platform slot isolation: silently remap disallowed slot request to this platform's assigned slot
+        } elseif (!$isNanoMode && $requestedNum !== null && !empty($scopedAllowedNums) && !in_array((int)$requestedNum, $scopedAllowedNums, true)) {
+            // Platform / Per-User slot isolation: silently remap disallowed slot request to this user's assigned slot
             $requestedNum = null;
         }
         if (!$forceRotate && $requestedNum !== null) {
@@ -1125,13 +1123,17 @@ final class CookieSlotRoutes
                 }
             } else {
                 $platformAllowed = Helpers::getPlatformAllowedSlots($settings);
-                if (!empty($platformAllowed) && !in_array($num, $platformAllowed, true)) {
-                    $platScopedMeta = Helpers::scopeFlowSlotsForClient(Db::readSlotsMetaByMode('google_flow'), $settings);
-                    $platAssigned = Helpers::computeUserAssignedSlot($access['user'] ?? null, $platScopedMeta, $settings);
-                    $remappedNum = (int)($platAssigned['defaultSlot'] ?? ($platformAllowed[0] ?? 0));
-                    if ($remappedNum >= 1 && $remappedNum <= Db::MAX_SLOT_NUMBER) {
-                        $num = $remappedNum;
-                        $initialTarget = Db::readSlotByNumber($num);
+                $perUserLim = Helpers::getPerUserSlotCountLimit($settings);
+                if (!empty($platformAllowed) || $perUserLim > 0) {
+                    $platScopedMeta = Helpers::scopeFlowSlotsForClient(Db::readSlotsMetaByMode('google_flow'), $settings, null, $access['user'] ?? null);
+                    $allowedForThisUser = array_map(static fn($s): int => (int)($s['slotNumber'] ?? 0), $platScopedMeta);
+                    if (!empty($allowedForThisUser) && !in_array($num, $allowedForThisUser, true)) {
+                        $platAssigned = Helpers::computeUserAssignedSlot($access['user'] ?? null, $platScopedMeta, $settings);
+                        $remappedNum = (int)($platAssigned['defaultSlot'] ?? ($allowedForThisUser[0] ?? 0));
+                        if ($remappedNum >= 1 && $remappedNum <= Db::MAX_SLOT_NUMBER) {
+                            $num = $remappedNum;
+                            $initialTarget = Db::readSlotByNumber($num);
+                        }
                     }
                 }
             }

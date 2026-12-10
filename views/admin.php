@@ -918,14 +918,14 @@
             </div>
           </div>
 
-          <!-- Dedicated Platform Slot Routing (Mac Extension · Desktop App · Mobile App) -->
+          <!-- Dedicated Platform Slot Routing & Per-User Random Equal Slot Limit -->
           <div class="card" style="margin-bottom:16px;border-color:rgba(99,102,241,0.34);">
             <div class="card-head">
               <div>
-                <h3 class="card-title">Platform-Specific Dedicated Slots <span id="platSlotsStatusBadge" class="badge badge-muted" style="margin-left:8px;">OFF</span></h3>
-                <p class="card-desc">Assign unique Google Flow slots separately for <strong>Mac Extension</strong>, <strong>Desktop App</strong>, and <strong>Mobile App</strong> directly from here — works instantly on existing apps with zero update required. Leave any platform empty to let it use all normal slots.</p>
+                <h3 class="card-title">Platform-Specific Dedicated Slots &amp; Per-User Server Limit <span id="platSlotsStatusBadge" class="badge badge-muted" style="margin-left:8px;">OFF</span></h3>
+                <p class="card-desc">Assign unique Google Flow slots separately for <strong>Mac Extension</strong>, <strong>Windows Chrome Extension</strong>, <strong>Desktop App</strong>, and <strong>Mobile App</strong> &mdash; AND optionally cap how many random equally-balanced servers each user sees (slashes Google &ldquo;high demand&rdquo;!). Works instantly with zero app/extension update.</p>
               </div>
-              <button id="savePlatformSlotsBtn" type="button" class="btn btn-emerald">Save Platform Slots</button>
+              <button id="savePlatformSlotsBtn" type="button" class="btn btn-emerald">Save Platform &amp; User Slot Rules</button>
             </div>
             <div class="toggle-row" style="margin-bottom:14px;">
               <div>
@@ -942,6 +942,13 @@
                 </div>
                 <div id="platMacSlotsPicker" style="display:flex;gap:6px;flex-wrap:wrap;"></div>
               </div>
+              <div style="padding:12px 14px;border-radius:11px;border:1px solid rgba(245,158,11,0.30);background:rgba(245,158,11,0.06);">
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
+                  <strong style="font-size:12.5px;color:#fde68a;">Windows / Linux Chrome Extension <span id="platWinExtCountBadge" class="badge badge-muted" style="margin-left:6px;font-size:10.5px;">All Slots</span></strong>
+                  <button type="button" class="btn btn-ghost btn-xs" data-plat-clear="win_ext">Clear (Use All)</button>
+                </div>
+                <div id="platWinExtSlotsPicker" style="display:flex;gap:6px;flex-wrap:wrap;"></div>
+              </div>
               <div style="padding:12px 14px;border-radius:11px;border:1px solid rgba(59,130,246,0.28);background:rgba(59,130,246,0.06);">
                 <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
                   <strong style="font-size:12.5px;color:#bfdbfe;">Desktop App Users (Windows / Electron) <span id="platDesktopCountBadge" class="badge badge-muted" style="margin-left:6px;font-size:10.5px;">All Slots</span></strong>
@@ -955,6 +962,31 @@
                   <button type="button" class="btn btn-ghost btn-xs" data-plat-clear="mobile">Clear (Use All)</button>
                 </div>
                 <div id="platMobileSlotsPicker" style="display:flex;gap:6px;flex-wrap:wrap;"></div>
+              </div>
+
+              <!-- Per-User Random Equal Visible Server Cap -->
+              <div style="padding:14px 15px;border-radius:11px;border:1px solid rgba(236,72,153,0.34);background:linear-gradient(135deg,rgba(236,72,153,0.08),rgba(99,102,241,0.07));">
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:8px;">
+                  <div>
+                    <strong style="font-size:13px;color:#fbcfe8;">Random Equal Servers Per User (Visible Limit) <span id="perUserCapBadge" class="badge badge-muted" style="margin-left:6px;font-size:10.5px;">Show All (Off)</span></strong>
+                    <div style="font-size:11.5px;color:var(--text-muted);margin-top:3px;">Set how many random equally-balanced ACTIVE servers each user is allowed to see (e.g. <strong>1</strong>, <strong>2</strong>, or <strong>3</strong>). Stops everyone from crowding Server 1 and drastically reduces Google &ldquo;high demand&rdquo;! Works independently or together with Platform Routing above.</div>
+                  </div>
+                  <button id="reshufflePerUserSlotsBtn" type="button" class="btn btn-amber btn-xs" title="Give every user a fresh balanced random subset of servers">Re-Randomize Users</button>
+                </div>
+                <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+                  <div style="display:flex;align-items:center;gap:6px;">
+                    <label for="perUserSlotCountInput" style="font-size:12px;font-weight:700;color:#e2e8f0;margin:0;">Servers per User:</label>
+                    <input id="perUserSlotCountInput" class="input" type="number" min="0" max="50" value="0" style="width:86px;padding:6px 10px;" />
+                  </div>
+                  <div class="chips" style="margin:0;">
+                    <button type="button" class="chip" data-per-user-cap="0">All (Off)</button>
+                    <button type="button" class="chip" data-per-user-cap="1">1 Server</button>
+                    <button type="button" class="chip" data-per-user-cap="2">2 Servers</button>
+                    <button type="button" class="chip" data-per-user-cap="3">3 Servers</button>
+                    <button type="button" class="chip" data-per-user-cap="4">4 Servers</button>
+                    <button type="button" class="chip" data-per-user-cap="5">5 Servers</button>
+                  </div>
+                </div>
               </div>
             </div>
             <div id="platSlotsHint" style="margin-top:10px;font-size:12px;color:var(--text-muted);"></div>
@@ -3950,8 +3982,10 @@
 
     function updatePlatformSlotsHint() {
       const mac = Array.from(document.querySelectorAll('input[name="platSlotMacCb"]:checked')).map((i) => Number(i.value)).sort((a, b) => a - b);
+      const winExt = Array.from(document.querySelectorAll('input[name="platSlotWinExtCb"]:checked')).map((i) => Number(i.value)).sort((a, b) => a - b);
       const desk = Array.from(document.querySelectorAll('input[name="platSlotDesktopCb"]:checked')).map((i) => Number(i.value)).sort((a, b) => a - b);
       const mob = Array.from(document.querySelectorAll('input[name="platSlotMobileCb"]:checked')).map((i) => Number(i.value)).sort((a, b) => a - b);
+      const perUserCnt = Math.max(0, Math.min(50, parseInt($('perUserSlotCountInput')?.value || '0', 10) || 0));
       const setBadge = (id, list) => {
         const el = $(id);
         if (!el) return;
@@ -3959,21 +3993,30 @@
         el.className = 'badge ' + (list.length ? 'badge-emerald' : 'badge-muted');
       };
       setBadge('platMacCountBadge', mac);
+      setBadge('platWinExtCountBadge', winExt);
       setBadge('platDesktopCountBadge', desk);
       setBadge('platMobileCountBadge', mob);
+
+      const puBadge = $('perUserCapBadge');
+      if (puBadge) {
+        const ep = Number((state.controls && state.controls.platformSlotRouting && state.controls.platformSlotRouting.perUserSlotEpoch) || 1);
+        puBadge.textContent = perUserCnt > 0 ? (perUserCnt + ' Random Equal / User · Seed #' + ep) : 'Show All (Off)';
+        puBadge.className = 'badge ' + (perUserCnt > 0 ? 'badge-emerald' : 'badge-muted');
+      }
 
       const en = $('platSlotsEnabledToggle') ? $('platSlotsEnabledToggle').checked : false;
       const stBadge = $('platSlotsStatusBadge');
       if (stBadge) {
-        stBadge.textContent = en ? 'ACTIVE' : 'OFF';
-        stBadge.className = 'badge ' + (en ? 'badge-emerald' : 'badge-muted');
+        const activeAny = en || perUserCnt > 0;
+        stBadge.textContent = (en && perUserCnt > 0) ? ('PLATFORM + ' + perUserCnt + '/USER') : (en ? 'ACTIVE' : (perUserCnt > 0 ? (perUserCnt + '/USER ONLY') : 'OFF'));
+        stBadge.className = 'badge ' + (activeAny ? 'badge-emerald' : 'badge-muted');
       }
 
       const hint = $('platSlotsHint');
       if (!hint) return;
       const seen = {};
       const overlaps = [];
-      [['Mac', mac], ['Desktop', desk], ['Mobile', mob]].forEach(([label, arr]) => {
+      [['Mac', mac], ['Win Ext', winExt], ['Desktop', desk], ['Mobile', mob]].forEach(([label, arr]) => {
         arr.forEach((n) => {
           if (seen[n]) overlaps.push('Slot #' + n + ' (' + seen[n] + ' & ' + label + ')');
           else seen[n] = label;
@@ -3981,18 +4024,19 @@
       });
       if (overlaps.length) {
         hint.innerHTML = '<span style="color:#fbbf24;">Note: Shared across multiple platforms: ' + esc(overlaps.join(', ')) + '. Uncheck duplicates if you want 100% unique slots per platform.</span>';
-      } else if (en && (mac.length || desk.length || mob.length)) {
-        hint.innerHTML = '<span style="color:#6ee7b7;">Unique slot isolation ready — click Save Platform Slots to apply immediately to all live clients.</span>';
+      } else if ((en && (mac.length || winExt.length || desk.length || mob.length)) || perUserCnt > 0) {
+        hint.innerHTML = '<span style="color:#6ee7b7;">Ready — click Save Platform &amp; User Slot Rules to apply immediately to all live users.</span>';
       } else {
-        hint.textContent = 'Tip: Pick unique ACTIVE slots per platform (e.g. Mac #8–#9, Desktop #1–#7, Mobile #10) and switch the toggle ON.';
+        hint.textContent = 'Tip: Pick unique ACTIVE slots per platform and/or set Random Equal Servers Per User (e.g. 2) so users never crowd Server 1.';
       }
     }
 
     function renderPlatformSlotsPickers(flowSlotsInput) {
       const macEl = $('platMacSlotsPicker');
+      const winExtEl = $('platWinExtSlotsPicker');
       const deskEl = $('platDesktopSlotsPicker');
       const mobEl = $('platMobileSlotsPicker');
-      if (!macEl || !deskEl || !mobEl) return;
+      if (!macEl || !winExtEl || !deskEl || !mobEl) return;
       const flowSlots = Array.isArray(flowSlotsInput) && flowSlotsInput.length
         ? flowSlotsInput
         : (Array.isArray(state.slots) ? state.slots.filter((s) => !isNanoSlotObj(s)).sort((a, b) => Number(a.slotNumber || 0) - Number(b.slotNumber || 0)) : []);
@@ -4001,6 +4045,9 @@
       const cfg = (state.controls && state.controls.platformSlotRouting) || {};
       if ($('platSlotsEnabledToggle')) {
         $('platSlotsEnabledToggle').checked = Boolean(cfg.enabled);
+      }
+      if ($('perUserSlotCountInput')) {
+        $('perUserSlotCountInput').value = String(Number(cfg.perUserSlotCount || 0));
       }
 
       const renderGroup = (container, inputName, savedArr, accentRgb) => {
@@ -4020,10 +4067,11 @@
       };
 
       renderGroup(macEl, 'platSlotMacCb', cfg.macSlots || [], '139,92,246');
+      renderGroup(winExtEl, 'platSlotWinExtCb', cfg.winExtSlots || [], '245,158,11');
       renderGroup(deskEl, 'platSlotDesktopCb', cfg.desktopSlots || [], '59,130,246');
       renderGroup(mobEl, 'platSlotMobileCb', cfg.mobileSlots || [], '16,185,129');
 
-      [macEl, deskEl, mobEl].forEach((wrap) => {
+      [macEl, winExtEl, deskEl, mobEl].forEach((wrap) => {
         wrap.querySelectorAll('input[type="checkbox"]').forEach((cb) => {
           cb.addEventListener('change', updatePlatformSlotsHint);
         });
@@ -4296,39 +4344,66 @@
     if ($('platSlotsEnabledToggle')) {
       $('platSlotsEnabledToggle').addEventListener('change', updatePlatformSlotsHint);
     }
+    if ($('perUserSlotCountInput')) {
+      $('perUserSlotCountInput').addEventListener('input', updatePlatformSlotsHint);
+    }
+    document.querySelectorAll('[data-per-user-cap]').forEach((chip) => {
+      chip.addEventListener('click', () => {
+        if ($('perUserSlotCountInput')) {
+          $('perUserSlotCountInput').value = chip.getAttribute('data-per-user-cap') || '0';
+          updatePlatformSlotsHint();
+        }
+      });
+    });
     document.querySelectorAll('[data-plat-clear]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const grp = btn.getAttribute('data-plat-clear');
-        const map = { mac: 'platSlotMacCb', desktop: 'platSlotDesktopCb', mobile: 'platSlotMobileCb' };
+        const map = { mac: 'platSlotMacCb', win_ext: 'platSlotWinExtCb', desktop: 'platSlotDesktopCb', mobile: 'platSlotMobileCb' };
         if (map[grp]) {
           document.querySelectorAll('input[name="' + map[grp] + '"]').forEach((cb) => { cb.checked = false; });
           updatePlatformSlotsHint();
         }
       });
     });
-    if ($('savePlatformSlotsBtn')) {
-      $('savePlatformSlotsBtn').addEventListener('click', async () => {
-        const btn = $('savePlatformSlotsBtn');
-        const enabled = $('platSlotsEnabledToggle') ? $('platSlotsEnabledToggle').checked : false;
-        const macSlots = Array.from(document.querySelectorAll('input[name="platSlotMacCb"]:checked')).map((i) => Number(i.value));
-        const desktopSlots = Array.from(document.querySelectorAll('input[name="platSlotDesktopCb"]:checked')).map((i) => Number(i.value));
-        const mobileSlots = Array.from(document.querySelectorAll('input[name="platSlotMobileCb"]:checked')).map((i) => Number(i.value));
-        btn.disabled = true;
-        try {
-          const res = await api('/api/admin/controls/platform-slots', {
-            method: 'PUT',
-            body: JSON.stringify({ enabled, macSlots, desktopSlots, mobileSlots }),
-          });
-          if (state.controls && res.platformSlotRouting) {
-            state.controls.platformSlotRouting = res.platformSlotRouting;
-          }
-          showToast(res.message || 'Platform slot routing saved!');
-          await loadControlsOnly();
-        } catch (err) {
-          showToast(err.message, true);
-        } finally {
-          btn.disabled = false;
+    async function submitPlatformSlotsConfig(extraPayload) {
+      const btn = $('savePlatformSlotsBtn');
+      const rBtn = $('reshufflePerUserSlotsBtn');
+      const enabled = $('platSlotsEnabledToggle') ? $('platSlotsEnabledToggle').checked : false;
+      const macSlots = Array.from(document.querySelectorAll('input[name="platSlotMacCb"]:checked')).map((i) => Number(i.value));
+      const winExtSlots = Array.from(document.querySelectorAll('input[name="platSlotWinExtCb"]:checked')).map((i) => Number(i.value));
+      const desktopSlots = Array.from(document.querySelectorAll('input[name="platSlotDesktopCb"]:checked')).map((i) => Number(i.value));
+      const mobileSlots = Array.from(document.querySelectorAll('input[name="platSlotMobileCb"]:checked')).map((i) => Number(i.value));
+      const perUserSlotCount = Math.max(0, Math.min(50, parseInt($('perUserSlotCountInput')?.value || '0', 10) || 0));
+      if (btn) btn.disabled = true;
+      if (rBtn) rBtn.disabled = true;
+      try {
+        const res = await api('/api/admin/controls/platform-slots', {
+          method: 'PUT',
+          body: JSON.stringify(Object.assign({ enabled, macSlots, winExtSlots, desktopSlots, mobileSlots, perUserSlotCount }, extraPayload || {})),
+        });
+        if (state.controls && res.platformSlotRouting) {
+          state.controls.platformSlotRouting = res.platformSlotRouting;
         }
+        showToast(res.message || 'Platform & user slot rules saved!');
+        await loadControlsOnly();
+      } catch (err) {
+        showToast(err.message, true);
+      } finally {
+        if (btn) btn.disabled = false;
+        if (rBtn) rBtn.disabled = false;
+      }
+    }
+    if ($('savePlatformSlotsBtn')) {
+      $('savePlatformSlotsBtn').addEventListener('click', () => submitPlatformSlotsConfig({}));
+    }
+    if ($('reshufflePerUserSlotsBtn')) {
+      $('reshufflePerUserSlotsBtn').addEventListener('click', () => {
+        const cnt = Math.max(0, Math.min(50, parseInt($('perUserSlotCountInput')?.value || '0', 10) || 0));
+        if (cnt <= 0) {
+          showToast('Set Servers per User to 1 or higher first!', true);
+          return;
+        }
+        submitPlatformSlotsConfig({ reshufflePerUser: true });
       });
     }
 

@@ -684,7 +684,7 @@ final class AuthRoutes
             Db::defaultSettings()['accessPolicy'],
             is_array($settings['accessPolicy'] ?? null) ? $settings['accessPolicy'] : []
         ));
-        $flowSlotsForUser = Helpers::scopeFlowSlotsForClient(Db::readSlotsMetaByMode('google_flow'), $settings);
+        $flowSlotsForUser = Helpers::scopeFlowSlotsForClient(Db::readSlotsMetaByMode('google_flow'), $settings, null, $user);
         $assignedServer = Helpers::computeUserAssignedSlot($user, $flowSlotsForUser, $settings);
 
         $token = Db::generateToken([
@@ -735,7 +735,7 @@ final class AuthRoutes
             Db::defaultSettings()['accessPolicy'],
             is_array($settings['accessPolicy'] ?? null) ? $settings['accessPolicy'] : []
         ));
-        $flowSlotsForUser = Helpers::scopeFlowSlotsForClient(Db::readSlotsMetaByMode('google_flow'), $settings);
+        $flowSlotsForUser = Helpers::scopeFlowSlotsForClient(Db::readSlotsMetaByMode('google_flow'), $settings, null, $user);
         $assignedServer = Helpers::computeUserAssignedSlot($user, $flowSlotsForUser, $settings);
 
         $inTok = Helpers::getBearerToken();
