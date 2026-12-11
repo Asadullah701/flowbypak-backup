@@ -1119,7 +1119,7 @@ if (
         Http::json([
             'status' => 'ok',
             'app' => 'flowbypak-frontend',
-            'deployBuild' => 'kvm2-live-v1',
+            'deployBuild' => 'kvm4-my-live-v2',
             'runtime' => 'php-' . PHP_VERSION,
             'timestamp' => \App\Db::isoNow(),
             'backendConfigured' => $backendUrl !== '',
